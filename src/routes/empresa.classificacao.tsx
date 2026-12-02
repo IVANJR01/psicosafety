@@ -142,14 +142,20 @@ function ClassificacaoEmpresa() {
                           return (
                             <TableRow key={d.dimId}>
                               <TableCell className="font-medium">{dim.title}</TableCell>
-                              <TableCell className="text-right font-mono">{d.score}%</TableCell>
+                              <TableCell className="text-right font-mono">
+                                {d.n > 0 ? `${d.score}%` : "—"}
+                              </TableCell>
                               <TableCell>
-                                <span
-                                  className="px-2 py-0.5 rounded-full text-xs font-bold text-white"
-                                  style={{ background: risco.color }}
-                                >
-                                  {risco.nivel} — {risco.label}
-                                </span>
+                                {d.n > 0 ? (
+                                  <span
+                                    className="px-2 py-0.5 rounded-full text-xs font-bold text-white"
+                                    style={{ background: risco.color }}
+                                  >
+                                    {risco.nivel} — {risco.label}
+                                  </span>
+                                ) : (
+                                  <span className="text-xs text-muted-foreground">Sem dados</span>
+                                )}
                               </TableCell>
                             </TableRow>
                           );

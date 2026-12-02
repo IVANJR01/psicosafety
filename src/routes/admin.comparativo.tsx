@@ -27,7 +27,7 @@ import {
 } from "recharts";
 import { listEmpresas, listRespostas, type Resposta, type Empresa } from "@/lib/storage";
 import { listCampanhas, type CampanhaComEmpresa } from "@/lib/campanhas";
-import { DIMENSIONS, dimensionRiskScore } from "@/lib/copsoq";
+import { DIMENSIONS, dimensionRiskScoreOuNulo } from "@/lib/copsoq";
 import { carregarJsPdf } from "@/lib/pdf-loader";
 import { toast } from "sonner";
 
@@ -59,8 +59,10 @@ function bucketKey(date: Date, g: Granularidade): string {
   return `${y}-${String(m).padStart(2, "0")}`;
 }
 
-function avg(nums: number[]): number {
-  const v = nums.filter((n) => n > 0);
+// Descarta só quem não respondeu a dimensão (null). Risco 0 é resposta válida
+// e entra na média — ver `dimensionRiskScoreOuNulo`.
+function avg(nums: (number | null)[]): number {
+  const v = nums.filter((n): n is number => n !== null);
   return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : 0;
 }
 
@@ -111,7 +113,7 @@ function Comparativo() {
       const row: Record<string, string | number> = { dimensao: d.title };
       codigos.forEach((cod) => {
         const arr = respostasFiltradas.filter((r) => r.codigoEmpresa === cod);
-        row[cod] = avg(arr.map((r) => dimensionRiskScore(d, r.answers)));
+        row[cod] = avg(arr.map((r) => dimensionRiskScoreOuNulo(d, r.answers)));
       });
       return row;
     });
@@ -122,14 +124,14 @@ function Comparativo() {
     const dim = DIMENSIONS.find((d) => d.id === dimEvol);
     if (!dim) return [];
     const codigos = [...selecionadas];
-    const buckets = new Map<string, Map<string, number[]>>();
+    const buckets = new Map<string, Map<string, (number | null)[]>>();
     respostasFiltradas.forEach((r) => {
       if (!codigos.includes(r.codigoEmpresa)) return;
       const k = bucketKey(new Date(r.criadoEm), granularidade);
       if (!buckets.has(k)) buckets.set(k, new Map());
       const m = buckets.get(k)!;
       if (!m.has(r.codigoEmpresa)) m.set(r.codigoEmpresa, []);
-      m.get(r.codigoEmpresa)!.push(dimensionRiskScore(dim, r.answers));
+      m.get(r.codigoEmpresa)!.push(dimensionRiskScoreOuNulo(dim, r.answers));
     });
     const sortedKeys = [...buckets.keys()].sort();
     return sortedKeys.map((k) => {

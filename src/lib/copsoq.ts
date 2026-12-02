@@ -357,7 +357,18 @@ export function dimensionsLoaded() {
 
 export type Answers = Record<string, number>;
 
-export function dimensionRiskScore(dim: Dimension, answers: Answers): number {
+/**
+ * Risco (0–100) de UMA resposta numa dimensão, ou `null` quando a pessoa não
+ * respondeu nenhuma pergunta dela.
+ *
+ * 0 é um resultado válido: quem marca a opção de menor risco em todas as
+ * perguntas (ex.: "Nunca" para assédio) tem risco 0. Até aqui as médias
+ * descartavam os zeros com `.filter((v) => v > 0)` para tirar quem não
+ * respondeu, e com isso tiravam também quem respondeu "sem risco" — a média
+ * passava a ser calculada só entre quem relatou algum problema. Use esta
+ * função nas médias e descarte apenas `null`.
+ */
+export function dimensionRiskScoreOuNulo(dim: Dimension, answers: Answers): number | null {
   const vals = dim.questions
     .map((q) => {
       const v = answers[q.id];
@@ -366,8 +377,13 @@ export function dimensionRiskScore(dim: Dimension, answers: Answers): number {
       return ((risk - 1) / 4) * 100;
     })
     .filter((x): x is number => x !== null);
-  if (!vals.length) return 0;
+  if (!vals.length) return null;
   return Math.round(vals.reduce((a, b) => a + b, 0) / vals.length);
+}
+
+/** Igual a `dimensionRiskScoreOuNulo`, com 0 no lugar de "não respondeu". Não use em médias. */
+export function dimensionRiskScore(dim: Dimension, answers: Answers): number {
+  return dimensionRiskScoreOuNulo(dim, answers) ?? 0;
 }
 
 export function riskLabel(score: number): { label: string; color: string } {

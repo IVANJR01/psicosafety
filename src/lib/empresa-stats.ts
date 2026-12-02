@@ -1,4 +1,4 @@
-import { DIMENSIONS, dimensionRiskScore, type Dimension } from "./copsoq";
+import { DIMENSIONS, dimensionRiskScoreOuNulo, type Dimension } from "./copsoq";
 import { severidadeFromScore, type Severidade } from "./recomendacoes";
 import {
   SEVERIDADE_DIM,
@@ -47,7 +47,9 @@ export type DimAgg = {
 
 export function aggregateDimensions(respostas: Resposta[]): DimAgg[] {
   return DIMENSIONS.map((d) => {
-    const scores = respostas.map((r) => dimensionRiskScore(d, r.answers)).filter((v) => v > 0);
+    const scores = respostas
+      .map((r) => dimensionRiskScoreOuNulo(d, r.answers))
+      .filter((v): v is number => v !== null);
     const score = scores.length ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length) : 0;
     const sev = severidadeDaDimensao(d.id);
     const prob = probFromScore(score);
@@ -66,7 +68,9 @@ export function aggregateDimensions(respostas: Resposta[]): DimAgg[] {
 export type SetorRow = {
   setor: string;
   n: number;
-  porDim: { dimId: string; dimTitle: string; score: number }[];
+  // n = quantas respostas do setor cobrem a dimensão; 0 = sem dados (o score
+  // 0 nesse caso não é "risco baixo", e as telas mostram "—").
+  porDim: { dimId: string; dimTitle: string; score: number; n: number }[];
 };
 
 export function aggregateBySetor(respostas: Resposta[]): SetorRow[] {
@@ -79,11 +83,13 @@ export function aggregateBySetor(respostas: Resposta[]): SetorRow[] {
   const out: SetorRow[] = [];
   buckets.forEach((arr, setor) => {
     const porDim = DIMENSIONS.map((d) => {
-      const scores = arr.map((r) => dimensionRiskScore(d, r.answers)).filter((v) => v > 0);
+      const scores = arr
+        .map((r) => dimensionRiskScoreOuNulo(d, r.answers))
+        .filter((v): v is number => v !== null);
       const score = scores.length
         ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length)
         : 0;
-      return { dimId: d.id, dimTitle: d.title, score };
+      return { dimId: d.id, dimTitle: d.title, score, n: scores.length };
     });
     out.push({ setor, n: arr.length, porDim });
   });

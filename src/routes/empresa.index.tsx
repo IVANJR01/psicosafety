@@ -2,7 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { FileDown, Users, FileText, AlertTriangle } from "lucide-react";
+import { FileDown, Users, FileText, AlertTriangle, CalendarClock } from "lucide-react";
 import {
   getCurrentEmpresa,
   listRespostasEmpresa,
@@ -56,12 +56,16 @@ function Dashboard() {
   const criticos = dimAggs.filter(
     (a) => a.n > 0 && (a.severidade === "alto" || a.severidade === "critico"),
   ).length;
+  const ultima = respostas.length
+    ? new Date(Math.max(...respostas.map((r) => new Date(r.criadoEm).getTime())))
+    : null;
   const setoresCount = new Set(respostas.map((r) => r.setor || "(sem)")).size;
 
   const dimChartData = dimAggs.map((a) => ({
     name: a.dim.title.length > 18 ? a.dim.title.slice(0, 17) + "…" : a.dim.title,
     fullName: a.dim.title,
-    score: a.score,
+    // sem respostas na dimensão: sem barra (0 seria lido como "risco baixo")
+    score: a.n > 0 ? a.score : null,
     color: colorForScore(a.score),
   }));
 
@@ -82,7 +86,7 @@ function Dashboard() {
         </Button>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-3 grid-cols-2 lg:grid-cols-4">
         <KPI icon={<Users className="h-5 w-5" />} label="Respondentes" value={respostas.length} />
         <KPI
           icon={<FileText className="h-5 w-5" />}
@@ -96,9 +100,9 @@ function Dashboard() {
           accent={criticos > 0 ? "text-warning-foreground" : undefined}
         />
         <KPI
-          icon={<FileDown className="h-5 w-5" />}
-          label="Total de dimensões"
-          value={dimAggs.length}
+          icon={<CalendarClock className="h-5 w-5" />}
+          label="Última resposta"
+          value={ultima ? ultima.toLocaleDateString("pt-BR") : "—"}
         />
       </div>
 
@@ -137,7 +141,7 @@ function Dashboard() {
                       />
                       <YAxis domain={[0, 100]} fontSize={11} />
                       <Tooltip
-                        formatter={(v) => [v == null ? "—" : `${v}%`, "Score"]}
+                        formatter={(v) => [v == null ? "Sem dados" : `${v}%`, "Score"]}
                         labelFormatter={(_, p) => (p?.[0]?.payload as any)?.fullName ?? ""}
                       />
                       <Bar dataKey="score" radius={[4, 4, 0, 0]}>
@@ -164,7 +168,8 @@ function Dashboard() {
                         cx="50%"
                         cy="50%"
                         outerRadius={80}
-                        label
+                        label={(p: { value?: number }) => (p.value ? String(p.value) : "")}
+                        labelLine={false}
                         legendType="circle"
                       >
                         {distrib.map((d, i) => (
@@ -208,13 +213,22 @@ function Dashboard() {
                         <td className="p-2 text-center text-muted-foreground">{s.n}</td>
                         {s.porDim.map((d) => (
                           <td key={d.dimId} className="p-1 text-center">
-                            <div
-                              className="rounded px-2 py-1.5 font-bold text-white"
-                              style={{ background: colorForScore(d.score) }}
-                              title={`${d.dimTitle}: ${d.score}%`}
-                            >
-                              {d.score}%
-                            </div>
+                            {d.n > 0 ? (
+                              <div
+                                className="rounded px-2 py-1.5 font-bold text-white"
+                                style={{ background: colorForScore(d.score) }}
+                                title={`${d.dimTitle}: ${d.score}%`}
+                              >
+                                {d.score}%
+                              </div>
+                            ) : (
+                              <div
+                                className="rounded px-2 py-1.5 bg-secondary text-muted-foreground"
+                                title={`${d.dimTitle}: sem dados`}
+                              >
+                                —
+                              </div>
+                            )}
                           </td>
                         ))}
                       </tr>
@@ -227,6 +241,7 @@ function Dashboard() {
                 <Legenda cor="#3b82f6" label="30–49% Moderado" />
                 <Legenda cor="#f59e0b" label="50–69% Alto" />
                 <Legenda cor="#ef4444" label="70–100% Crítico" />
+                <span>— sem dados</span>
               </div>
             </CardContent>
           </Card>
@@ -244,7 +259,7 @@ function KPI({
 }: {
   icon: React.ReactNode;
   label: string;
-  value: number;
+  value: number | string;
   accent?: string;
 }) {
   return (
@@ -253,9 +268,9 @@ function KPI({
         <div className="flex items-center justify-between">
           <div>
             <div className="text-xs uppercase tracking-wide text-muted-foreground">{label}</div>
-            <div className={`text-3xl font-bold mt-1 ${accent ?? ""}`}>{value}</div>
+            <div className={`text-2xl md:text-3xl font-bold mt-1 ${accent ?? ""}`}>{value}</div>
           </div>
-          <div className="grid h-10 w-10 place-items-center rounded-lg bg-secondary text-muted-foreground">
+          <div className="hidden sm:grid h-10 w-10 place-items-center rounded-lg bg-secondary text-muted-foreground">
             {icon}
           </div>
         </div>
