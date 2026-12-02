@@ -1355,12 +1355,17 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
                 .map((a) => "• " + a.titulo)
                 .join("\n")
             : "Monitorar";
+          // Perigo ainda não identificado: o Inventário imprime "A avaliar" no
+          // nível de risco, então o plano não pode dar prazo e prioridade por
+          // esse nível (antes saía "Imediato / 1ª — Imediata" ao lado de uma
+          // linha que o próprio relatório diz não ter classificado).
+          const semPerigo = /perigo a identificar em campo/i.test(mte.perigo);
           planoBody.push([
             formatLabelGes(s.label),
             mte.perigo,
             acaoBase,
-            NIVEL_PRAZO[nivelPgr],
-            NIVEL_PRIORIDADE[nivelPgr],
+            semPerigo ? "Após identificar o perigo em campo" : NIVEL_PRAZO[nivelPgr],
+            semPerigo ? "A avaliar" : NIVEL_PRIORIDADE[nivelPgr],
           ]);
         });
         if (data.setores.length === 0) {
@@ -1699,7 +1704,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
         "Verifique se o Domínio COPSOQ do controle bate com a dimensão do fator principal do GES.",
       );
     }
-    const fileName = `AEPPSICOSAFETY-${slug(data.empresaNome)}.pdf`;
+    const fileName = `AEP-PSICOSAFETY-${slug(data.empresaNome)}.pdf`;
     doc.save(fileName);
     toast.success("Relatório AEP gerado com sucesso");
   } catch (err: any) {
@@ -1747,6 +1752,7 @@ function slug(s: string) {
   return s
     .toLowerCase()
     .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "") // tira o acento solto: "metalúrgica" virava "metalu-rgica"
     .replace(/[^\w]+/g, "-")
     .replace(/^-+|-+$/g, "")
     .slice(0, 60);
