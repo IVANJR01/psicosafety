@@ -28,7 +28,20 @@ export async function gerarPgrPdf(empresa: Empresa, respostas: Resposta[]) {
   const { jsPDF, autoTable } = await carregarJsPdf();
   const doc = new jsPDF({ unit: "mm", format: "a4" });
   const pageW = doc.internal.pageSize.getWidth();
-  const today = new Date().toLocaleDateString("pt-BR");
+  // Datas do relatório vêm da coleta (primeira e última resposta), não do dia
+  // da exportação: exportar o mesmo PGR duas vezes dá o mesmo documento.
+  const tempos = respostas
+    .map((r) => new Date(r.criadoEm).getTime())
+    .filter((t) => Number.isFinite(t));
+  const fmt = (t: number) => new Date(t).toLocaleDateString("pt-BR");
+  const coletaIni = tempos.length ? fmt(Math.min(...tempos)) : null;
+  const coletaFim = tempos.length ? fmt(Math.max(...tempos)) : null;
+  const periodoColeta =
+    coletaIni && coletaFim
+      ? coletaIni === coletaFim
+        ? coletaIni
+        : `${coletaIni} a ${coletaFim}`
+      : "Não informado";
 
   // CAPA
   doc.setFillColor(15, 23, 42);
@@ -50,7 +63,7 @@ export async function gerarPgrPdf(empresa: Empresa, respostas: Resposta[]) {
   doc.setFont("helvetica", "normal");
   doc.setFontSize(10);
   doc.text(`Código da empresa: ${empresa.codigo}`, 15, 85);
-  doc.text(`Data do relatório: ${today}`, 15, 91);
+  doc.text(`Período da coleta: ${periodoColeta}`, 15, 91);
   doc.text(`Total de respondentes: ${respostas.length}`, 15, 97);
 
   doc.setFillColor(241, 245, 249);
@@ -178,7 +191,7 @@ export async function gerarPgrPdf(empresa: Empresa, respostas: Resposta[]) {
     doc.setFontSize(8);
     doc.setTextColor(120);
     doc.text(
-      `${empresa.nome} — PGR Riscos Psicossociais — ${today}`,
+      `${empresa.nome} — PGR Riscos Psicossociais — coleta ${periodoColeta}`,
       15,
       doc.internal.pageSize.getHeight() - 8,
     );
@@ -187,5 +200,7 @@ export async function gerarPgrPdf(empresa: Empresa, respostas: Resposta[]) {
     });
   }
 
-  doc.save(`PGR-Psicossocial-${empresa.codigo}-${today.replaceAll("/", "-")}.pdf`);
+  doc.save(
+    `PGR-Psicossocial-${empresa.codigo}${coletaFim ? `-coleta-ate-${coletaFim.replaceAll("/", "-")}` : ""}.pdf`,
+  );
 }
