@@ -118,7 +118,11 @@ export async function gerarPgrPdf(empresa: Empresa, respostas: Resposta[]) {
     autoTable(doc, {
       startY: 26,
       head: [["Setor", "n", ...dimTitles]],
-      body: setores.map((s) => [s.setor, String(s.n), ...s.porDim.map((d) => `${d.score}%`)]),
+      body: setores.map((s) => [
+        s.setor,
+        String(s.n),
+        ...s.porDim.map((d) => (d.n > 0 ? `${d.score}%` : "—")),
+      ]),
       headStyles: { fillColor: [15, 23, 42], textColor: 255, fontSize: 7 },
       bodyStyles: { fontSize: 8 },
       columnStyles: { 0: { cellWidth: 35, fontStyle: "bold" } },

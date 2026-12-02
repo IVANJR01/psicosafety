@@ -10,7 +10,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { getCurrentEmpresa, listRespostasEmpresa, type Resposta } from "@/lib/storage";
-import { DIMENSIONS, dimensionRiskScore } from "@/lib/copsoq";
+import { DIMENSIONS, dimensionRiskScoreOuNulo } from "@/lib/copsoq";
 
 export const Route = createFileRoute("/empresa/respostas")({
   head: () => ({
@@ -70,10 +70,10 @@ function RespostasEmpresa() {
                     <TableCell>{r.setor || "—"}</TableCell>
                     <TableCell>{r.cargo || "—"}</TableCell>
                     {DIMENSIONS.map((d) => {
-                      const v = dimensionRiskScore(d, r.answers);
+                      const v = dimensionRiskScoreOuNulo(d, r.answers);
                       return (
                         <TableCell key={d.id} className="text-right font-mono text-xs">
-                          {v ? `${v}%` : "—"}
+                          {v === null ? "—" : `${v}%`}
                         </TableCell>
                       );
                     })}

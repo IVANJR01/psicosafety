@@ -141,8 +141,10 @@ function RootShell({ children }: { children: React.ReactNode }) {
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
   const path = useRouterState({ select: (s) => s.location.pathname });
-  // Rotas sem o layout institucional (questionário e admin têm seu próprio chrome)
-  const bare = path.startsWith("/q/") || path.startsWith("/admin");
+  // Rotas sem o layout institucional (questionário, admin e portal da empresa
+  // têm seu próprio chrome — antes o portal aparecia dentro do site público,
+  // com "Entrar" e "Falar com especialista" para quem já estava logado)
+  const bare = path.startsWith("/q/") || path.startsWith("/admin") || path.startsWith("/empresa");
 
   useEffect(() => {
     loadDimensions();

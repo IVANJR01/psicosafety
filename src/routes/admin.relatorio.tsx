@@ -47,7 +47,7 @@ import {
   aplicarVigenciaReavaliacao,
   type CampanhaComEmpresa,
 } from "@/lib/campanhas";
-import { DIMENSIONS, dimensionRiskScore, riskLabel } from "@/lib/copsoq";
+import { DIMENSIONS, dimensionRiskScoreOuNulo, riskLabel } from "@/lib/copsoq";
 import { getRecomendacoes, severidadeFromScore, type Severidade } from "@/lib/recomendacoes";
 import { toast } from "sonner";
 import {
@@ -335,7 +335,9 @@ function Relatorio() {
   const apuracaoGeral = useMemo(
     () =>
       DIMENSIONS.map((d) => {
-        const scores = filtradas.map((r) => dimensionRiskScore(d, r.answers)).filter((v) => v > 0);
+        const scores = filtradas
+          .map((r) => dimensionRiskScoreOuNulo(d, r.answers))
+          .filter((v): v is number => v !== null);
         const score = scores.length
           ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length)
           : 0;
@@ -368,7 +370,9 @@ function Relatorio() {
     buckets.forEach(({ arr, setores, ges }) => {
       const setor = formatSetorLabel([...setores].sort().join(" / "), ges);
       const porDim = DIMENSIONS.map((d) => {
-        const scores = arr.map((r) => dimensionRiskScore(d, r.answers)).filter((v) => v > 0);
+        const scores = arr
+          .map((r) => dimensionRiskScoreOuNulo(d, r.answers))
+          .filter((v): v is number => v !== null);
         const score = scores.length
           ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length)
           : 0;
@@ -440,7 +444,9 @@ function Relatorio() {
       if (arr.length === 0) return null;
       let best: { title: string; score: number } | null = null;
       DIMENSIONS.forEach((d) => {
-        const scores = arr.map((r) => dimensionRiskScore(d, r.answers)).filter((v) => v > 0);
+        const scores = arr
+          .map((r) => dimensionRiskScoreOuNulo(d, r.answers))
+          .filter((v): v is number => v !== null);
         const avg = scores.length ? scores.reduce((a, b) => a + b, 0) / scores.length : 0;
         if (!best || avg > best.score) best = { title: d.title, score: Math.round(avg) };
       });
@@ -1456,7 +1462,13 @@ function RespostasTab({
                   <TableCell className="text-sm">{r.setor || "—"}</TableCell>
                   <TableCell className="text-sm">{r.cargo || "—"}</TableCell>
                   {DIMENSIONS.map((d) => {
-                    const s = dimensionRiskScore(d, r.answers);
+                    const s = dimensionRiskScoreOuNulo(d, r.answers);
+                    if (s === null)
+                      return (
+                        <TableCell key={d.id} className="text-center text-muted-foreground">
+                          —
+                        </TableCell>
+                      );
                     const { color, label } = riskLabel(s);
                     return (
                       <TableCell key={d.id} className="text-center">

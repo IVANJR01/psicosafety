@@ -10,6 +10,7 @@ import {
   type Empresa,
 } from "@/lib/storage";
 import { supabase } from "@/integrations/supabase/client";
+import logoPsicosafety from "@/assets/psicosafety-logo.webp";
 
 export const Route = createFileRoute("/empresa")({
   head: () => ({
@@ -114,8 +115,11 @@ function EmpresaLayout() {
 
   return (
     <div className="min-h-screen flex bg-secondary/30">
-      <aside className="hidden md:flex w-60 flex-col border-r bg-background">
-        <Link to="/" className="flex items-center gap-2 font-semibold p-4 border-b">
+      <aside className="hidden md:flex w-60 flex-col border-r bg-background sticky top-0 h-screen">
+        <div className="px-4 pt-4">
+          <img src={logoPsicosafety} alt="PSICOSAFETY" className="h-8 w-auto object-contain" />
+        </div>
+        <Link to="/empresa" className="flex items-center gap-2 font-semibold p-4 border-b">
           <span className="grid h-8 w-8 place-items-center rounded-md bg-primary text-primary-foreground">
             <Building2 className="h-4 w-4" />
           </span>
@@ -150,8 +154,9 @@ function EmpresaLayout() {
 
       <div className="flex-1 flex flex-col min-w-0">
         <header className="md:hidden h-14 border-b bg-background flex items-center justify-between px-4">
-          <Link to="/empresa" className="font-semibold truncate">
-            {empresa.nome}
+          <Link to="/empresa" className="flex items-center gap-2 min-w-0">
+            <img src={logoPsicosafety} alt="PSICOSAFETY" className="h-7 w-auto shrink-0" />
+            <span className="font-semibold truncate text-sm">{empresa.nome}</span>
           </Link>
           <Button variant="ghost" size="sm" onClick={logout}>
             <LogOut className="h-4 w-4" />

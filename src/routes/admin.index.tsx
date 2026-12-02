@@ -48,7 +48,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { listEmpresas, listRespostas, type Resposta } from "@/lib/storage";
-import { DIMENSIONS, dimensionRiskScore, riskLabel } from "@/lib/copsoq";
+import { DIMENSIONS, dimensionRiskScoreOuNulo, riskLabel } from "@/lib/copsoq";
 import { listarDenuncias } from "@/lib/denuncias";
 import { listCampanhas, statusVigencia } from "@/lib/campanhas";
 import { getCurrentAccountInfo, type AccountUsage } from "@/lib/account";
@@ -142,7 +142,9 @@ function Dashboard() {
   const dimChart = useMemo(
     () =>
       DIMENSIONS.map((d) => {
-        const scores = filtradas.map((r) => dimensionRiskScore(d, r.answers)).filter((v) => v > 0);
+        const scores = filtradas
+          .map((r) => dimensionRiskScoreOuNulo(d, r.answers))
+          .filter((v): v is number => v !== null);
         const avg = scores.length
           ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length)
           : 0;
@@ -595,7 +597,9 @@ function agregarPor(respostas: Resposta[], pickKey: (r: Resposta) => string): Li
   const linhas: LinhaAgregada[] = [];
   buckets.forEach((arr, chave) => {
     const porDim = DIMENSIONS.map((d) => {
-      const scores = arr.map((r) => dimensionRiskScore(d, r.answers)).filter((v) => v > 0);
+      const scores = arr
+        .map((r) => dimensionRiskScoreOuNulo(d, r.answers))
+        .filter((v): v is number => v !== null);
       const score = scores.length
         ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length)
         : 0;

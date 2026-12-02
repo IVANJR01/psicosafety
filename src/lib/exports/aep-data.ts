@@ -3,7 +3,7 @@
 // (PDF / Word / Excel). Mantém toda a regra de negócio em um único lugar.
 // =====================================================================
 
-import { DIMENSIONS, dimensionRiskScore, type Dimension } from "@/lib/copsoq";
+import { DIMENSIONS, dimensionRiskScoreOuNulo, type Dimension } from "@/lib/copsoq";
 import { severidadeDaDimensao } from "@/lib/risco-matriz";
 import type { Resposta } from "@/lib/storage";
 import type { Empresa } from "@/lib/empresas";
@@ -904,7 +904,9 @@ export function buildAepDataset(opts: {
 
   // Fatores gerais
   const fatoresGerais: LinhaFator[] = dims.map((d) => {
-    const scores = respostas.map((r) => dimensionRiskScore(d, r.answers)).filter((v) => v > 0);
+    const scores = respostas
+      .map((r) => dimensionRiskScoreOuNulo(d, r.answers))
+      .filter((v): v is number => v !== null);
     const scorePct = scores.length
       ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length)
       : 0;
@@ -963,7 +965,9 @@ export function buildAepDataset(opts: {
   buckets.forEach((b) => {
     const arr = b.items;
     const fatores: LinhaFator[] = dims.map((d) => {
-      const scores = arr.map((r) => dimensionRiskScore(d, r.answers)).filter((v) => v > 0);
+      const scores = arr
+        .map((r) => dimensionRiskScoreOuNulo(d, r.answers))
+        .filter((v): v is number => v !== null);
       const scorePct = scores.length
         ? Math.round(scores.reduce((a, b2) => a + b2, 0) / scores.length)
         : 0;
