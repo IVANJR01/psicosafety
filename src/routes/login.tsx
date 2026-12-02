@@ -95,7 +95,7 @@ function LoginPage() {
               <img
                 src={logoPsicosafety}
                 alt="PSICOSAFETY — Gestão de Riscos Psicossociais"
-                className="h-28 w-auto object-contain"
+                className="h-20 w-auto object-contain"
               />
             </div>
             <p className="text-center text-sm text-muted-foreground mt-2">

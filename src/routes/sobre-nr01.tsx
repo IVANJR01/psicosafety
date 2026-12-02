@@ -4,7 +4,7 @@ import { Card, CardContent } from "@/components/ui/card";
 export const Route = createFileRoute("/sobre-nr01")({
   head: () => ({
     meta: [
-      { title: "Sobre a NR-01 — Riscos Psicossociais | PsicoSafe" },
+      { title: "Sobre a NR-01 — Riscos Psicossociais | PSICOSAFETY" },
       {
         name: "description",
         content:

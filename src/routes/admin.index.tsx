@@ -11,8 +11,10 @@ import {
   ClipboardList,
   Layers,
   ListChecks,
+  MessageSquareWarning,
 } from "lucide-react";
 import { KpiCard } from "@/components/admin/KpiCard";
+import { PageHeader } from "@/components/admin/PageHeader";
 import { Card, CardContent } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
@@ -50,13 +52,11 @@ import { DIMENSIONS, dimensionRiskScore, riskLabel } from "@/lib/copsoq";
 import { listarDenuncias } from "@/lib/denuncias";
 import { listCampanhas, statusVigencia } from "@/lib/campanhas";
 import { getCurrentAccountInfo, type AccountUsage } from "@/lib/account";
-import jsPDF from "jspdf";
-import autoTable from "jspdf-autotable";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/admin/")({
   head: () => ({
-    meta: [{ title: "Dashboard | PsicoSafe Admin" }, { name: "robots", content: "noindex" }],
+    meta: [{ title: "Dashboard | PSICOSAFETY" }, { name: "robots", content: "noindex" }],
   }),
   component: Dashboard,
 });
@@ -226,152 +226,37 @@ function Dashboard() {
 
   return (
     <div className="space-y-6">
-      {/* Hero header */}
-      <div
-        className="relative overflow-hidden rounded-2xl p-6 md:p-8 text-white"
-        style={{ background: "var(--gradient-hero)", boxShadow: "var(--shadow-elegant)" }}
-      >
-        <div
-          className="absolute inset-0 opacity-70 pointer-events-none"
-          style={{ background: "var(--gradient-mesh)" }}
-        />
-        <div className="relative z-10 flex items-start justify-between flex-wrap gap-4">
-          <div>
-            <div className="inline-flex items-center gap-1.5 text-[11px] uppercase tracking-widest text-white/70 px-2 py-1 rounded-full bg-white/10 backdrop-blur-sm border border-white/15">
-              <span className="h-1.5 w-1.5 rounded-full bg-success animate-pulse" /> {empresaNome} •
-              Visão geral dos dados
-            </div>
-            <h1 className="text-3xl md:text-5xl font-extrabold mt-3 tracking-tight">
-              Painel Administrativo
-            </h1>
-            <p className="text-sm text-white/70 mt-2 max-w-xl">
-              Conformidade NR-01 • COPSOQ II • Riscos psicossociais consolidados em tempo real.
-            </p>
-          </div>
-          <div className="flex items-center gap-3 flex-wrap">
-            <div className="min-w-[220px]">
-              <Select
-                value={empresaSel}
-                onValueChange={(v) => {
-                  setEmpresaSel(v);
-                  setSetorSel(ALL);
-                  setFuncaoSel(ALL);
-                }}
-              >
-                <SelectTrigger className="bg-white/10 border-white/20 text-white hover:bg-white/15 focus:ring-white/40">
-                  <SelectValue placeholder="Todas as empresas" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={ALL}>Todas as empresas</SelectItem>
-                  {empresas.map((e) => (
-                    <SelectItem key={e.codigo} value={e.codigo}>
-                      {e.nome}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-        </div>
-      </div>
+      <PageHeader
+        title="Visão geral"
+        description={`${empresaNome} · riscos psicossociais consolidados a partir das respostas coletadas`}
+      />
 
-      {/* KPIs coloridos estilo SaaS premium */}
-      {(() => {
-        const isConsultor = account?.accountType === "consultor";
-        const totalEmpresas = account ? account.empresasUsadas : empresas.length;
-        const totalAvaliacoes = account ? account.avaliacoesUsadas : respostas.length;
-        const maxAval = account?.plan?.max_avaliacoes ?? 0;
-        const restantes =
-          maxAval > 0 ? Math.max(0, maxAval - totalAvaliacoes) : Math.max(0, totalAvaliacoes);
-        return (
-          <div className="grid gap-4 grid-cols-2 md:grid-cols-3 xl:grid-cols-5">
-            {!isConsultor && (
-              <ColorKpi
-                variant="blue"
-                icon={Building2}
-                label="Total de Empresas"
-                value={totalEmpresas}
-                spark={sparkRespostas.map((s, i) => ({
-                  x: s.x,
-                  y: Math.max(0, Math.round(totalEmpresas * (0.5 + i / 10))),
-                }))}
-              />
-            )}
-            <ColorKpi
-              variant="green"
-              icon={ClipboardList}
-              label="Avaliações Restantes"
-              value={restantes}
-              sub={maxAval > 0 ? `de ${maxAval}` : undefined}
-              spark={sparkRespostas.map((s) => ({ x: s.x, y: Math.max(0, restantes - s.y) }))}
-            />
-            <ColorKpi
-              variant="amber"
-              icon={FileBarChart2}
-              label="Relatórios Salvos"
-              value={0}
-              spark={sparkRespostas.map((s) => ({ x: s.x, y: 0 }))}
-            />
-            <ColorKpi
-              variant="violet"
-              icon={FileText}
-              label="Avaliações Realizadas"
-              value={totalAvaliacoes}
-              spark={sparkRespostas}
-            />
-            <ColorKpi
-              variant="rose"
-              icon={Megaphone}
-              label="Denúncias"
-              value={totalDenuncias}
-              sub={denunciasMes > 0 ? `${denunciasMes} este mês` : undefined}
-              spark={sparkRespostas.map((s, i) => ({
-                x: s.x,
-                y:
-                  i === sparkRespostas.length - 1
-                    ? Math.max(0, totalDenuncias)
-                    : Math.max(0, Math.round(totalDenuncias * (0.3 + i * 0.1))),
-              }))}
-            />
-          </div>
-        );
-      })()}
-
-      {/* KPIs operacionais — visão executiva por status */}
-      <div className="grid gap-4 grid-cols-2 md:grid-cols-4">
-        <KpiCard
-          icon={Megaphone}
-          tone="primary"
-          label="Campanhas ativas"
-          value={campanhasAtivas}
-          hint="Em vigência hoje"
-        />
-        <KpiCard
-          icon={Layers}
-          tone="success"
-          label="GES avaliados"
-          value={gesAvaliados}
-          hint="Setores com respostas no filtro"
-        />
-        <KpiCard
-          icon={AlertTriangle}
-          tone="destructive"
-          label="Pendências críticas"
-          value={pendenciasCriticas}
-          hint="Respostas sem função vinculada"
-        />
-        <KpiCard
-          icon={ListChecks}
-          tone="warning"
-          label="Planos de ação"
-          value={planosAbertos}
-          hint="Em aberto"
-        />
-      </div>
-
-      {/* Filtros secundários */}
+      {/* Filtros: os três recortes juntos, numa barra só */}
       <Card>
-        <CardContent className="pt-6 grid gap-3 sm:grid-cols-2">
+        <CardContent className="py-4 grid gap-3 sm:grid-cols-3">
+          <div>
+            <Label>Empresa</Label>
+            <Select
+              value={empresaSel}
+              onValueChange={(v) => {
+                setEmpresaSel(v);
+                setSetorSel(ALL);
+                setFuncaoSel(ALL);
+              }}
+            >
+              <SelectTrigger>
+                <SelectValue placeholder="Todas as empresas" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ALL}>Todas as empresas</SelectItem>
+                {empresas.map((e) => (
+                  <SelectItem key={e.codigo} value={e.codigo}>
+                    {e.nome}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
           <div>
             <Label>GES / Setores</Label>
             <Select
@@ -413,13 +298,69 @@ function Dashboard() {
         </CardContent>
       </Card>
 
-      {/* Distribuição por Segmento + Histórico */}
+      {/* Indicadores. Antes eram duas fileiras com estilos diferentes, e quatro
+          dos cinco minigráficos coloridos eram inventados: a curva de empresas e
+          a de denúncias multiplicavam o total atual por um fator fixo, e
+          "Relatórios salvos" mostrava value={0} para todo cliente. Ficam só
+          números que o sistema realmente mede. */}
+      {(() => {
+        const isConsultor = account?.accountType === "consultor";
+        const totalEmpresas = account ? account.empresasUsadas : empresas.length;
+        const totalAvaliacoes = account ? account.avaliacoesUsadas : respostas.length;
+        const maxAval = account?.plan?.max_avaliacoes ?? 0;
+        const restantes = maxAval > 0 ? Math.max(0, maxAval - totalAvaliacoes) : null;
+        return (
+          <div className="grid gap-3 grid-cols-2 md:grid-cols-3 xl:grid-cols-6">
+            <KpiCard
+              icon={FileText}
+              label="Avaliações realizadas"
+              value={totalAvaliacoes}
+              hint={restantes != null ? `${restantes} restantes no plano` : undefined}
+            />
+            {!isConsultor && <KpiCard icon={Building2} label="Empresas" value={totalEmpresas} />}
+            <KpiCard
+              icon={Megaphone}
+              label="Campanhas ativas"
+              value={campanhasAtivas}
+              hint="Em vigência hoje"
+            />
+            <KpiCard
+              icon={Layers}
+              label="GES avaliados"
+              value={gesAvaliados}
+              hint="Setores com respostas"
+            />
+            <KpiCard
+              icon={ListChecks}
+              label="Planos de ação"
+              value={planosAbertos}
+              hint="Em aberto"
+            />
+            <KpiCard
+              icon={MessageSquareWarning}
+              tone={totalDenuncias > 0 ? "warning" : "default"}
+              label="Denúncias"
+              value={totalDenuncias}
+              hint={denunciasMes > 0 ? `${denunciasMes} este mês` : "Nenhuma este mês"}
+            />
+            <KpiCard
+              icon={AlertTriangle}
+              tone={pendenciasCriticas > 0 ? "warning" : "default"}
+              label="Respostas sem função"
+              value={pendenciasCriticas}
+              hint={pendenciasCriticas > 0 ? "Vincule para pontuar" : "Tudo vinculado"}
+            />
+          </div>
+        );
+      })()}
+
+      {/* Distribuição por dimensão + Histórico */}
       <div className="grid gap-6 lg:grid-cols-2">
         <Card className="overflow-hidden">
           <CardContent className="pt-6">
             <div className="flex items-start justify-between gap-4 mb-4">
               <div>
-                <h2 className="text-lg font-semibold tracking-tight">Distribuição por Segmento</h2>
+                <h2 className="text-lg font-semibold tracking-tight">Distribuição por dimensão</h2>
                 <p className="text-xs text-muted-foreground mt-0.5">
                   Peso relativo de cada dimensão COPSOQ no risco total
                 </p>
@@ -487,12 +428,12 @@ function Dashboard() {
           <CardContent className="pt-6">
             <div className="flex items-start justify-between gap-4 mb-4">
               <div>
-                <h2 className="text-lg font-semibold tracking-tight">Histórico de Avaliações</h2>
+                <h2 className="text-lg font-semibold tracking-tight">Histórico de avaliações</h2>
                 <p className="text-xs text-muted-foreground mt-0.5">Últimos 6 meses</p>
               </div>
               <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
                 <span className="h-2 w-2 rounded-full" style={{ background: "var(--primary)" }} />{" "}
-                Avaliações Realizadas
+                Avaliações realizadas
               </span>
             </div>
             <div className="h-64">
@@ -635,71 +576,6 @@ const KPI_VARIANTS = {
   },
 } as const;
 
-function ColorKpi({
-  variant,
-  icon: Icon,
-  label,
-  value,
-  sub,
-  spark,
-}: {
-  variant: keyof typeof KPI_VARIANTS;
-  icon: any;
-  label: string;
-  value: React.ReactNode;
-  sub?: string;
-  spark: { x: any; y: number }[];
-}) {
-  const v = KPI_VARIANTS[variant];
-  const gid = `spark-${variant}`;
-  return (
-    <Card
-      className={`relative overflow-hidden border ${v.border} bg-gradient-to-br ${v.bg} hover:shadow-xl transition-all hover:-translate-y-0.5`}
-    >
-      <CardContent className="pt-5 pb-3 relative">
-        <div className="flex items-start justify-between gap-2">
-          <div className="space-y-1 min-w-0">
-            <div
-              className={`text-[10px] font-semibold uppercase tracking-widest ${v.text} leading-tight`}
-            >
-              {label}
-            </div>
-            <div className="text-3xl md:text-4xl font-extrabold tracking-tight tabular-nums">
-              {value}
-            </div>
-            {sub && <div className="text-[11px] text-muted-foreground">{sub}</div>}
-          </div>
-          <span
-            className={`grid h-9 w-9 place-items-center rounded-xl ${v.iconBg} shadow-sm shrink-0`}
-          >
-            <Icon className="h-4 w-4" />
-          </span>
-        </div>
-        <div className="h-12 -mx-1 mt-2">
-          <ResponsiveContainer width="100%" height="100%">
-            <AreaChart data={spark} margin={{ top: 4, right: 0, bottom: 0, left: 0 }}>
-              <defs>
-                <linearGradient id={gid} x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor={v.stroke} stopOpacity={0.45} />
-                  <stop offset="100%" stopColor={v.stroke} stopOpacity={0} />
-                </linearGradient>
-              </defs>
-              <Area
-                type="monotone"
-                dataKey="y"
-                stroke={v.stroke}
-                strokeWidth={2}
-                fill={`url(#${gid})`}
-                dot={false}
-              />
-            </AreaChart>
-          </ResponsiveContainer>
-        </div>
-      </CardContent>
-    </Card>
-  );
-}
-
 type LinhaAgregada = {
   chave: string;
   n: number;
@@ -827,111 +703,4 @@ function Kpi({
       </CardContent>
     </Card>
   );
-}
-
-type ExportArgs = {
-  empresaNome: string;
-  setor: string;
-  funcao: string;
-  totalRespostas: number;
-  mediaGeral: number;
-  piorDim?: { name: string; score: number; label: string };
-  dimChart: { name: string; score: number; label: string }[];
-  porSetor: LinhaAgregada[];
-  porFuncao: LinhaAgregada[];
-};
-
-function exportarPDF(args: ExportArgs) {
-  try {
-    const doc = new jsPDF({ unit: "pt", format: "a4" });
-    const margin = 40;
-    let y = margin;
-
-    doc.setFontSize(18);
-    doc.text("Relatório de Riscos Psicossociais", margin, y);
-    y += 22;
-    doc.setFontSize(10);
-    doc.setTextColor(110);
-    doc.text(`Gerado em ${new Date().toLocaleString("pt-BR")}`, margin, y);
-    y += 18;
-
-    doc.setTextColor(20);
-    doc.setFontSize(11);
-    doc.text(`Empresa: ${args.empresaNome}`, margin, y);
-    y += 14;
-    doc.text(`GES / Setores: ${args.setor}`, margin, y);
-    y += 14;
-    doc.text(`Função: ${args.funcao}`, margin, y);
-    y += 14;
-    doc.text(`Respostas no recorte: ${args.totalRespostas}`, margin, y);
-    y += 14;
-    doc.text(`Média geral de risco: ${args.mediaGeral}%`, margin, y);
-    y += 14;
-    if (args.piorDim?.score) {
-      doc.text(
-        `Dimensão crítica: ${args.piorDim.name} (${args.piorDim.score}% • ${args.piorDim.label})`,
-        margin,
-        y,
-      );
-      y += 18;
-    } else {
-      y += 4;
-    }
-
-    autoTable(doc, {
-      startY: y,
-      head: [["Dimensão", "Risco médio", "Classificação"]],
-      body: args.dimChart.map((d) => [d.name, `${d.score}%`, d.label]),
-      headStyles: { fillColor: [30, 64, 175] },
-      styles: { fontSize: 10 },
-    });
-
-    const dimHeaders = DIMENSIONS.map((d) => d.title.split(" ")[0]);
-
-    autoTable(doc, {
-      startY: (doc as any).lastAutoTable.finalY + 20,
-      head: [["Risco por GES / Setores", "N", "Média", ...dimHeaders]],
-      body: args.porSetor.map((r) => [
-        r.chave,
-        r.n,
-        `${r.media}%`,
-        ...r.porDim.map((p) => `${p.score}`),
-      ]),
-      headStyles: { fillColor: [30, 64, 175] },
-      styles: { fontSize: 9 },
-    });
-
-    autoTable(doc, {
-      startY: (doc as any).lastAutoTable.finalY + 20,
-      head: [["Risco por Função", "N", "Média", ...dimHeaders]],
-      body: args.porFuncao.map((r) => [
-        r.chave,
-        r.n,
-        `${r.media}%`,
-        ...r.porDim.map((p) => `${p.score}`),
-      ]),
-      headStyles: { fillColor: [30, 64, 175] },
-      styles: { fontSize: 9 },
-    });
-
-    const pageCount = doc.getNumberOfPages();
-    for (let i = 1; i <= pageCount; i++) {
-      doc.setPage(i);
-      doc.setFontSize(8);
-      doc.setTextColor(140);
-      doc.text(
-        `PsicoSafe — Página ${i} de ${pageCount}`,
-        doc.internal.pageSize.getWidth() / 2,
-        doc.internal.pageSize.getHeight() - 20,
-        { align: "center" },
-      );
-    }
-
-    const fname = `psicosafe-relatorio-${new Date().toISOString().slice(0, 10)}.pdf`;
-    doc.save(fname);
-    toast.success("Relatório PDF gerado");
-  } catch (err) {
-    console.error("Erro ao gerar PDF", err);
-    toast.error("Erro ao gerar PDF");
-  }
 }

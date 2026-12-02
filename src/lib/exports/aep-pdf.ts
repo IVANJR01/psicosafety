@@ -6,8 +6,7 @@
 //          Prob × Sev → Nível → Inventário PGR → Plano de Ação
 // =====================================================================
 
-import jsPDF from "jspdf";
-import autoTable from "jspdf-autotable";
+import { carregarJsPdf } from "@/lib/pdf-loader";
 import { toast } from "sonner";
 import { getRecomendacoes } from "@/lib/recomendacoes";
 import {
@@ -145,6 +144,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
     const incluirAnexos = opts.incluirAnexos ?? true;
     const somenteAvaliados = opts.somenteAvaliados ?? true;
 
+    const { jsPDF, autoTable } = await carregarJsPdf();
     const doc = new jsPDF({ unit: "pt", format: "a4" });
     const margin = 40;
     const pageW = doc.internal.pageSize.getWidth();

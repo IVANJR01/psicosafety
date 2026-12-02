@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 export const Route = createFileRoute("/como-funciona")({
   head: () => ({
     meta: [
-      { title: "Como funciona | PsicoSafe NR-01" },
+      { title: "Como funciona | PSICOSAFETY" },
       {
         name: "description",
         content:

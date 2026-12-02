@@ -1,78 +1,73 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { Card, CardContent } from "@/components/ui/card";
-import { AlertTriangle, Users, Clock, Shield, Brain, Briefcase } from "lucide-react";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { ArrowRight } from "lucide-react";
+import { MTE_MAPA } from "@/lib/exports/aep-data";
 
 export const Route = createFileRoute("/fatores-de-risco")({
   head: () => ({
     meta: [
-      { title: "Fatores de Risco Psicossociais | PsicoSafe NR-01" },
+      { title: "Fatores de riscos psicossociais | PSICOSAFETY" },
       {
         name: "description",
         content:
-          "Conheça os fatores de riscos psicossociais relacionados ao trabalho avaliados na NR-01.",
+          "Os 13 perigos do Guia de Fatores de Riscos Psicossociais do MTE, com as possíveis consequências e as situações em que aparecem no trabalho.",
       },
     ],
   }),
   component: Fatores,
 });
 
-const fatores = [
-  {
-    icon: Clock,
-    title: "Sobrecarga e ritmo de trabalho",
-    desc: "Demandas quantitativas excessivas, prazos curtos e ritmo acelerado.",
-  },
-  {
-    icon: Brain,
-    title: "Demandas emocionais",
-    desc: "Trabalho que exige esconder sentimentos ou lidar com situações emocionalmente desgastantes.",
-  },
-  {
-    icon: Briefcase,
-    title: "Baixa autonomia",
-    desc: "Pouca influência sobre as próprias tarefas, métodos e ritmo.",
-  },
-  {
-    icon: Users,
-    title: "Falta de apoio social",
-    desc: "Pouco apoio de colegas e da chefia, conflitos interpessoais.",
-  },
-  {
-    icon: Shield,
-    title: "Comportamentos ofensivos",
-    desc: "Assédio moral, assédio sexual, discriminação e violência no trabalho.",
-  },
-  {
-    icon: AlertTriangle,
-    title: "Insegurança e mudanças",
-    desc: "Insegurança quanto ao futuro do emprego e mudanças mal comunicadas.",
-  },
-];
-
+// A lista vem de MTE_MAPA — a mesma que monta o inventário do relatório AEP.
+// Antes esta página tinha seis "fatores" próprios e citava agravos (estresse,
+// esgotamento, depressão) que não estão na listagem oficial do Guia.
 function Fatores() {
   return (
-    <div className="container mx-auto px-4 py-12">
+    <div className="container mx-auto px-5 sm:px-6 py-12 md:py-16">
       <div className="max-w-3xl">
-        <h1 className="text-4xl font-bold">Fatores de Risco Psicossociais</h1>
-        <p className="mt-3 text-lg text-muted-foreground">
-          Decorrem da concepção, organização e gestão do trabalho. Podem desencadear estresse,
-          esgotamento, DORT, depressão e outros agravos à saúde do trabalhador.
+        <h1 className="text-3xl md:text-4xl font-semibold tracking-tight">
+          Fatores de riscos psicossociais
+        </h1>
+        <p className="mt-4 text-lg text-muted-foreground">
+          Decorrem da organização e da gestão do trabalho. O Guia de Fatores de Riscos Psicossociais
+          do MTE lista {MTE_MAPA.length} perigos, com a possível consequência de cada um. São estes
+          que a plataforma usa no inventário do relatório.
         </p>
       </div>
 
-      <div className="mt-10 grid gap-5 md:grid-cols-2 lg:grid-cols-3">
-        {fatores.map((f) => (
-          <Card key={f.title} className="border-border/60">
-            <CardContent className="pt-6">
-              <div className="h-10 w-10 grid place-items-center rounded-lg bg-accent text-accent-foreground mb-4">
-                <f.icon className="h-5 w-5" />
-              </div>
-              <h3 className="font-semibold text-lg">{f.title}</h3>
-              <p className="text-sm text-muted-foreground mt-1">{f.desc}</p>
-            </CardContent>
-          </Card>
-        ))}
+      <div className="mt-10 overflow-x-auto rounded-xl border bg-card">
+        <table className="w-full text-sm">
+          <thead className="bg-muted/60 text-left text-xs text-muted-foreground">
+            <tr>
+              <th className="font-medium px-4 py-3 w-8">#</th>
+              <th className="font-medium px-4 py-3">Perigo (Guia MTE)</th>
+              <th className="font-medium px-4 py-3">Possível consequência (Guia MTE)</th>
+              <th className="font-medium px-4 py-3 hidden md:table-cell">
+                Situações observadas no trabalho
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {MTE_MAPA.map((f, i) => (
+              <tr key={f.perigo} className="border-t align-top">
+                <td className="px-4 py-3 tabular-nums text-muted-foreground">{i + 1}</td>
+                <td className="px-4 py-3 font-medium">{f.perigo}</td>
+                <td className="px-4 py-3">{f.consequencia}</td>
+                <td className="px-4 py-3 text-muted-foreground hidden md:table-cell">{f.agente}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </div>
+      <p className="mt-3 text-xs text-muted-foreground">
+        Perigo e consequência transcritos do Guia MTE. A coluna de situações é descritiva, para
+        orientar a identificação em campo.
+      </p>
+
+      <Link
+        to="/como-funciona"
+        className="mt-8 inline-flex items-center gap-1.5 text-sm font-medium text-primary hover:underline"
+      >
+        Como a avaliação é feita <ArrowRight className="h-4 w-4" />
+      </Link>
     </div>
   );
 }

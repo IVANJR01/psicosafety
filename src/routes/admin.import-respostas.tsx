@@ -14,10 +14,7 @@ import { PageHeader } from "@/components/admin/PageHeader";
 
 export const Route = createFileRoute("/admin/import-respostas")({
   head: () => ({
-    meta: [
-      { title: "Importar Respostas | PsicoSafe Admin" },
-      { name: "robots", content: "noindex" },
-    ],
+    meta: [{ title: "Importar Respostas | PSICOSAFETY" }, { name: "robots", content: "noindex" }],
   }),
   component: ImportRespostasPage,
 });

@@ -248,9 +248,10 @@ function CanalDenuncia() {
               <div className="rounded-xl border bg-secondary/40 p-4 flex items-start gap-3">
                 <ShieldAlert className="h-5 w-5 text-primary mt-0.5 shrink-0" />
                 <div>
-                  <div className="font-semibold text-sm">Denúncia 100% anônima</div>
+                  <div className="font-semibold text-sm">Denúncia anônima</div>
                   <div className="text-xs text-muted-foreground">
-                    Nenhuma informação pessoal é registrada. O acompanhamento é feito pelo protocolo
+                    Não registramos nome, contato nem endereço IP de quem denuncia. Evite incluir no
+                    texto detalhes que identifiquem você. O acompanhamento é feito pelo protocolo
                     gerado ao final.
                   </div>
                 </div>

@@ -28,13 +28,12 @@ import {
 import { listEmpresas, listRespostas, type Resposta, type Empresa } from "@/lib/storage";
 import { listCampanhas, type CampanhaComEmpresa } from "@/lib/campanhas";
 import { DIMENSIONS, dimensionRiskScore } from "@/lib/copsoq";
-import jsPDF from "jspdf";
-import autoTable from "jspdf-autotable";
+import { carregarJsPdf } from "@/lib/pdf-loader";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/admin/comparativo")({
   head: () => ({
-    meta: [{ title: "Comparativo | PsicoSafe Admin" }, { name: "robots", content: "noindex" }],
+    meta: [{ title: "Comparativo | PSICOSAFETY" }, { name: "robots", content: "noindex" }],
   }),
   component: Comparativo,
 });
@@ -146,9 +145,10 @@ function Comparativo() {
   const codigosSel = [...selecionadas];
   const nomeDe = (cod: string) => empresas.find((e) => e.codigo === cod)?.nome ?? cod;
 
-  const exportarPDF = () => {
+  const exportarPDF = async () => {
     if (codigosSel.length === 0) return toast.error("Selecione ao menos uma empresa.");
     try {
+      const { jsPDF, autoTable } = await carregarJsPdf();
       const doc = new jsPDF({ unit: "pt", format: "a4" });
       const margin = 36;
       const pageW = doc.internal.pageSize.getWidth();
