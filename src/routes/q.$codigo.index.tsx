@@ -1,6 +1,7 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
-import { Brain, ShieldCheck, ArrowLeft, ArrowRight, Send } from "lucide-react";
+import { ShieldCheck, ArrowLeft, ArrowRight, Send } from "lucide-react";
+import logoPsicosafety from "@/assets/psicosafety-logo.webp";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -180,12 +181,9 @@ function Questionario() {
     <div className="min-h-screen bg-secondary/40">
       <header className="border-b bg-background">
         <div className="container mx-auto px-4 h-16 flex items-center justify-between">
-          <Link to="/" className="flex items-center gap-2 font-semibold">
-            <span className="grid h-8 w-8 place-items-center rounded-md bg-primary text-primary-foreground">
-              <Brain className="h-4 w-4" />
-            </span>
-            <span>PSICOSAFETY</span>
-          </Link>
+          {/* Sem link para o site: um toque por engano no meio do questionário
+              levava o trabalhador para fora e perdia as respostas. */}
+          <img src={logoPsicosafety} alt="PSICOSAFETY" className="h-9 w-auto" />
           <span className="text-sm text-muted-foreground inline-flex items-center gap-1.5">
             <ShieldCheck className="h-4 w-4 text-success" /> Resposta anônima
           </span>
