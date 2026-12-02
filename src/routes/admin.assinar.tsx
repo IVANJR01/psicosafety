@@ -39,14 +39,25 @@ function AssinarPage() {
   const [confirming, setConfirming] = useState(false);
   const [confirmCancel, setConfirmCancel] = useState(false);
 
+  const [erro, setErro] = useState<string | null>(null);
+
   const reloadAll = async () => {
     const [p, s] = await Promise.all([fetchPlans(), subStatusFn().catch(() => null)]);
+    // Quando o middleware recusa (sessão expirada, servidor sem configuração),
+    // a função não lança: devolve o texto do erro. Sem esta checagem a tela
+    // lia `data.plans.length` de uma string e caía inteira.
+    if (!respostaDePlanos(p)) throw new Error(mensagemDeErro(p));
     setData(p);
-    setSubStatus(s);
+    setSubStatus(s && typeof s === "object" ? s : null);
+    setErro(null);
   };
 
+  const carregar = () =>
+    reloadAll().catch((e) => setErro(e instanceof Error ? e.message : String(e)));
+
   useEffect(() => {
-    reloadAll().catch((e) => toast.error(e.message));
+    carregar();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Após retornar do Stripe (?checkout=success), faz polling até o webhook ativar
@@ -61,6 +72,7 @@ function AssinarPage() {
       for (let i = 0; i < 20 && !cancelled; i++) {
         try {
           const fresh = await fetchPlans();
+          if (!respostaDePlanos(fresh)) throw new Error(mensagemDeErro(fresh));
           setData(fresh);
           if (fresh.status === "active") {
             toast.success("Pagamento confirmado! Liberando seu acesso…");
@@ -137,6 +149,23 @@ function AssinarPage() {
       setBusy(null);
     }
   };
+
+  if (erro && !data)
+    return (
+      <div className="p-8 max-w-md space-y-3">
+        <h1 className="text-lg font-semibold">Não foi possível carregar os planos</h1>
+        <p className="text-sm text-muted-foreground">
+          Se a sua sessão expirou, entre de novo. Se o problema continuar, fale com o suporte.
+        </p>
+        <p className="text-xs text-muted-foreground font-mono break-words">{erro}</p>
+        <div className="flex gap-2">
+          <Button onClick={carregar}>Tentar novamente</Button>
+          <Button variant="outline" onClick={() => navigate({ to: "/login" })}>
+            Entrar de novo
+          </Button>
+        </div>
+      </div>
+    );
 
   if (!data) return <div className="p-8 text-muted-foreground">Carregando planos…</div>;
 
@@ -441,4 +470,15 @@ function AssinarPage() {
       </div>
     </div>
   );
+}
+
+type RespostaPlanos = Awaited<ReturnType<typeof listAvailablePlans>>;
+
+function respostaDePlanos(v: unknown): v is RespostaPlanos {
+  return !!v && typeof v === "object" && Array.isArray((v as { plans?: unknown }).plans);
+}
+
+function mensagemDeErro(v: unknown): string {
+  if (typeof v === "string" && v.trim()) return v.trim().slice(0, 200);
+  return "Resposta inesperada do servidor.";
 }
