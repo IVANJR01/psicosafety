@@ -23,7 +23,7 @@ import { PageHeader } from "@/components/admin/PageHeader";
 
 export const Route = createFileRoute("/admin/questionario")({
   head: () => ({
-    meta: [{ title: "Questionário | PsicoSafe Admin" }, { name: "robots", content: "noindex" }],
+    meta: [{ title: "Questionário | PSICOSAFETY" }, { name: "robots", content: "noindex" }],
   }),
   component: QuestionarioAdmin,
 });

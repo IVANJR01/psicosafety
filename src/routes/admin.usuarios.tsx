@@ -34,7 +34,7 @@ import { EmptyState } from "@/components/admin/EmptyState";
 
 export const Route = createFileRoute("/admin/usuarios")({
   head: () => ({
-    meta: [{ title: "Usuários | PsicoSafe Admin" }, { name: "robots", content: "noindex" }],
+    meta: [{ title: "Usuários | PSICOSAFETY" }, { name: "robots", content: "noindex" }],
   }),
   component: UsuariosAdmin,
 });

@@ -1,5 +1,4 @@
-import jsPDF from "jspdf";
-import autoTable from "jspdf-autotable";
+import { carregarJsPdf } from "@/lib/pdf-loader";
 import type { Empresa, Resposta } from "./storage";
 import { aggregateDimensions, aggregateBySetor } from "./empresa-stats";
 
@@ -25,7 +24,8 @@ const RISCO_COLOR: Record<string, [number, number, number]> = {
   INTOLERÁVEL: [220, 38, 38],
 };
 
-export function gerarPgrPdf(empresa: Empresa, respostas: Resposta[]) {
+export async function gerarPgrPdf(empresa: Empresa, respostas: Resposta[]) {
+  const { jsPDF, autoTable } = await carregarJsPdf();
   const doc = new jsPDF({ unit: "mm", format: "a4" });
   const pageW = doc.internal.pageSize.getWidth();
   const today = new Date().toLocaleDateString("pt-BR");

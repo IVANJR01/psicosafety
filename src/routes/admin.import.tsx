@@ -10,7 +10,7 @@ import { PageHeader } from "@/components/admin/PageHeader";
 
 export const Route = createFileRoute("/admin/import")({
   head: () => ({
-    meta: [{ title: "Importar CSV | PsicoSafe Admin" }, { name: "robots", content: "noindex" }],
+    meta: [{ title: "Importar CSV | PSICOSAFETY" }, { name: "robots", content: "noindex" }],
   }),
   component: ImportPage,
 });

@@ -61,7 +61,7 @@ import { buildQuestionarioUrl } from "@/lib/public-origin";
 
 export const Route = createFileRoute("/admin/empresas")({
   head: () => ({
-    meta: [{ title: "Empresas | PsicoSafe Admin" }, { name: "robots", content: "noindex" }],
+    meta: [{ title: "Empresas | PSICOSAFETY" }, { name: "robots", content: "noindex" }],
   }),
   component: Empresas,
 });

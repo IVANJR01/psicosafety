@@ -184,7 +184,7 @@ function Questionario() {
             <span className="grid h-8 w-8 place-items-center rounded-md bg-primary text-primary-foreground">
               <Brain className="h-4 w-4" />
             </span>
-            <span>PsicoSafe</span>
+            <span>PSICOSAFETY</span>
           </Link>
           <span className="text-sm text-muted-foreground inline-flex items-center gap-1.5">
             <ShieldCheck className="h-4 w-4 text-success" /> Resposta anônima

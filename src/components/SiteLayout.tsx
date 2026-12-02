@@ -7,7 +7,7 @@ import logoPsicosafety from "@/assets/psicosafety-logo.webp";
 const nav = [
   { to: "/", label: "Início" },
   { to: "/como-funciona", label: "Como funciona" },
-  { to: "/fatores-de-risco", label: "Recursos" },
+  { to: "/fatores-de-risco", label: "Fatores de risco" },
   { to: "/sobre-nr01", label: "NR-01" },
   { to: "/", label: "Planos", hash: "planos" },
 ] as const;
@@ -26,7 +26,7 @@ export function SiteLayout() {
             <img
               src={logoPsicosafety}
               alt="PSICOSAFETY — Gestão de Riscos Psicossociais"
-              className="h-9 md:h-12 w-auto object-contain"
+              className="h-8 md:h-10 w-auto object-contain"
             />
           </Link>
 
@@ -139,11 +139,7 @@ export function SiteLayout() {
         <div className="container mx-auto px-5 sm:px-6 py-8 md:py-12 grid gap-6 md:gap-8 grid-cols-2 md:grid-cols-4 text-sm">
           <div className="col-span-2 md:col-span-2">
             <div className="mb-2 md:mb-3">
-              <img
-                src={logoPsicosafety}
-                alt="PSICOSAFETY"
-                className="h-10 md:h-14 w-auto object-contain"
-              />
+              <img src={logoPsicosafety} alt="PSICOSAFETY" className="h-11 w-auto object-contain" />
             </div>
             <p className="text-muted-foreground max-w-md text-[13px] md:text-sm leading-[1.6]">
               Gestão inteligente de riscos psicossociais, PGR e conformidade com a NR-01 (Portaria

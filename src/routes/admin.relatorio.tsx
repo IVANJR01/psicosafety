@@ -480,362 +480,341 @@ function Relatorio() {
 
   return (
     <div className="space-y-6 print:space-y-3">
-      {/* Cabeçalho */}
-      <div
-        className="relative overflow-hidden rounded-2xl p-6 md:p-8 text-white print:hidden"
-        style={{ background: "var(--gradient-hero)", boxShadow: "var(--shadow-elegant)" }}
-      >
-        <div
-          className="absolute inset-0 opacity-70 pointer-events-none"
-          style={{ background: "var(--gradient-mesh)" }}
-        />
-        <div className="relative z-10 flex items-start justify-between flex-wrap gap-4">
-          <div>
-            <div className="inline-flex items-center gap-1.5 text-[11px] uppercase tracking-widest text-white/70 px-2 py-1 rounded-full bg-white/10 backdrop-blur-sm border border-white/15">
-              <FileText className="h-3 w-3" /> Relatório consolidado
-            </div>
-            <h1 className="text-3xl md:text-4xl font-extrabold mt-3 tracking-tight">
-              Apuração dos Resultados
-            </h1>
-            <p className="text-sm text-white/70 mt-2 max-w-2xl">
-              Respostas, classificação automática (NR-01 / GRO) e plano de ações em um único
-              relatório por empresa e GES.
-            </p>
-          </div>
-          <div className="flex items-center gap-2 flex-wrap">
-            <Button
-              className="bg-white text-primary hover:bg-white/90 shadow-lg"
-              onClick={async () => {
-                console.log("[AEP-PDF] Clique no botão Exportar AEP Premium");
-                if (gerandoPdf) return;
+      {/* Cabeçalho — mesmo padrão das outras telas do painel */}
+      <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between print:hidden">
+        <div>
+          <h1 className="text-2xl md:text-3xl font-bold tracking-tight">Apuração dos resultados</h1>
+          <p className="text-sm text-muted-foreground mt-1 max-w-2xl">
+            Respostas, classificação (NR-01 / GRO) e plano de ação em um único relatório por empresa
+            e GES.
+          </p>
+        </div>
+        <div className="flex items-center gap-2 flex-wrap">
+          <Button
+            onClick={async () => {
+              console.log("[AEP-PDF] Clique no botão Exportar AEP Premium");
+              if (gerandoPdf) return;
 
-                const empresaObj =
-                  empresaSel === ALL
-                    ? null
-                    : (empresas.find((e) => e.codigo === empresaSel) ?? null);
-                const campanhaObj =
-                  campanhaSel === ALL ? null : campanhas.find((c) => c.id === campanhaSel);
-                const empresaNomeLog = empresaObj?.nome ?? empresaNome;
-                const setorLog = setorSel === ALL ? "Todos" : setorSel;
-                const campanhaLog = campanhaObj?.nome ?? "Todas";
+              const empresaObj =
+                empresaSel === ALL ? null : (empresas.find((e) => e.codigo === empresaSel) ?? null);
+              const campanhaObj =
+                campanhaSel === ALL ? null : campanhas.find((c) => c.id === campanhaSel);
+              const empresaNomeLog = empresaObj?.nome ?? empresaNome;
+              const setorLog = setorSel === ALL ? "Todos" : setorSel;
+              const campanhaLog = campanhaObj?.nome ?? "Todas";
 
-                console.log("[AEP-PDF] Clique recebido");
-                console.log("[AEP-PDF] Empresa selecionada:", empresaSel, empresaNomeLog);
-                console.log("[AEP-PDF] Filtros aplicados:", {
-                  setor: setorLog,
+              console.log("[AEP-PDF] Clique recebido");
+              console.log("[AEP-PDF] Empresa selecionada:", empresaSel, empresaNomeLog);
+              console.log("[AEP-PDF] Filtros aplicados:", {
+                setor: setorLog,
+                campanha: campanhaLog,
+              });
+              console.log("[AEP-PDF] Respostas encontradas:", filtradas.length);
+
+              let etapa = "validacao_inicial";
+              let qtdGesCadastrados = 0;
+              let qtdGesAvaliados: number | undefined;
+              let qtdGesSemAvaliacao: number | undefined;
+
+              const abrirErro = (err: unknown, etapaAtual: string) => {
+                const e = err instanceof Error ? err : new Error(String(err));
+                console.error(`[AEP-PDF] Erro na etapa "${etapaAtual}":`, e);
+                const info: AEPErrorInfo = {
+                  etapa: etapaAtual,
+                  empresaCodigo: empresaSel === ALL ? "" : empresaSel,
+                  empresaNome: empresaNomeLog,
                   campanha: campanhaLog,
-                });
-                console.log("[AEP-PDF] Respostas encontradas:", filtradas.length);
-
-                let etapa = "validacao_inicial";
-                let qtdGesCadastrados = 0;
-                let qtdGesAvaliados: number | undefined;
-                let qtdGesSemAvaliacao: number | undefined;
-
-                const abrirErro = (err: unknown, etapaAtual: string) => {
-                  const e = err instanceof Error ? err : new Error(String(err));
-                  console.error(`[AEP-PDF] Erro na etapa "${etapaAtual}":`, e);
-                  const info: AEPErrorInfo = {
-                    etapa: etapaAtual,
-                    empresaCodigo: empresaSel === ALL ? "" : empresaSel,
-                    empresaNome: empresaNomeLog,
-                    campanha: campanhaLog,
-                    setor: setorLog,
-                    qtdRespostas: filtradas.length,
-                    qtdGesCadastrados,
-                    qtdGesAvaliados,
-                    qtdGesSemAvaliacao,
-                    somenteAvaliados: false,
-                    rascunho: false,
-                    errorName: e.name || "Error",
-                    errorMessage: e.message || String(err),
-                    errorCode: (err as any)?.code ? String((err as any).code) : undefined,
-                    stack: e.stack,
-                    ambiente: typeof window !== "undefined" ? window.location.hostname : "—",
-                    timestamp: new Date().toISOString(),
-                  };
-                  setErroInfo(info);
-                  const pend = (err as any)?.pendentes as Resposta[] | undefined;
-                  const code = (err as any)?.code;
-                  if (code === "FUNCAO_OBRIGATORIA" && pend && pend.length > 0) {
-                    setPendentesFuncao(pend);
-                    setCorrigirOpen(true);
-                    toast.error(
-                      `${pend.length} resposta(s) sem função — corrija no diálogo aberto.`,
-                      { duration: 10000 },
-                    );
-                  } else if (code === "SETOR_OBRIGATORIO" && pend && pend.length > 0) {
-                    setPendentesSetor(pend);
-                    setCorrigirSetorOpen(true);
-                    toast.error(
-                      `${pend.length} resposta(s) sem setor — escolha o destino no diálogo aberto.`,
-                      { duration: 10000 },
-                    );
-                  } else {
-                    setErroOpen(true);
-                    toast.error(`Falha ao gerar AEP — ${etapaAtual}`, { duration: 10000 });
-                  }
+                  setor: setorLog,
+                  qtdRespostas: filtradas.length,
+                  qtdGesCadastrados,
+                  qtdGesAvaliados,
+                  qtdGesSemAvaliacao,
+                  somenteAvaliados: false,
+                  rascunho: false,
+                  errorName: e.name || "Error",
+                  errorMessage: e.message || String(err),
+                  errorCode: (err as any)?.code ? String((err as any).code) : undefined,
+                  stack: e.stack,
+                  ambiente: typeof window !== "undefined" ? window.location.hostname : "—",
+                  timestamp: new Date().toISOString(),
                 };
-
-                setGerandoPdf(true);
-                const loadingId = toast.loading("Gerando PDF AEP Premium...");
-
-                try {
-                  etapa = "validacao_empresa";
-                  if (empresaSel === ALL) {
-                    throw new Error(
-                      "Selecione uma empresa específica antes de exportar o AEP Premium. 'Todas as empresas' não é suportado.",
-                    );
-                  }
-                  if (!empresaObj) {
-                    throw new Error("Empresa selecionada não encontrada no cadastro.");
-                  }
-                  if (filtradas.length === 0) {
-                    throw new Error(
-                      "Não existem respostas no recorte atual. Ajuste os filtros e tente novamente.",
-                    );
-                  }
-
-                  etapa = "carregar_dimensoes";
-                  console.log("[AEP-PDF] Iniciando montagem do relatório");
-                  const { loadDimensions } = await import("@/lib/copsoq");
-                  await loadDimensions(true);
-
-                  etapa = "carregar_ges";
-                  const gesAtual = await carregarGesCadastradosDoModuloSetores(
-                    empresas,
-                    empresaSel,
+                setErroInfo(info);
+                const pend = (err as any)?.pendentes as Resposta[] | undefined;
+                const code = (err as any)?.code;
+                if (code === "FUNCAO_OBRIGATORIA" && pend && pend.length > 0) {
+                  setPendentesFuncao(pend);
+                  setCorrigirOpen(true);
+                  toast.error(
+                    `${pend.length} resposta(s) sem função — corrija no diálogo aberto.`,
+                    { duration: 10000 },
                   );
-                  if (Object.keys(gesAtual.gesMap).length > 0) setGesMap(gesAtual.gesMap);
-                  let gesCadFiltro = gesAtual.rows;
+                } else if (code === "SETOR_OBRIGATORIO" && pend && pend.length > 0) {
+                  setPendentesSetor(pend);
+                  setCorrigirSetorOpen(true);
+                  toast.error(
+                    `${pend.length} resposta(s) sem setor — escolha o destino no diálogo aberto.`,
+                    { duration: 10000 },
+                  );
+                } else {
+                  setErroOpen(true);
+                  toast.error(`Falha ao gerar AEP — ${etapaAtual}`, { duration: 10000 });
+                }
+              };
 
-                  const gesMapAtual =
-                    Object.keys(gesAtual.gesMap).length > 0 ? gesAtual.gesMap : gesMap;
+              setGerandoPdf(true);
+              const loadingId = toast.loading("Gerando PDF AEP Premium...");
 
-                  // === Campanha com escopo selecionado: restringir respostas e GES ===
-                  let respostasParaDataset = filtradas;
-                  let recorteReavaliacaoExport: ReturnType<typeof montarRecorteReavaliacao> | null =
-                    null;
-                  if (hasEscopoSelecionado && campanhaObj) {
-                    const escopoAtualizado = await listCampaignSectors(campanhaObj.id);
-                    if (escopoAtualizado.length === 0) {
-                      throw new Error(
-                        "Não é possível gerar relatório de reavaliação: a campanha não possui setores/GES selecionados no escopo.",
-                      );
-                    }
-                    const campanhaEscopada: CampanhaComEmpresa = {
-                      ...campanhaObj,
-                      setores_escopo: escopoAtualizado,
-                    };
-                    const recorte = montarRecorteReavaliacao(
-                      respostas,
-                      campanhaEscopada,
-                      gesMapAtual,
-                    );
-                    recorteReavaliacaoExport = recorte;
+              try {
+                etapa = "validacao_empresa";
+                if (empresaSel === ALL) {
+                  throw new Error(
+                    "Selecione uma empresa específica antes de exportar o AEP Premium. 'Todas as empresas' não é suportado.",
+                  );
+                }
+                if (!empresaObj) {
+                  throw new Error("Empresa selecionada não encontrada no cadastro.");
+                }
+                if (filtradas.length === 0) {
+                  throw new Error(
+                    "Não existem respostas no recorte atual. Ajuste os filtros e tente novamente.",
+                  );
+                }
 
-                    console.log("[AEP-REAVALIACAO] campaign_id usado:", campanhaEscopada.id);
-                    console.log(
-                      "[AEP-REAVALIACAO] setores permitidos:",
-                      recorte.setoresPermitidosLog,
-                    );
+                etapa = "carregar_dimensoes";
+                console.log("[AEP-PDF] Iniciando montagem do relatório");
+                const { loadDimensions } = await import("@/lib/copsoq");
+                await loadDimensions(true);
 
-                    respostasParaDataset = recorte.validas;
-                    console.log(
-                      "[AEP-REAVALIACAO] respostas válidas da reavaliação:",
-                      respostasParaDataset.length,
-                    );
-                    console.log(
-                      "[AEP-REAVALIACAO] respostas ignoradas por empresa diferente:",
-                      recorte.ignoradas.empresaDiferente,
-                    );
-                    console.log(
-                      "[AEP-REAVALIACAO] respostas ignoradas por campanha diferente:",
-                      recorte.ignoradas.campanhaDiferente,
-                    );
-                    console.log(
-                      "[AEP-REAVALIACAO] respostas ignoradas por setor fora do escopo:",
-                      recorte.ignoradas.setorForaEscopo,
-                    );
-                    console.log(
-                      "[AEP-REAVALIACAO] respostas ignoradas por data anterior ao início:",
-                      recorte.ignoradas.anterioresAoInicio,
-                    );
-                    console.log(
-                      "[AEP-REAVALIACAO] respostas ignoradas por cadastro incompleto:",
-                      recorte.ignoradas.incompletas,
-                    );
+                etapa = "carregar_ges";
+                const gesAtual = await carregarGesCadastradosDoModuloSetores(empresas, empresaSel);
+                if (Object.keys(gesAtual.gesMap).length > 0) setGesMap(gesAtual.gesMap);
+                let gesCadFiltro = gesAtual.rows;
 
-                    if (respostasParaDataset.length === 0) {
-                      throw new Error(
-                        "Não é possível gerar relatório de reavaliação: não há respostas válidas novas para os setores/GES selecionados.",
-                      );
-                    }
+                const gesMapAtual =
+                  Object.keys(gesAtual.gesMap).length > 0 ? gesAtual.gesMap : gesMap;
 
-                    gesCadFiltro = gesCadFiltro.filter((g) => {
-                      const setorOk = recorte.escopoNomes.has(normalizarEscopo(g.setor));
-                      const gesOkSemNome =
-                        recorte.escopoNomes.size === 0 &&
-                        recorte.escopoGes.has(normalizarGes(g.ges));
-                      return setorOk || gesOkSemNome;
-                    });
-                    if (gesCadFiltro.length === 0) {
-                      throw new Error(
-                        "O relatório de reavaliação está tentando incluir setores fora do escopo da campanha.",
-                      );
-                    }
+                // === Campanha com escopo selecionado: restringir respostas e GES ===
+                let respostasParaDataset = filtradas;
+                let recorteReavaliacaoExport: ReturnType<typeof montarRecorteReavaliacao> | null =
+                  null;
+                if (hasEscopoSelecionado && campanhaObj) {
+                  const escopoAtualizado = await listCampaignSectors(campanhaObj.id);
+                  if (escopoAtualizado.length === 0) {
+                    throw new Error(
+                      "Não é possível gerar relatório de reavaliação: a campanha não possui setores/GES selecionados no escopo.",
+                    );
+                  }
+                  const campanhaEscopada: CampanhaComEmpresa = {
+                    ...campanhaObj,
+                    setores_escopo: escopoAtualizado,
+                  };
+                  const recorte = montarRecorteReavaliacao(
+                    respostas,
+                    campanhaEscopada,
+                    gesMapAtual,
+                  );
+                  recorteReavaliacaoExport = recorte;
+
+                  console.log("[AEP-REAVALIACAO] campaign_id usado:", campanhaEscopada.id);
+                  console.log(
+                    "[AEP-REAVALIACAO] setores permitidos:",
+                    recorte.setoresPermitidosLog,
+                  );
+
+                  respostasParaDataset = recorte.validas;
+                  console.log(
+                    "[AEP-REAVALIACAO] respostas válidas da reavaliação:",
+                    respostasParaDataset.length,
+                  );
+                  console.log(
+                    "[AEP-REAVALIACAO] respostas ignoradas por empresa diferente:",
+                    recorte.ignoradas.empresaDiferente,
+                  );
+                  console.log(
+                    "[AEP-REAVALIACAO] respostas ignoradas por campanha diferente:",
+                    recorte.ignoradas.campanhaDiferente,
+                  );
+                  console.log(
+                    "[AEP-REAVALIACAO] respostas ignoradas por setor fora do escopo:",
+                    recorte.ignoradas.setorForaEscopo,
+                  );
+                  console.log(
+                    "[AEP-REAVALIACAO] respostas ignoradas por data anterior ao início:",
+                    recorte.ignoradas.anterioresAoInicio,
+                  );
+                  console.log(
+                    "[AEP-REAVALIACAO] respostas ignoradas por cadastro incompleto:",
+                    recorte.ignoradas.incompletas,
+                  );
+
+                  if (respostasParaDataset.length === 0) {
+                    throw new Error(
+                      "Não é possível gerar relatório de reavaliação: não há respostas válidas novas para os setores/GES selecionados.",
+                    );
                   }
 
-                  qtdGesCadastrados = gesCadFiltro.length;
-                  console.log("[AEP-PDF] GES carregados:", qtdGesCadastrados);
+                  gesCadFiltro = gesCadFiltro.filter((g) => {
+                    const setorOk = recorte.escopoNomes.has(normalizarEscopo(g.setor));
+                    const gesOkSemNome =
+                      recorte.escopoNomes.size === 0 && recorte.escopoGes.has(normalizarGes(g.ges));
+                    return setorOk || gesOkSemNome;
+                  });
                   if (gesCadFiltro.length === 0) {
                     throw new Error(
-                      "Não há GES cadastrados para esta empresa. Cadastre os Grupos de Exposição Similar no módulo Setores antes de exportar.",
+                      "O relatório de reavaliação está tentando incluir setores fora do escopo da campanha.",
                     );
                   }
-
-                  etapa = "validacao_ges_respostas";
-                  const semSetor = respostasParaDataset.filter((r) => !r.setor?.trim());
-                  if (semSetor.length > 0) {
-                    const ids = semSetor
-                      .slice(0, 5)
-                      .map((r) => r.id)
-                      .join(", ");
-                    const err: any = new Error(
-                      `${semSetor.length} resposta(s) estão sem setor preenchido. Use o saneamento para vincular ou descartar. IDs: ${ids}${semSetor.length > 5 ? "…" : ""}.`,
-                    );
-                    err.code = "SETOR_OBRIGATORIO";
-                    err.pendentes = semSetor;
-                    throw err;
-                  }
-                  const validacao = validarSetorGes(respostasParaDataset, gesMapAtual);
-                  if (validacao.semGes.length > 0) {
-                    const lista = validacao.semGes
-                      .slice(0, 5)
-                      .map((x) => `"${x.setor}"${x.codigo ? ` (${x.codigo})` : ""}`)
-                      .join(", ");
-                    throw new Error(
-                      `${validacao.semGes.length} setor(es) sem GES cadastrado: ${lista}${validacao.semGes.length > 5 ? "…" : ""}. Abra Admin → Setores e vincule cada setor a um GES.`,
-                    );
-                  }
-
-                  etapa = "montar_dataset";
-                  console.log("[AEP-PDF] Dados da empresa carregados");
-                  // Estrutura da versão em que as respostas foram dadas:
-                  // trocado o instrumento, os códigos de `answers` não existem
-                  // na versão nova e o escore zera.
-                  const versaoDoRecorte =
-                    respostasParaDataset.find((r) => r.versaoId)?.versaoId ?? null;
-                  const dimensoesDoRecorte = versaoDoRecorte
-                    ? await (await import("@/lib/copsoq")).dimensoesDaVersao(versaoDoRecorte)
-                    : undefined;
-                  const dataset = buildAepDataset({
-                    dimensoes: dimensoesDoRecorte,
-                    empresa: empresaObj as any,
-                    empresaNome: empresaNomeLog,
-                    setorFiltro: setorLog,
-                    campanhaNome: campanhaLog,
-                    periodo:
-                      hasEscopoSelecionado && campanhaObj
-                        ? {
-                            inicio: formatDateBR(campanhaObj.inicio),
-                            fim: formatDateBR(campanhaObj.fim),
-                          }
-                        : undefined,
-                    responsavelTecnico:
-                      (empresaObj as any)?.responsavel_nome || "Equipe Técnica PSICOSAFETY",
-                    respostas: respostasParaDataset,
-                    gesPorSetor: gesMapAtual,
-                    agruparPorGes: true,
-                    gesCadastrados: gesCadFiltro,
-                    escopoSetorialPermitido: recorteReavaliacaoExport?.escopo,
-                  });
-                  qtdGesAvaliados = dataset.gesAvaliados.length;
-                  qtdGesSemAvaliacao = dataset.gesSemAvaliacao.length;
-                  console.log(
-                    "[AEP-PDF] Inventário carregado · GES avaliados:",
-                    qtdGesAvaliados,
-                    "· sem aval.:",
-                    qtdGesSemAvaliacao,
-                  );
-                  if (qtdGesAvaliados === 0) {
-                    throw new Error(
-                      "Não há GES avaliados no recorte. Sem dados suficientes para gerar o AEP.",
-                    );
-                  }
-                  if (hasEscopoSelecionado && campanhaObj) {
-                    const recorteFinal =
-                      recorteReavaliacaoExport ??
-                      montarRecorteReavaliacao(respostas, campanhaObj, gesMapAtual);
-                    const foraDataset = datasetDentroDoEscopoReavaliacao(
-                      dataset.setores,
-                      recorteFinal,
-                    );
-                    if (foraDataset.length > 0) {
-                      console.error(
-                        "[AEP-REAVALIACAO] setores fora do escopo detectados no dataset:",
-                        foraDataset.map((s) => s.label),
-                      );
-                      throw new Error(
-                        "O relatório de reavaliação está tentando incluir setores fora do escopo da campanha.",
-                      );
-                    }
-                  }
-
-                  etapa = "gerar_pdf";
-                  console.log("[AEP-PDF] Gerando PDF");
-                  const controlesMap = dataset.empresa
-                    ? await (
-                        await import("@/lib/control-measures")
-                      ).carregarControlesExistentes(dataset.empresa.id)
-                    : undefined;
-                  await gerarRelatorioAEPpdf(dataset, {
-                    incluirGraficos: true,
-                    incluirPlanoAcao: true,
-                    incluirAnexos: true,
-                    throwOnError: true,
-                    controlesMap: controlesMap as any,
-                    contextoReavaliacao:
-                      isReaval && campanhaObj
-                        ? {
-                            campanhaOriginal: parentCampanha?.nome ?? campanhaObj.nome ?? "—",
-                            motivo: campanhaObj.notes ?? "",
-                            setoresEscopo:
-                              recorteReavaliacaoExport?.setoresPermitidosLog ??
-                              montarRecorteReavaliacao(respostas, campanhaObj, gesMapAtual)
-                                .setoresPermitidosLog,
-                            respostasValidas: respostasParaDataset.length,
-                          }
-                        : contextoReavaliacao,
-                    onStep: (s) => {
-                      etapa = `pdf:${s}`;
-                      console.log("[AEP-PDF] etapa PDF:", s);
-                    },
-                  });
-
-                  console.log("[AEP-PDF] Download iniciado");
-                  toast.dismiss(loadingId);
-                  toast.success("PDF AEP Premium gerado com sucesso.");
-                } catch (err) {
-                  toast.dismiss(loadingId);
-                  abrirErro(err, etapa);
-                } finally {
-                  setGerandoPdf(false);
                 }
-              }}
-              disabled={filtradas.length === 0 || gerandoPdf}
-            >
-              {gerandoPdf ? (
-                <>
-                  <Loader2 className="h-4 w-4 mr-1.5 animate-spin" /> Gerando PDF AEP Premium...
-                </>
-              ) : (
-                <>
-                  <Download className="h-4 w-4 mr-1.5" /> Exportar AEP Premium
-                </>
-              )}
-            </Button>
-          </div>
+
+                qtdGesCadastrados = gesCadFiltro.length;
+                console.log("[AEP-PDF] GES carregados:", qtdGesCadastrados);
+                if (gesCadFiltro.length === 0) {
+                  throw new Error(
+                    "Não há GES cadastrados para esta empresa. Cadastre os Grupos de Exposição Similar no módulo Setores antes de exportar.",
+                  );
+                }
+
+                etapa = "validacao_ges_respostas";
+                const semSetor = respostasParaDataset.filter((r) => !r.setor?.trim());
+                if (semSetor.length > 0) {
+                  const ids = semSetor
+                    .slice(0, 5)
+                    .map((r) => r.id)
+                    .join(", ");
+                  const err: any = new Error(
+                    `${semSetor.length} resposta(s) estão sem setor preenchido. Use o saneamento para vincular ou descartar. IDs: ${ids}${semSetor.length > 5 ? "…" : ""}.`,
+                  );
+                  err.code = "SETOR_OBRIGATORIO";
+                  err.pendentes = semSetor;
+                  throw err;
+                }
+                const validacao = validarSetorGes(respostasParaDataset, gesMapAtual);
+                if (validacao.semGes.length > 0) {
+                  const lista = validacao.semGes
+                    .slice(0, 5)
+                    .map((x) => `"${x.setor}"${x.codigo ? ` (${x.codigo})` : ""}`)
+                    .join(", ");
+                  throw new Error(
+                    `${validacao.semGes.length} setor(es) sem GES cadastrado: ${lista}${validacao.semGes.length > 5 ? "…" : ""}. Abra Admin → Setores e vincule cada setor a um GES.`,
+                  );
+                }
+
+                etapa = "montar_dataset";
+                console.log("[AEP-PDF] Dados da empresa carregados");
+                // Estrutura da versão em que as respostas foram dadas:
+                // trocado o instrumento, os códigos de `answers` não existem
+                // na versão nova e o escore zera.
+                const versaoDoRecorte =
+                  respostasParaDataset.find((r) => r.versaoId)?.versaoId ?? null;
+                const dimensoesDoRecorte = versaoDoRecorte
+                  ? await (await import("@/lib/copsoq")).dimensoesDaVersao(versaoDoRecorte)
+                  : undefined;
+                const dataset = buildAepDataset({
+                  dimensoes: dimensoesDoRecorte,
+                  empresa: empresaObj as any,
+                  empresaNome: empresaNomeLog,
+                  setorFiltro: setorLog,
+                  campanhaNome: campanhaLog,
+                  periodo:
+                    hasEscopoSelecionado && campanhaObj
+                      ? {
+                          inicio: formatDateBR(campanhaObj.inicio),
+                          fim: formatDateBR(campanhaObj.fim),
+                        }
+                      : undefined,
+                  responsavelTecnico:
+                    (empresaObj as any)?.responsavel_nome || "Equipe Técnica PSICOSAFETY",
+                  respostas: respostasParaDataset,
+                  gesPorSetor: gesMapAtual,
+                  agruparPorGes: true,
+                  gesCadastrados: gesCadFiltro,
+                  escopoSetorialPermitido: recorteReavaliacaoExport?.escopo,
+                });
+                qtdGesAvaliados = dataset.gesAvaliados.length;
+                qtdGesSemAvaliacao = dataset.gesSemAvaliacao.length;
+                console.log(
+                  "[AEP-PDF] Inventário carregado · GES avaliados:",
+                  qtdGesAvaliados,
+                  "· sem aval.:",
+                  qtdGesSemAvaliacao,
+                );
+                if (qtdGesAvaliados === 0) {
+                  throw new Error(
+                    "Não há GES avaliados no recorte. Sem dados suficientes para gerar o AEP.",
+                  );
+                }
+                if (hasEscopoSelecionado && campanhaObj) {
+                  const recorteFinal =
+                    recorteReavaliacaoExport ??
+                    montarRecorteReavaliacao(respostas, campanhaObj, gesMapAtual);
+                  const foraDataset = datasetDentroDoEscopoReavaliacao(
+                    dataset.setores,
+                    recorteFinal,
+                  );
+                  if (foraDataset.length > 0) {
+                    console.error(
+                      "[AEP-REAVALIACAO] setores fora do escopo detectados no dataset:",
+                      foraDataset.map((s) => s.label),
+                    );
+                    throw new Error(
+                      "O relatório de reavaliação está tentando incluir setores fora do escopo da campanha.",
+                    );
+                  }
+                }
+
+                etapa = "gerar_pdf";
+                console.log("[AEP-PDF] Gerando PDF");
+                const controlesMap = dataset.empresa
+                  ? await (
+                      await import("@/lib/control-measures")
+                    ).carregarControlesExistentes(dataset.empresa.id)
+                  : undefined;
+                await gerarRelatorioAEPpdf(dataset, {
+                  incluirGraficos: true,
+                  incluirPlanoAcao: true,
+                  incluirAnexos: true,
+                  throwOnError: true,
+                  controlesMap: controlesMap as any,
+                  contextoReavaliacao:
+                    isReaval && campanhaObj
+                      ? {
+                          campanhaOriginal: parentCampanha?.nome ?? campanhaObj.nome ?? "—",
+                          motivo: campanhaObj.notes ?? "",
+                          setoresEscopo:
+                            recorteReavaliacaoExport?.setoresPermitidosLog ??
+                            montarRecorteReavaliacao(respostas, campanhaObj, gesMapAtual)
+                              .setoresPermitidosLog,
+                          respostasValidas: respostasParaDataset.length,
+                        }
+                      : contextoReavaliacao,
+                  onStep: (s) => {
+                    etapa = `pdf:${s}`;
+                    console.log("[AEP-PDF] etapa PDF:", s);
+                  },
+                });
+
+                console.log("[AEP-PDF] Download iniciado");
+                toast.dismiss(loadingId);
+                toast.success("PDF AEP Premium gerado com sucesso.");
+              } catch (err) {
+                toast.dismiss(loadingId);
+                abrirErro(err, etapa);
+              } finally {
+                setGerandoPdf(false);
+              }
+            }}
+            disabled={filtradas.length === 0 || gerandoPdf}
+          >
+            {gerandoPdf ? (
+              <>
+                <Loader2 className="h-4 w-4 mr-1.5 animate-spin" /> Gerando PDF AEP Premium...
+              </>
+            ) : (
+              <>
+                <Download className="h-4 w-4 mr-1.5" /> Exportar AEP Premium
+              </>
+            )}
+          </Button>
         </div>
       </div>
 

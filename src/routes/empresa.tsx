@@ -13,7 +13,7 @@ import { supabase } from "@/integrations/supabase/client";
 
 export const Route = createFileRoute("/empresa")({
   head: () => ({
-    meta: [{ title: "Portal da Empresa | PsicoSafe" }, { name: "robots", content: "noindex" }],
+    meta: [{ title: "Portal da Empresa | PSICOSAFETY" }, { name: "robots", content: "noindex" }],
   }),
   component: EmpresaLayout,
 });

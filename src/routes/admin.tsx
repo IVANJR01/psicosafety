@@ -39,10 +39,10 @@ const items = [
   // 1. PAINEL
   {
     to: "/admin",
-    label: "Visão Geral",
+    label: "Visão geral",
     icon: LayoutDashboard,
     exact: true as boolean,
-    group: "Painel",
+    group: "",
   },
 
   // 2. AVALIAÇÕES
@@ -55,14 +55,14 @@ const items = [
   },
   {
     to: "/admin/questionario",
-    label: "Questionário Psicossocial",
+    label: "Questionário",
     icon: ClipboardList,
     exact: false as boolean,
     group: "Avaliações",
   },
   {
     to: "/admin/import-respostas",
-    label: "Importar Respostas",
+    label: "Importar respostas",
     icon: History,
     exact: false as boolean,
     group: "Avaliações",
@@ -111,23 +111,23 @@ const items = [
     label: "Relatórios",
     icon: FileBarChart2,
     exact: false as boolean,
-    group: "Relatórios",
+    group: "Gestão de riscos",
   },
   {
     to: "/admin/medidas-controle",
-    label: "Medidas de Controle",
+    label: "Medidas de controle",
     icon: ShieldCheck,
     exact: false as boolean,
-    group: "Relatórios",
+    group: "Gestão de riscos",
   },
 
   // 5. COMPLIANCE
   {
     to: "/admin/denuncias",
-    label: "Canal de Denúncia",
+    label: "Canal de denúncia",
     icon: MessageSquareWarning,
     exact: false as boolean,
-    group: "Compliance",
+    group: "Gestão de riscos",
   },
 
   // 6. ADMINISTRAÇÃO
@@ -136,21 +136,21 @@ const items = [
     label: "Assinatura",
     icon: CreditCard,
     exact: false as boolean,
-    group: "Administração",
+    group: "Conta",
   },
   {
     to: "/admin/planos",
     label: "Planos & Stripe",
     icon: BadgeDollarSign,
     exact: false as boolean,
-    group: "Administração",
+    group: "Conta",
   },
   {
     to: "/admin/clientes",
     label: "Liberações",
     icon: ShieldCheck,
     exact: false as boolean,
-    group: "Administração",
+    group: "Conta",
   },
 
   // 7. SISTEMA
@@ -159,7 +159,7 @@ const items = [
     label: "Importar CSV",
     icon: Upload,
     exact: false as boolean,
-    group: "Sistema",
+    group: "Conta",
   },
 ] as const;
 
@@ -323,25 +323,21 @@ function AdminLayout() {
         : "Administrador";
 
   return (
-    <div className="min-h-screen flex relative" style={{ background: "var(--gradient-page)" }}>
-      <div className="absolute inset-0 bg-grid-fade pointer-events-none" />
+    <div className="min-h-screen flex bg-background">
       {/* Sidebar */}
       <aside
-        className="hidden md:flex w-64 flex-col text-white relative overflow-hidden"
+        className="hidden md:flex w-60 shrink-0 flex-col text-white sticky top-0 h-screen"
         style={{ background: "var(--gradient-hero)" }}
       >
-        <div
-          className="absolute inset-0 opacity-60 pointer-events-none"
-          style={{ background: "var(--gradient-mesh)" }}
-        />
-        <div className="relative z-10 flex flex-col h-full">
-          <Link to="/" className="flex flex-col items-center gap-1 p-4 border-b border-white/10">
-            <span className="grid place-items-center w-full rounded-xl bg-white shadow-lg px-3 py-2">
-              <img src={logoPsicosafety} alt="PSICOSAFETY" className="h-12 w-auto object-contain" />
+        <div className="flex flex-col h-full">
+          <Link to="/admin" className="flex items-center gap-3 px-4 h-16 border-b border-white/10">
+            <span className="grid place-items-center rounded-md bg-white h-10 w-12 shrink-0">
+              <img src={logoPsicosafety} alt="PSICOSAFETY" className="h-8 w-auto object-contain" />
             </span>
-            <div className="text-[10px] uppercase tracking-widest text-white/50 mt-1">
-              {tipoLabel}
-            </div>
+            <span className="min-w-0">
+              <span className="block text-sm font-semibold tracking-tight">PSICOSAFETY</span>
+              <span className="block text-xs text-white/55">{tipoLabel}</span>
+            </span>
           </Link>
 
           {account?.plan && (
@@ -364,53 +360,11 @@ function AdminLayout() {
               </div>
             </div>
           )}
-          <nav className="flex-1 p-3 space-y-5 overflow-y-auto">
-            {Object.entries(grouped).map(([group, list]) => (
-              <div key={group}>
-                <div className="px-3 mb-2 text-[10px] font-semibold uppercase tracking-widest text-white/40">
-                  {group}
-                </div>
-                <div className="space-y-0.5">
-                  {list.map((it) => {
-                    const active = it.exact ? path === it.to : path.startsWith(it.to);
-                    return (
-                      <Link
-                        key={it.to}
-                        to={it.to}
-                        className={`group flex items-center gap-3 px-3 py-2 rounded-lg text-sm transition-all relative ${
-                          active
-                            ? "nav-active-glow text-white"
-                            : "text-white/65 hover:text-white hover:bg-white/8"
-                        }`}
-                      >
-                        {active && (
-                          <span
-                            className="absolute -left-3 top-1/2 -translate-y-1/2 h-6 w-[3px] rounded-r-full"
-                            style={{
-                              background: "var(--gradient-primary)",
-                              boxShadow: "0 0 12px oklch(0.62 0.2 245 / 0.8)",
-                            }}
-                          />
-                        )}
-                        <it.icon
-                          className={`h-4 w-4 transition-transform group-hover:scale-110 ${active ? "text-white" : "text-white/50 group-hover:text-white/90"}`}
-                        />
-                        <span className="flex-1 font-medium tracking-tight">{it.label}</span>
-                        {active && <ChevronRight className="h-3.5 w-3.5 opacity-80" />}
-                      </Link>
-                    );
-                  })}
-                </div>
-              </div>
-            ))}
-          </nav>
+          <NavList grouped={grouped} path={path} />
 
           <div className="p-3 border-t border-white/10">
             <div className="flex items-center gap-3 px-2 py-2 rounded-lg bg-white/5">
-              <div
-                className="h-9 w-9 rounded-full grid place-items-center text-xs font-bold"
-                style={{ background: "var(--gradient-primary)", boxShadow: "var(--shadow-glow)" }}
-              >
+              <div className="h-8 w-8 rounded-full grid place-items-center text-xs font-semibold bg-white/15">
                 {initials}
               </div>
               <div className="min-w-0 flex-1">
@@ -432,22 +386,23 @@ function AdminLayout() {
 
       <div className="flex-1 flex flex-col min-w-0 relative z-10">
         {/* Top bar */}
-        <header className="hidden md:flex h-16 border-b border-border/60 bg-background/60 backdrop-blur-xl sticky top-0 z-20 items-center px-6 gap-4">
+        <header className="hidden md:flex h-16 border-b bg-card sticky top-0 z-20 items-center px-8 gap-4">
           <div className="flex items-center gap-2 text-sm text-muted-foreground min-w-0">
-            <span>Painel</span>
-            <ChevronRight className="h-3.5 w-3.5 shrink-0" />
+            {current?.group ? (
+              <>
+                <span>{current.group}</span>
+                <ChevronRight className="h-3.5 w-3.5 shrink-0" />
+              </>
+            ) : null}
             <span className="text-foreground font-medium truncate">{current?.label ?? "—"}</span>
           </div>
           <div className="flex-1" />
-          <div className="hidden lg:flex items-center gap-2 text-xs text-muted-foreground">
-            <span className="inline-flex items-center gap-1.5 rounded-full border bg-secondary/60 px-2.5 py-1">
-              <span className="h-1.5 w-1.5 rounded-full bg-success" />
-              Sistema operacional
-            </span>
-            <span className="hidden xl:inline truncate max-w-[220px]" title={email}>
-              {email}
-            </span>
-          </div>
+          <span
+            className="hidden lg:inline text-xs text-muted-foreground truncate max-w-[260px]"
+            title={email}
+          >
+            {email}
+          </span>
         </header>
 
         {/* Mobile header */}
@@ -464,52 +419,19 @@ function AdminLayout() {
                 className="p-0 w-[280px] text-white border-0"
                 style={{ background: "var(--gradient-hero)" }}
               >
-                <div
-                  className="absolute inset-0 opacity-60 pointer-events-none"
-                  style={{ background: "var(--gradient-mesh)" }}
-                />
-                <div className="relative z-10 flex flex-col h-full">
+                <div className="flex flex-col h-full">
                   <SheetHeader className="p-4 border-b border-white/10">
                     <SheetTitle className="text-white flex items-center gap-2">
-                      <img
-                        src={logoPsicosafety}
-                        alt="PSICOSAFETY"
-                        className="h-8 w-8 object-contain bg-white rounded-md p-1"
-                      />
+                      <span className="grid place-items-center rounded-md bg-white h-9 w-11 shrink-0">
+                        <img src={logoPsicosafety} alt="" className="h-7 w-auto object-contain" />
+                      </span>
                       PSICOSAFETY
                     </SheetTitle>
                     <div className="text-[10px] uppercase tracking-widest text-white/50 text-left">
                       {tipoLabel}
                     </div>
                   </SheetHeader>
-                  <nav className="flex-1 p-3 space-y-5 overflow-y-auto">
-                    {Object.entries(grouped).map(([group, list]) => (
-                      <div key={group}>
-                        <div className="px-3 mb-2 text-[10px] font-semibold uppercase tracking-widest text-white/40">
-                          {group}
-                        </div>
-                        <div className="space-y-0.5">
-                          {list.map((it) => {
-                            const active = it.exact ? path === it.to : path.startsWith(it.to);
-                            return (
-                              <Link
-                                key={it.to}
-                                to={it.to}
-                                className={`group flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm transition-all ${
-                                  active
-                                    ? "bg-white/15 text-white shadow-sm"
-                                    : "text-white/70 hover:text-white hover:bg-white/8"
-                                }`}
-                              >
-                                <it.icon className="h-4 w-4" />
-                                <span className="flex-1">{it.label}</span>
-                              </Link>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    ))}
-                  </nav>
+                  <NavList grouped={grouped} path={path} />
                   <div className="p-3 border-t border-white/10">
                     <Button
                       variant="ghost"
@@ -523,7 +445,7 @@ function AdminLayout() {
               </SheetContent>
             </Sheet>
             <Link to="/admin" className="font-semibold flex items-center gap-2">
-              <img src={logoPsicosafety} alt="PSICOSAFETY" className="h-8 w-8 object-contain" />
+              <img src={logoPsicosafety} alt="PSICOSAFETY" className="h-7 w-auto object-contain" />
               <span className="text-sm">{current?.label ?? "PSICOSAFETY"}</span>
             </Link>
           </div>
@@ -556,10 +478,55 @@ function UsageBar({ label, used, max }: { label: string; used: number; max: numb
           className="h-full rounded-full transition-all"
           style={{
             width: `${pct}%`,
-            background: danger ? "var(--destructive)" : "var(--gradient-primary)",
+            background: danger ? "var(--destructive)" : "oklch(0.8 0.06 245)",
           }}
         />
       </div>
     </div>
+  );
+}
+
+// Menu lateral. Era escrito duas vezes — uma para o computador, outra para o
+// celular — e as cópias já tinham divergido (brilho num, sombra no outro,
+// espaçamentos diferentes). Agora é um só.
+function NavList({
+  grouped,
+  path,
+}: {
+  grouped: Record<string, (typeof items)[number][]>;
+  path: string;
+}) {
+  return (
+    <nav className="flex-1 px-3 py-4 space-y-6 overflow-y-auto">
+      {Object.entries(grouped).map(([group, list]) => (
+        <div key={group || "inicio"}>
+          {group && (
+            <div className="px-3 mb-1.5 text-[11px] font-medium text-white/45">{group}</div>
+          )}
+          <div className="space-y-0.5">
+            {list.map((it) => {
+              const active = it.exact ? path === it.to : path.startsWith(it.to);
+              return (
+                <Link
+                  key={it.to}
+                  to={it.to}
+                  aria-current={active ? "page" : undefined}
+                  className={`flex items-center gap-3 px-3 py-2 rounded-md text-sm transition-colors ${
+                    active
+                      ? "bg-white/12 text-white font-medium"
+                      : "text-white/70 hover:text-white hover:bg-white/6"
+                  }`}
+                >
+                  <it.icon
+                    className={`h-4 w-4 shrink-0 ${active ? "text-white" : "text-white/55"}`}
+                  />
+                  <span className="truncate">{it.label}</span>
+                </Link>
+              );
+            })}
+          </div>
+        </div>
+      ))}
+    </nav>
   );
 }

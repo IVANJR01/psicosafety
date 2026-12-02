@@ -11,7 +11,7 @@ import { toast } from "sonner";
 export const Route = createFileRoute("/contato")({
   head: () => ({
     meta: [
-      { title: "Contato | PsicoSafe NR-01" },
+      { title: "Contato | PSICOSAFETY" },
       { name: "description", content: "Fale com nossa equipe sobre conformidade com a NR-01." },
     ],
   }),
