@@ -728,8 +728,11 @@ function Relatorio() {
                           fim: formatDateBR(campanhaObj.fim),
                         }
                       : undefined,
-                  responsavelTecnico:
-                    (empresaObj as any)?.responsavel_nome || "Equipe Técnica PSICOSAFETY",
+                  // Sem responsável cadastrado, o PDF mostra "—" e deixa a linha de
+                  // assinatura em branco. Antes imprimia "Equipe Técnica
+                  // PSICOSAFETY" como responsável técnico de um laudo que ninguém
+                  // da PSICOSAFETY elaborou nem assinou.
+                  responsavelTecnico: (empresaObj as any)?.responsavel_nome || "",
                   respostas: respostasParaDataset,
                   gesPorSetor: gesMapAtual,
                   agruparPorGes: true,
@@ -1266,14 +1269,17 @@ function Relatorio() {
               <Button
                 variant="primary"
                 disabled={empresaSel === ALL || filtradas.length === 0}
-                onClick={() => {
+                onClick={async () => {
                   const emp = empresas.find((e) => e.codigo === empresaSel);
                   if (!emp) {
                     toast.error("Selecione uma empresa específica.");
                     return;
                   }
                   try {
-                    gerarPgrPdf(emp as any, filtradas);
+                    // gerarPgrPdf é assíncrona (o jsPDF carrega no clique): sem o
+                    // await, o aviso de sucesso saía antes do arquivo e um erro
+                    // nunca chegava ao catch.
+                    await gerarPgrPdf(emp as any, filtradas);
                     toast.success("Inventário PGR gerado.");
                   } catch (err) {
                     toast.error(

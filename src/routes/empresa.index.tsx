@@ -16,6 +16,7 @@ import {
   colorForScore,
 } from "@/lib/empresa-stats";
 import { gerarPgrPdf } from "@/lib/pgr-pdf";
+import { toast } from "sonner";
 import {
   ResponsiveContainer,
   BarChart,
@@ -79,7 +80,14 @@ function Dashboard() {
           </p>
         </div>
         <Button
-          onClick={() => empresa && gerarPgrPdf(empresa, respostas)}
+          onClick={() =>
+            empresa &&
+            gerarPgrPdf(empresa, respostas).catch((e) =>
+              toast.error(
+                `Não foi possível gerar o PDF: ${e instanceof Error ? e.message : String(e)}`,
+              ),
+            )
+          }
           disabled={!empresa || respostas.length === 0}
         >
           <FileDown className="h-4 w-4 mr-2" /> Baixar PGR (PDF)

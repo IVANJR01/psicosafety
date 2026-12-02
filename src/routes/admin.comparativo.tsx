@@ -61,10 +61,20 @@ function bucketKey(date: Date, g: Granularidade): string {
 
 // Descarta só quem não respondeu a dimensão (null). Risco 0 é resposta válida
 // e entra na média — ver `dimensionRiskScoreOuNulo`.
-function avg(nums: (number | null)[]): number {
+// Sem nenhuma resposta no grupo, devolve null ("sem dados"), não 0: 0% seria
+// lido como risco nulo — no PDF, um mês sem coleta aparecia como "0%".
+function avg(nums: (number | null)[]): number | null {
   const v = nums.filter((n): n is number => n !== null);
-  return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : 0;
+  return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : null;
 }
+
+const pct = (v: unknown) => (typeof v === "number" ? `${v}%` : "—");
+
+const GRANULARIDADE_LABEL: Record<Granularidade, string> = {
+  mes: "Mês",
+  trimestre: "Trimestre",
+  ano: "Ano",
+};
 
 function Comparativo() {
   const [empresas, setEmpresas] = useState<Empresa[]>([]);
@@ -110,7 +120,7 @@ function Comparativo() {
   const dadosComparativo = useMemo(() => {
     const codigos = [...selecionadas];
     return DIMENSIONS.map((d) => {
-      const row: Record<string, string | number> = { dimensao: d.title };
+      const row: Record<string, string | number | null> = { dimensao: d.title };
       codigos.forEach((cod) => {
         const arr = respostasFiltradas.filter((r) => r.codigoEmpresa === cod);
         row[cod] = avg(arr.map((r) => dimensionRiskScoreOuNulo(d, r.answers)));
@@ -135,7 +145,7 @@ function Comparativo() {
     });
     const sortedKeys = [...buckets.keys()].sort();
     return sortedKeys.map((k) => {
-      const row: Record<string, string | number> = { periodo: k };
+      const row: Record<string, string | number | null> = { periodo: k };
       const m = buckets.get(k)!;
       codigos.forEach((cod) => {
         row[cod] = avg(m.get(cod) ?? []);
@@ -177,7 +187,7 @@ function Comparativo() {
           : (campanhas.find((c) => c.id === campanhaSel)?.nome ?? "—");
       doc.text(`Campanha: ${campNome}`, margin, y);
       y += 14;
-      doc.text(`Granularidade temporal: ${granularidade}`, margin, y);
+      doc.text(`Granularidade temporal: ${GRANULARIDADE_LABEL[granularidade]}`, margin, y);
       y += 14;
       doc.text(`Emitido em: ${new Date().toLocaleString("pt-BR")}`, margin, y);
       y += 20;
@@ -193,7 +203,7 @@ function Comparativo() {
         head: [["Dimensão", ...codigosSel.map(nomeDe)]],
         body: dadosComparativo.map((row) => [
           String(row.dimensao),
-          ...codigosSel.map((c) => `${Number(row[c] || 0)}%`),
+          ...codigosSel.map((c) => pct(row[c])),
         ]),
         headStyles: { fillColor: [30, 64, 175], fontSize: 10 },
         styles: { fontSize: 9, cellPadding: 5 },
@@ -218,7 +228,7 @@ function Comparativo() {
           head: [["Período", ...codigosSel.map(nomeDe)]],
           body: dadosEvolucao.map((row) => [
             String(row.periodo),
-            ...codigosSel.map((c) => `${Number(row[c] || 0)}%`),
+            ...codigosSel.map((c) => pct(row[c])),
           ]),
           headStyles: { fillColor: [30, 64, 175], fontSize: 10 },
           styles: { fontSize: 9, cellPadding: 5 },
@@ -385,7 +395,7 @@ function Comparativo() {
                       <td className="px-3 py-1.5 font-medium">{row.dimensao}</td>
                       {codigosSel.map((c) => (
                         <td key={c} className="px-3 py-1.5 text-right tabular-nums">
-                          {Number(row[c] || 0)}%
+                          {pct(row[c])}
                         </td>
                       ))}
                     </tr>

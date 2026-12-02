@@ -54,6 +54,14 @@ export function formatGes(ges: string | null | undefined): string {
   const t = String(ges).trim();
   if (!t) return "";
   if (/^\d+$/.test(t)) return `GES ${t.padStart(2, "0")}`;
+  // Cadastro que já traz o prefixo ("GES 01", "ges-3"): não repetir. Antes o
+  // PDF imprimia "GES GES 01 — Produção" em todas as tabelas.
+  const jaTem = /^ges(?:[\s\-_:.]+|(?=\d)|$)(.*)$/i.exec(t); // não pega "Gestão"
+  if (jaTem) {
+    const resto = jaTem[1].trim();
+    if (!resto) return "GES";
+    return /^\d+$/.test(resto) ? `GES ${resto.padStart(2, "0")}` : `GES ${resto}`;
+  }
   return `GES ${t}`;
 }
 

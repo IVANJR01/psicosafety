@@ -10,6 +10,7 @@ import {
   type Resposta,
 } from "@/lib/storage";
 import { gerarPgrPdf } from "@/lib/pgr-pdf";
+import { toast } from "sonner";
 import { aggregateDimensions } from "@/lib/empresa-stats";
 
 export const Route = createFileRoute("/empresa/pgr")({
@@ -100,7 +101,14 @@ function PgrPage() {
           <Button
             className="w-full mt-6 h-12"
             size="lg"
-            onClick={() => empresa && gerarPgrPdf(empresa, respostas)}
+            onClick={() =>
+              empresa &&
+              gerarPgrPdf(empresa, respostas).catch((e) =>
+                toast.error(
+                  `Não foi possível gerar o PDF: ${e instanceof Error ? e.message : String(e)}`,
+                ),
+              )
+            }
             disabled={!empresa || respostas.length === 0}
           >
             <FileDown className="h-5 w-5 mr-2" />
