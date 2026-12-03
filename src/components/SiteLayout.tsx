@@ -150,8 +150,14 @@ export function SiteLayout() {
             <div className="font-semibold mb-2 text-[13px] md:text-sm">Plataforma</div>
             <ul className="space-y-1.5 text-muted-foreground text-[13px] md:text-sm">
               {nav.slice(0, 5).map((n) => (
-                <li key={n.to}>
-                  <Link to={n.to} className="hover:text-foreground">
+                <li key={`${n.to}-${n.label}`}>
+                  {/* "Planos" é "/" + #planos: sem o hash, o link do rodapé
+                      levava ao topo da página inicial, não aos planos. */}
+                  <Link
+                    to={n.to}
+                    hash={"hash" in n ? n.hash : undefined}
+                    className="hover:text-foreground"
+                  >
                     {n.label}
                   </Link>
                 </li>

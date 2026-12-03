@@ -130,7 +130,7 @@ function UsuariosAdmin() {
               {profiles.map((p) => {
                 const userRoles = roles[p.user_id] ?? [];
                 return (
-                  <TableRow key={p.id}>
+                  <TableRow key={p.user_id}>
                     <TableCell className="font-medium">{p.display_name ?? "—"}</TableCell>
                     <TableCell className="text-sm">{p.email}</TableCell>
                     <TableCell>
