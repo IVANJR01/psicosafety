@@ -670,6 +670,12 @@ function EmpresaFormDialog({
   const fileRef = useRef<HTMLInputElement>(null);
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
+  // Logo escolhido em "Nova empresa": a regra de segurança do Storage só aceita
+  // arquivos na pasta de uma empresa que já existe e é sua (código da empresa).
+  // Antes o envio ia para "tmp-<hora>/" e era recusado ("new row violates
+  // row-level security policy"). Agora o arquivo espera aqui e sobe depois de
+  // a empresa ser criada, já com o código dela.
+  const [logoPendente, setLogoPendente] = useState<File | null>(null);
   const [form, setForm] = useState({
     nome: "",
     cnpj: "",
@@ -691,6 +697,7 @@ function EmpresaFormDialog({
 
   useEffect(() => {
     if (!open) return;
+    setLogoPendente(null);
     setForm({
       nome: empresa?.nome ?? "",
       cnpj: empresa?.cnpj ?? "",
@@ -719,11 +726,14 @@ function EmpresaFormDialog({
   const onPickLogo = async (file: File | null) => {
     if (!file) return;
     if (file.size > 2 * 1024 * 1024) return toast.error("Logo deve ter no máximo 2MB");
+    if (!empresa) {
+      setLogoPendente(file);
+      set("logo_url", URL.createObjectURL(file)); // só pré-visualização
+      return;
+    }
     try {
       setUploading(true);
-      // Para criação, ainda não temos código — usa um temporário baseado em timestamp
-      const codigo = empresa?.codigo ?? `tmp-${Date.now()}`;
-      const url = await uploadEmpresaLogo(codigo, file);
+      const url = await uploadEmpresaLogo(empresa.codigo, file);
       set("logo_url", url);
       toast.success("Logo enviado");
     } catch (e: any) {
@@ -746,8 +756,21 @@ function EmpresaFormDialog({
         await updateEmpresa(empresa.codigo, payload as any);
         toast.success("Empresa atualizada");
       } else {
-        const emp = await createEmpresa(form.nome.trim(), payload as any);
+        const emp = await createEmpresa(form.nome.trim(), {
+          ...payload,
+          logo_url: logoPendente ? null : payload.logo_url || null,
+        } as any);
         toast.success(`Empresa criada — código ${emp.codigo}`);
+        if (logoPendente) {
+          try {
+            const url = await uploadEmpresaLogo(emp.codigo, logoPendente);
+            await updateEmpresa(emp.codigo, { logo_url: url });
+          } catch (err) {
+            toast.error(
+              `A empresa foi criada, mas o logo não foi enviado: ${err instanceof Error ? err.message : "erro desconhecido"}. Envie de novo em Editar.`,
+            );
+          }
+        }
       }
       onSaved();
       onClose();
@@ -802,13 +825,16 @@ function EmpresaFormDialog({
                     type="button"
                     variant="ghost"
                     size="sm"
-                    onClick={() => set("logo_url", "")}
+                    onClick={() => {
+                      setLogoPendente(null);
+                      set("logo_url", "");
+                    }}
                   >
                     Remover
                   </Button>
                 )}
               </div>
-              <p className="text-[11px] text-muted-foreground mt-1">PNG ou JPG, até 2MB.</p>
+              <p className="text-[11px] text-muted-foreground mt-1">PNG, JPG ou WEBP, até 2MB.</p>
             </div>
           </div>
 
