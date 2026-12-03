@@ -384,7 +384,9 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
     }
     linhasEmpresa.push(["GES Avaliados (consolidado)", setoresLista]);
     linhasEmpresa.push(["Data da avaliação (coleta das respostas)", dataColeta]);
-    linhasEmpresa.push(["Data de emissão deste documento", data.emitidoEm.slice(0, 10)]);
+    // "Data de emissão" saiu: era a data do clique em exportar, e cada exportação
+    // do mesmo relatório saía com uma data diferente. A data que identifica o
+    // relatório é a da coleta (linha acima); a do documento é a da assinatura.
     linhasEmpresa.push(["Responsável Técnico", respNome]);
     linhasEmpresa.push(["Formação", respForm]);
     linhasEmpresa.push(["Registro Profissional", respReg]);
@@ -1524,7 +1526,9 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
         .trim()
         .replace(/Segurnça/gi, "Segurança")
         .replace(/Seguranca/g, "Segurança");
-      const dataE = rt?.dataEmissao || data.emitidoEm.slice(0, 10);
+      // Data só quando o responsável a definiu; sem ela, campo em branco para
+      // preencher na assinatura (antes: a data de hoje, mudando a cada export).
+      const dataE = rt?.dataEmissao?.trim() || "";
       const e2 = data.empresa;
       const razaoEmp = String(
         (e2 as any)?.razao_social ?? e2?.nome ?? data.empresaNome ?? "",
@@ -1573,7 +1577,14 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
       } as any);
       doc.text("Empresa — ciência e recebimento", cx2, lineY + 51, { align: "center" });
 
-      doc.text(`Data de emissão: ${dataE}`, pageW / 2, lineY + 72, { align: "center" });
+      doc.text(
+        dataE ? `Data de emissão: ${dataE}` : "Data: ____/____/________",
+        pageW / 2,
+        lineY + 72,
+        {
+          align: "center",
+        },
+      );
       y = lineY + 86;
     }
 
