@@ -48,7 +48,8 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { listEmpresas, listRespostas, type Resposta } from "@/lib/storage";
-import { DIMENSIONS, dimensionRiskScoreOuNulo, riskLabel } from "@/lib/copsoq";
+import { DIMENSIONS, dimensionRiskScoreOuNulo } from "@/lib/copsoq";
+import { riscoDaDimensao } from "@/lib/empresa-stats";
 import { listarDenuncias } from "@/lib/denuncias";
 import { listCampanhas, statusVigencia } from "@/lib/campanhas";
 import { getCurrentAccountInfo, type AccountUsage } from "@/lib/account";
@@ -60,20 +61,6 @@ export const Route = createFileRoute("/admin/")({
   }),
   component: Dashboard,
 });
-
-const colorMap: Record<string, string> = {
-  destructive: "var(--destructive)",
-  warning: "var(--warning)",
-  primary: "var(--primary)",
-  success: "var(--success)",
-};
-
-const badgeMap: Record<string, string> = {
-  destructive: "bg-destructive/15 text-destructive",
-  warning: "bg-warning/20 text-warning-foreground",
-  primary: "bg-primary/15 text-primary",
-  success: "bg-success/15 text-success",
-};
 
 const ALL = "__all__";
 
@@ -148,8 +135,16 @@ function Dashboard() {
         const avg = scores.length
           ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length)
           : 0;
-        const { label, color } = riskLabel(avg);
-        return { name: d.title.split(" ")[0], score: avg, label, fill: colorMap[color] };
+        // Cor pela classificação P×S da dimensão (mesma escala da Classificação
+        // NR-01 e do PGR), não pelas faixas fixas do percentual.
+        const r = riscoDaDimensao(d.id, avg);
+        return {
+          name: d.title.split(" ")[0],
+          score: avg,
+          label: `${r.nivel} ${r.label}`,
+          faixa: r.label,
+          fill: r.color,
+        };
       }),
     [filtradas],
   );
@@ -481,12 +476,15 @@ function Dashboard() {
             <div>
               <h2 className="text-lg font-semibold tracking-tight">Risco médio por dimensão</h2>
               <p className="text-xs text-muted-foreground mt-0.5">
-                Média ponderada das respostas filtradas
+                Média das respostas filtradas · cor = classificação P×S
               </p>
             </div>
+            {/* Antes: "Crítico: <maior dimensão>" sempre, mesmo com 20%. Agora diz
+                só o que é: a dimensão de maior percentual e a faixa dela. */}
             {piorDim?.score ? (
-              <span className="inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full bg-destructive/10 text-destructive font-medium">
-                <AlertTriangle className="h-3.5 w-3.5" /> Crítico: {piorDim.name} • {piorDim.score}%
+              <span className="inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full bg-secondary text-foreground font-medium">
+                <AlertTriangle className="h-3.5 w-3.5" /> Maior percentual: {piorDim.name} •{" "}
+                {piorDim.score}% ({piorDim.faixa})
               </span>
             ) : null}
           </div>
@@ -518,7 +516,12 @@ function Dashboard() {
                       borderRadius: 8,
                       color: "var(--foreground)",
                     }}
-                    formatter={(v) => [v == null ? "—" : `${v}%`, "Risco"]}
+                    formatter={(v, _n, item) => [
+                      v == null
+                        ? "—"
+                        : `${v}% — ${(item?.payload as { label?: string })?.label ?? ""}`,
+                      "Risco",
+                    ]}
                   />
                   <Bar dataKey="score" radius={[8, 8, 0, 0]}>
                     {dimChart.map((d, i) => (
@@ -582,8 +585,6 @@ type LinhaAgregada = {
   chave: string;
   n: number;
   media: number;
-  label: string;
-  color: string;
   porDim: { id: string; score: number }[];
 };
 
@@ -608,8 +609,7 @@ function agregarPor(respostas: Resposta[], pickKey: (r: Resposta) => string): Li
     const media = porDim.length
       ? Math.round(porDim.reduce((a, b) => a + b.score, 0) / porDim.length)
       : 0;
-    const { label, color } = riskLabel(media);
-    linhas.push({ chave, n: arr.length, media, label, color, porDim });
+    linhas.push({ chave, n: arr.length, media, porDim });
   });
   return linhas.sort((a, b) => b.media - a.media);
 }
@@ -641,21 +641,19 @@ function BreakdownCard({ titulo, dados }: { titulo: string; dados: LinhaAgregada
                   <TableRow key={row.chave}>
                     <TableCell className="font-medium text-sm">{row.chave}</TableCell>
                     <TableCell className="text-center text-sm">{row.n}</TableCell>
-                    <TableCell className="text-center">
-                      <span
-                        className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${badgeMap[row.color]}`}
-                        title={row.label}
-                      >
-                        {row.media}%
-                      </span>
+                    {/* A média mistura dimensões de severidades diferentes: não
+                        tem classificação P×S, então fica sem cor. */}
+                    <TableCell className="text-center text-xs font-medium tabular-nums">
+                      {row.media}%
                     </TableCell>
                     {row.porDim.map((p) => {
-                      const { color, label } = riskLabel(p.score);
+                      const r = riscoDaDimensao(p.id, p.score);
                       return (
                         <TableCell key={p.id} className="text-center">
                           <span
-                            className={`inline-flex items-center px-1.5 py-0.5 rounded text-xs ${badgeMap[color]}`}
-                            title={label}
+                            className="inline-flex items-center px-1.5 py-0.5 rounded text-xs font-medium"
+                            style={{ background: r.color, color: r.texto }}
+                            title={`${p.score}% — ${r.nivel} ${r.label}`}
                           >
                             {p.score}
                           </span>

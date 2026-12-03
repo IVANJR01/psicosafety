@@ -12,8 +12,9 @@ import {
 import {
   aggregateDimensions,
   aggregateBySetor,
-  distribSeveridade,
-  colorForScore,
+  distribFaixas,
+  riscoDaDimensao,
+  FAIXAS_PXS,
 } from "@/lib/empresa-stats";
 import { gerarPgrPdf } from "@/lib/pgr-pdf";
 import { toast } from "sonner";
@@ -52,11 +53,14 @@ function Dashboard() {
 
   const dimAggs = useMemo(() => aggregateDimensions(respostas), [respostas]);
   const setores = useMemo(() => aggregateBySetor(respostas), [respostas]);
-  const distrib = useMemo(() => distribSeveridade(respostas), [respostas]);
+  // Escala única: matriz P×S, a mesma da página Classificação NR-01 e do plano
+  // de ação do PGR. Antes o painel usava faixas do percentual (30/50/70) e a
+  // mesma dimensão aparecia "Alto" aqui e "Tolerável" na Classificação.
+  const distrib = useMemo(() => distribFaixas(dimAggs), [dimAggs]);
 
-  const criticos = dimAggs.filter(
-    (a) => a.n > 0 && (a.severidade === "alto" || a.severidade === "critico"),
-  ).length;
+  // Em alerta = Moderado ou acima (nível ≥ 9): as faixas para as quais o PGR
+  // pede plano de ação com prazo.
+  const criticos = dimAggs.filter((a) => a.n > 0 && a.risco.nivel >= 9).length;
   const ultima = respostas.length
     ? new Date(Math.max(...respostas.map((r) => new Date(r.criadoEm).getTime())))
     : null;
@@ -67,7 +71,7 @@ function Dashboard() {
     fullName: a.dim.title,
     // sem respostas na dimensão: sem barra (0 seria lido como "risco baixo")
     score: a.n > 0 ? a.score : null,
-    color: colorForScore(a.score),
+    color: a.risco.color,
   }));
 
   return (
@@ -132,7 +136,10 @@ function Dashboard() {
           <div className="grid gap-6 lg:grid-cols-3">
             <Card className="lg:col-span-2">
               <CardContent className="pt-6">
-                <h2 className="font-semibold mb-4">Score por Dimensão (0–100)</h2>
+                <h2 className="font-semibold">Score por dimensão (0–100)</h2>
+                <p className="text-xs text-muted-foreground mb-4">
+                  Cor = classificação P×S (probabilidade × severidade), como na Classificação NR-01.
+                </p>
                 <div className="h-72">
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart
@@ -165,7 +172,7 @@ function Dashboard() {
 
             <Card>
               <CardContent className="pt-6">
-                <h2 className="font-semibold mb-4">Distribuição de severidade</h2>
+                <h2 className="font-semibold mb-4">Dimensões por faixa de risco (P×S)</h2>
                 <div className="h-72">
                   <ResponsiveContainer width="100%" height="100%">
                     <PieChart>
@@ -175,7 +182,7 @@ function Dashboard() {
                         nameKey="name"
                         cx="50%"
                         cy="50%"
-                        outerRadius={80}
+                        outerRadius={70}
                         label={(p: { value?: number }) => (p.value ? String(p.value) : "")}
                         labelLine={false}
                         legendType="circle"
@@ -222,13 +229,18 @@ function Dashboard() {
                         {s.porDim.map((d) => (
                           <td key={d.dimId} className="p-1 text-center">
                             {d.n > 0 ? (
-                              <div
-                                className="rounded px-2 py-1.5 font-bold text-white"
-                                style={{ background: colorForScore(d.score) }}
-                                title={`${d.dimTitle}: ${d.score}%`}
-                              >
-                                {d.score}%
-                              </div>
+                              (() => {
+                                const r = riscoDaDimensao(d.dimId, d.score);
+                                return (
+                                  <div
+                                    className="rounded px-2 py-1.5 font-bold"
+                                    style={{ background: r.color, color: r.texto }}
+                                    title={`${d.dimTitle}: ${d.score}% — ${r.nivel} ${r.label}`}
+                                  >
+                                    {d.score}%
+                                  </div>
+                                );
+                              })()
                             ) : (
                               <div
                                 className="rounded px-2 py-1.5 bg-secondary text-muted-foreground"
@@ -245,10 +257,9 @@ function Dashboard() {
                 </table>
               </div>
               <div className="mt-3 flex flex-wrap gap-3 text-xs text-muted-foreground">
-                <Legenda cor="#10b981" label="0–29% Baixo" />
-                <Legenda cor="#3b82f6" label="30–49% Moderado" />
-                <Legenda cor="#f59e0b" label="50–69% Alto" />
-                <Legenda cor="#ef4444" label="70–100% Crítico" />
+                {FAIXAS_PXS.map((f) => (
+                  <Legenda key={f.label} cor={f.color} label={`${f.faixa} ${f.label}`} />
+                ))}
                 <span>— sem dados</span>
               </div>
             </CardContent>

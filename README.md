@@ -126,10 +126,6 @@ Configure as variáveis de ambiente no painel do provedor (não suba o `.env`) e
 aponte o processo para a porta em `PORT`. Atrás de um Nginx ou Caddy, faça
 proxy reverso para essa porta.
 
-**Cloudflare Workers** continua disponível como alternativa: o `wrangler.jsonc`
-já está configurado e o build aceita `DEPLOY_TARGET=cloudflare npm run build`.
-Nesse caminho é preciso instalar o `wrangler` e publicar com `wrangler deploy`.
-
 ## Observações
 
 - O ESLint está configurado com o Prettier, mas o código herdado nunca foi
