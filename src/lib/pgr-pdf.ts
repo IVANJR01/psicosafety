@@ -1,20 +1,12 @@
 import { carregarJsPdf } from "@/lib/pdf-loader";
 import type { Empresa, Resposta } from "./storage";
-import { aggregateDimensions, aggregateBySetor } from "./empresa-stats";
+import { aggregateDimensions, aggregateBySetor, riscoDaDimensao } from "./empresa-stats";
 
-const SEV_COLOR: Record<string, [number, number, number]> = {
-  baixo: [16, 185, 129],
-  moderado: [59, 130, 246],
-  alto: [245, 158, 11],
-  critico: [239, 68, 68],
-};
-
-const SEV_LABEL: Record<string, string> = {
-  baixo: "Baixo",
-  moderado: "Moderado",
-  alto: "Alto",
-  critico: "Crítico",
-};
+const hexParaRgb = (hex: string): [number, number, number] => [
+  parseInt(hex.slice(1, 3), 16),
+  parseInt(hex.slice(3, 5), 16),
+  parseInt(hex.slice(5, 7), 16),
+];
 
 const RISCO_COLOR: Record<string, [number, number, number]> = {
   TRIVIAL: [134, 239, 172],
@@ -74,7 +66,7 @@ export async function gerarPgrPdf(empresa: Empresa, respostas: Resposta[]) {
   doc.setFont("helvetica", "normal");
   doc.setFontSize(9);
   const metod = doc.splitTextToSize(
-    "Avaliação baseada no instrumento COPSOQ (Copenhagen Psychosocial Questionnaire), com classificação de risco pela matriz Probabilidade × Severidade da NR-01 (item 1.5.4). A probabilidade é derivada da frequência observada (0–100%) e a severidade é a gravidade intrínseca do agravo à saúde por dimensão psicossocial.",
+    "Avaliação com questionário psicossocial próprio, estruturado sobre os domínios do COPSOQ III (Copenhagen Psychosocial Questionnaire) — não é a versão validada do instrumento —, com classificação de risco pela matriz Probabilidade × Severidade da NR-01 (item 1.5.4). A probabilidade é derivada da frequência observada (0–100%) e a severidade é a gravidade intrínseca do agravo à saúde por dimensão psicossocial.",
     pageW - 40,
   );
   doc.text(metod, 20, 124);
@@ -88,11 +80,13 @@ export async function gerarPgrPdf(empresa: Empresa, respostas: Resposta[]) {
   const aggs = aggregateDimensions(respostas);
   autoTable(doc, {
     startY: 26,
-    head: [["Dimensão", "Score", "Severidade", "Prob.", "Sev.", "Risco (PxS)", "Classificação"]],
+    // Saiu a coluna "Severidade" (faixa do percentual: Baixo/Moderado/Alto/
+    // Crítico). Ela ficava ao lado de "Sev." (severidade da matriz) com outro
+    // significado; o relatório usa uma escala só, a P×S.
+    head: [["Dimensão", "Score", "Prob.", "Sev.", "Risco (PxS)", "Classificação"]],
     body: aggs.map((a) => [
       a.dim.title,
       a.n > 0 ? `${a.score}%` : "—",
-      a.n > 0 ? SEV_LABEL[a.severidade] : "—",
       a.n > 0 ? String(a.prob) : "—",
       String(a.sev),
       a.n > 0 ? String(a.risco.nivel) : "—",
@@ -100,20 +94,12 @@ export async function gerarPgrPdf(empresa: Empresa, respostas: Resposta[]) {
     ]),
     headStyles: { fillColor: [15, 23, 42], textColor: 255 },
     didParseCell: (data) => {
-      if (data.section === "body" && data.column.index === 6) {
+      if (data.section === "body" && data.column.index === 5) {
         const c = RISCO_COLOR[String(data.cell.raw)];
         if (c) {
           data.cell.styles.fillColor = c;
           data.cell.styles.textColor = 255;
           data.cell.styles.fontStyle = "bold";
-        }
-      }
-      if (data.section === "body" && data.column.index === 2) {
-        const sev = aggs[data.row.index].severidade;
-        const c = SEV_COLOR[sev];
-        if (c && aggs[data.row.index].n > 0) {
-          data.cell.styles.fillColor = c;
-          data.cell.styles.textColor = 255;
         }
       }
     },
@@ -142,23 +128,26 @@ export async function gerarPgrPdf(empresa: Empresa, respostas: Resposta[]) {
       didParseCell: (data) => {
         if (data.section === "body" && data.column.index >= 2) {
           const v = parseInt(String(data.cell.raw).replace("%", ""), 10);
-          if (!Number.isNaN(v)) {
-            const c: [number, number, number] =
-              v >= 70
-                ? [239, 68, 68]
-                : v >= 50
-                  ? [245, 158, 11]
-                  : v >= 30
-                    ? [59, 130, 246]
-                    : [16, 185, 129];
-            data.cell.styles.fillColor = c;
-            data.cell.styles.textColor = 255;
+          const dim = aggs[data.column.index - 2]?.dim;
+          if (!Number.isNaN(v) && dim) {
+            // Mesma classificação P×S da tabela 1 e do plano de ação.
+            const r = riscoDaDimensao(dim.id, v);
+            data.cell.styles.fillColor = hexParaRgb(r.color);
+            data.cell.styles.textColor = hexParaRgb(r.texto);
             data.cell.styles.fontStyle = "bold";
             data.cell.styles.halign = "center";
           }
         }
       },
     });
+    const yLeg = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 6;
+    doc.setFontSize(8);
+    doc.setFont("helvetica", "normal");
+    doc.text(
+      "Cores: classificação P×S (probabilidade pelo percentual × severidade da dimensão), a mesma da tabela 1.",
+      15,
+      yLeg,
+    );
   }
 
   // PLANO DE AÇÃO

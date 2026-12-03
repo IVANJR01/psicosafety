@@ -35,6 +35,40 @@ export function classifyRisco(p: Nivel, s: Nivel) {
   return { nivel: r, label, color: COR_FAIXA[label] };
 }
 
+/**
+ * Classificação P×S de UMA dimensão a partir do percentual (de um setor, de um
+ * grupo ou da empresa toda): probabilidade pelo percentual × severidade da
+ * dimensão. É a escala da página Classificação NR-01 e do plano de ação do PGR,
+ * usada também no painel e nos heatmaps para que o mesmo número não apareça
+ * como "Alto" numa tela e "Tolerável" na outra.
+ */
+export function riscoDaDimensao(dimId: string, scorePct: number) {
+  const r = classifyRisco(probFromScore(scorePct), severidadeDaDimensao(dimId));
+  // Amarelo e verde-claro pedem texto escuro para ter contraste.
+  const textoEscuro = r.label === "MODERADO" || r.label === "TRIVIAL";
+  return { ...r, texto: textoEscuro ? "#1f2937" : "#ffffff" };
+}
+
+/** Faixas da matriz, da mais grave para a mais leve, com a cor dos gráficos. */
+export const FAIXAS_PXS = (
+  [
+    ["INTOLERÁVEL", "16–25"],
+    ["SUBSTANCIAL", "13–15"],
+    ["MODERADO", "9–12"],
+    ["TOLERÁVEL", "4–8"],
+    ["TRIVIAL", "1–3"],
+  ] as const
+).map(([label, faixa]) => ({ label, faixa, color: COR_FAIXA[label] }));
+
+/** Quantas dimensões (com respostas) caem em cada faixa P×S. */
+export function distribFaixas(aggs: DimAgg[]) {
+  return FAIXAS_PXS.map((f) => ({
+    name: f.label,
+    value: aggs.filter((a) => a.n > 0 && a.risco.label === f.label).length,
+    color: f.color,
+  }));
+}
+
 export type DimAgg = {
   dim: Dimension;
   score: number;
@@ -94,26 +128,4 @@ export function aggregateBySetor(respostas: Resposta[]): SetorRow[] {
     out.push({ setor, n: arr.length, porDim });
   });
   return out.sort((a, b) => a.setor.localeCompare(b.setor));
-}
-
-export function distribSeveridade(respostas: Resposta[]) {
-  // % de dimensões em cada nível, considerando média geral por dim
-  const aggs = aggregateDimensions(respostas);
-  const counts: Record<Severidade, number> = { baixo: 0, moderado: 0, alto: 0, critico: 0 };
-  aggs.forEach((a) => {
-    if (a.n > 0) counts[a.severidade]++;
-  });
-  return [
-    { name: "Baixo", value: counts.baixo, color: "#10b981" },
-    { name: "Moderado", value: counts.moderado, color: "#3b82f6" },
-    { name: "Alto", value: counts.alto, color: "#f59e0b" },
-    { name: "Crítico", value: counts.critico, color: "#ef4444" },
-  ];
-}
-
-export function colorForScore(score: number): string {
-  if (score >= 70) return "#ef4444";
-  if (score >= 50) return "#f59e0b";
-  if (score >= 30) return "#3b82f6";
-  return "#10b981";
 }

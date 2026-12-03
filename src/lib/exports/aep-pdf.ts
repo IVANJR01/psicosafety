@@ -9,6 +9,7 @@
 import { carregarJsPdf } from "@/lib/pdf-loader";
 import { toast } from "sonner";
 import { getRecomendacoes } from "@/lib/recomendacoes";
+import { DIMENSIONS } from "@/lib/copsoq";
 import {
   type AepDataset,
   type LinhaFator,
@@ -416,7 +417,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
       ["03", "Introdução"],
       ["04", "Metodologia Aplicada"],
       ["05", "Caracterização dos GES / Setores / Funções Avaliadas"],
-      ["06", "Resultado da Avaliação do Questionário COPSOQBR"],
+      ["06", "Resultado da Avaliação do Questionário Psicossocial"],
       ["07", "Conclusões e Recomendações Preliminares"],
       ["08", "Classificação e Avaliação dos Riscos Psicossociais"],
       ["09", "Inventário de Riscos Ocupacionais para o PGR"],
@@ -488,7 +489,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
 
     paragraph(
       "A metodologia está organizada em duas camadas complementares, para evitar sobreposição " +
-        "de conceitos: (1) avaliação psicossocial pelo COPSOQBR, que gera a Classificação " +
+        "de conceitos: (1) avaliação psicossocial pelo questionário (domínios do COPSOQ), que gera a Classificação " +
         "Psicossocial em percentual de criticidade; e (2) integração ocupacional ao GRO/PGR, que " +
         "aplica a matriz Probabilidade × Severidade e gera o Nível de Risco PGR, o Inventário de " +
         "Riscos e o Plano de Ação.",
@@ -496,21 +497,23 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
 
     subTitle("4.1 Coleta dos dados");
     paragraph(
-      "Aplicação do questionário COPSOQBR (versão brasileira do COPSOQ III) aos trabalhadores " +
+      // O questionário é próprio, estruturado sobre os domínios do COPSOQ III — não
+      // é a versão validada do COPSOQ III nem do COPSOQBR (ver nota em copsoq.ts).
+      `Aplicação de questionário psicossocial próprio (${DIMENSIONS.reduce((n, d) => n + d.questions.length, 0)} itens), estruturado sobre os domínios do COPSOQ III — não se trata da versão validada do COPSOQ III nem do COPSOQBR — aos trabalhadores ` +
         "participantes, com respostas anônimas e tratamento coletivo. A finalidade é ocupacional " +
         "e preventiva — o relatório não possui finalidade diagnóstica clínica individual.",
     );
 
     subTitle("4.2 Tratamento dos resultados psicossociais");
     paragraph(
-      "As respostas são consolidadas por domínio do COPSOQBR e convertidas em percentual de " +
+      "As respostas são consolidadas por domínio do questionário e convertidas em percentual de " +
         "criticidade, representando a percepção coletiva dos trabalhadores. A Classificação " +
         "Psicossocial segue as faixas: 0–49% = BAIXO · 50–79% = MÉDIO · 80–100% = ALTO.",
     );
 
     subTitle("4.3 Mapeamento técnico ocupacional");
     paragraph(
-      "Cada domínio do COPSOQBR é relacionado a um agente / situação, a um perigo (fator de " +
+      "Cada domínio do questionário é relacionado a um agente / situação, a um perigo (fator de " +
         "risco) e a uma possível consequência, utilizando nomenclatura alinhada ao Guia de " +
         "Fatores de Riscos Psicossociais Relacionados ao Trabalho do MTE.",
     );
@@ -521,7 +524,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
         "PGR por meio da matriz Probabilidade × Severidade (5×5), gerando o Nível de Risco PGR. " +
         "A matriz 5×5 foi adotada como critério técnico interno para integração dos achados " +
         "psicossociais ao Inventário de Riscos do PGR — ela não representa o resultado direto do " +
-        "COPSOQBR, mas sim a etapa de integração ocupacional.",
+        "questionário, mas sim a etapa de integração ocupacional.",
     );
 
     subTitle("4.5 Inventário de Riscos e Plano de Ação");
@@ -532,7 +535,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
     );
 
     callout(
-      "COPSOQBR = percentual e Classificação Psicossocial. " +
+      "Questionário = percentual e Classificação Psicossocial. " +
         "PGR = matriz P × S, Nível de Risco, Inventário e Plano de Ação. " +
         "Os dois conceitos são complementares e não devem ser confundidos.",
       ACCENT,
@@ -648,10 +651,10 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
     }
 
     // ============== 06. RESULTADO DA AVALIAÇÃO COPSOQBR ==============
-    sectionTitle("Resultado da Avaliação do Questionário COPSOQBR");
+    sectionTitle("Resultado da Avaliação do Questionário Psicossocial");
     paragraph(
       "Os resultados abaixo representam exclusivamente a consolidação dos domínios avaliados pelo " +
-        "COPSOQBR, com percentual de criticidade e Classificação Psicossocial. A conversão técnica em " +
+        "questionário, com percentual de criticidade e Classificação Psicossocial. A conversão técnica em " +
         "perigo, possível consequência, controles e nível de risco PGR é apresentada posteriormente no " +
         "Inventário de Riscos Ocupacionais (seções 08 e 09). Faixas: 0–49% = BAIXO · 50–79% = MÉDIO · 80–100% = ALTO.",
     );
@@ -698,7 +701,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
 
     autoTable(doc, {
       startY: y,
-      head: [["Domínio COPSOQBR", "%", "Classif.\nPsicoss.", "Leitura técnica preventiva"]],
+      head: [["Domínio (COPSOQ)", "%", "Classif.\nPsicoss.", "Leitura técnica preventiva"]],
       body: resultadoBody,
       headStyles: {
         fillColor: ACCENT,
@@ -765,7 +768,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
     subTitle("Priorização dos domínios com maior risco");
     autoTable(doc, {
       startY: y,
-      head: [["#", "Domínio COPSOQBR", "%", "Classif.\nPsicoss."]],
+      head: [["#", "Domínio (COPSOQ)", "%", "Classif.\nPsicoss."]],
       body: topDominios.length
         ? topDominios.map((f, i) => [
             String(i + 1),
@@ -1337,7 +1340,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
       );
       paragraph(
         "O prazo e a prioridade sugeridos seguem o Nível de Risco PGR do Inventário " +
-          "(Probabilidade × Severidade), e não o percentual do COPSOQBR.",
+          "(Probabilidade × Severidade), e não o percentual do questionário.",
       );
 
       const ordem: NivelRisco[] = ["Crítico", "Alto", "Médio", "Baixo"];
@@ -1592,7 +1595,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
     if (incluirAnexos) {
       sectionTitle("Anexos");
 
-      subTitle("Anexo I — Mapeamento técnico COPSOQBR - Guia MTE");
+      subTitle("Anexo I — Mapeamento técnico domínios COPSOQ - Guia MTE");
       paragraph(
         "As colunas 'Perigo (fator de risco)' e 'Possível consequência' são transcrição literal da " +
           "listagem exemplificativa do Guia de Fatores de Riscos Psicossociais Relacionados ao Trabalho " +
@@ -1600,7 +1603,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
           "fora desta tabela.",
       );
       paragraph(
-        "As colunas 'Domínio COPSOQBR' e 'Agente / Situação' não constam do Guia: são a leitura " +
+        "As colunas 'Domínio (COPSOQ)' e 'Agente / Situação' não constam do Guia: são a leitura " +
           "técnica que justifica o enquadramento de cada domínio do questionário no perigo " +
           "correspondente.",
         8.5,
@@ -1609,7 +1612,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
         startY: y,
         head: [
           [
-            "Domínio COPSOQBR",
+            "Domínio (COPSOQ)",
             "Agente / Situação",
             "Perigo (fator de risco)",
             "Possível consequência (Guia MTE)",
@@ -1635,7 +1638,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
         "NR-17 — Ergonomia.",
         "Guia de Fatores de Riscos Psicossociais Relacionados ao Trabalho — MTE.",
         "Lei nº 14.457/2022 — CIPA e prevenção do assédio.",
-        "COPSOQ III — Copenhagen Psychosocial Questionnaire (versão brasileira).",
+        "COPSOQ III — Copenhagen Psychosocial Questionnaire: referência para os domínios do questionário aplicado (os itens são próprios).",
       ]);
     }
 

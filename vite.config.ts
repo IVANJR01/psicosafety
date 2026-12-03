@@ -3,19 +3,14 @@ import { fileURLToPath } from "node:url";
 import tailwindcss from "@tailwindcss/vite";
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
 import viteReact from "@vitejs/plugin-react";
-import { defineConfig, loadEnv, type PluginOption } from "vite";
+import { defineConfig, loadEnv } from "vite";
 import tsConfigPaths from "vite-tsconfig-paths";
 
-// Deploy para Cloudflare Workers é opcional: DEPLOY_TARGET=cloudflare npm run build.
-// Sem essa variável o build gera dist/client + dist/server, servidos pelo
-// servidor Node em server/node.mjs (npm start).
-const isCloudflare = process.env.DEPLOY_TARGET === "cloudflare";
-
-async function cloudflarePlugin(): Promise<PluginOption[]> {
-  if (!isCloudflare) return [];
-  const { cloudflare } = await import("@cloudflare/vite-plugin");
-  return [cloudflare({ viteEnvironment: { name: "ssr" } })];
-}
+// O build gera dist/client + dist/server. Em produção o site roda na Vercel;
+// fora dela, o servidor Node em server/node.mjs serve o build (npm start).
+// O caminho opcional para Cloudflare Workers (@cloudflare/vite-plugin +
+// wrangler) foi removido: não era usado e trazia 4 alertas de segurança altos
+// (ws, miniflare, wrangler) para o npm audit.
 
 export default defineConfig(async ({ mode }) => {
   // O código de servidor (client.server.ts, auth-middleware.ts) lê process.env.
@@ -48,7 +43,6 @@ export default defineConfig(async ({ mode }) => {
       ],
     },
     plugins: [
-      ...(await cloudflarePlugin()),
       tsConfigPaths({ projects: ["./tsconfig.json"] }),
       tailwindcss(),
       tanstackStart({
