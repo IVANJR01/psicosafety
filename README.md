@@ -126,6 +126,12 @@ Configure as variáveis de ambiente no painel do provedor (não suba o `.env`) e
 aponte o processo para a porta em `PORT`. Atrás de um Nginx ou Caddy, faça
 proxy reverso para essa porta.
 
+## Testes
+
+`npm test` roda os testes do cálculo de risco (`src/lib/__tests__`): média por
+dimensão, matriz P×S e formatação de GES. Eles também rodam em todo PR pelo
+GitHub Actions (`.github/workflows/testes.yml`), junto com a checagem de tipos.
+
 ## Observações
 
 - O ESLint está configurado com o Prettier, mas o código herdado nunca foi
