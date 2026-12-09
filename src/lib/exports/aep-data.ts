@@ -604,12 +604,18 @@ export const MTE_MAPA: MteFator[] = [
  * duas saídas inventavam. Resultado elevado aqui manda IR A CAMPO descobrir
  * qual perigo o produz — é o que `INDICADOR_COMPLEMENTAR` diz na linha.
  */
+//
+// A pedido do usuário, a linha é CLASSIFICADA (P pelo percentual × S = 4 da
+// dimensão) como as demais — nenhuma linha do inventário fica sem avaliação —,
+// e o texto diz que a causa (o perigo de origem) ainda precisa ser confirmada.
+// "Transtorno mental" é a consequência que o próprio Guia associa aos perigos
+// psicossociais.
 export const INDICADOR_COMPLEMENTAR: MteFator = {
   dominio: "Saúde e Bem-estar",
   agente:
-    "Estresse, esgotamento, prejuízo ao sono, fadiga persistente relatados pelos trabalhadores",
-  perigo: "Indicador complementar — perigo a identificar em campo",
-  consequencia: "A definir após identificação do perigo",
+    "Indicador de saúde do questionário: estresse, esgotamento emocional, sono prejudicado e percepção de saúde",
+  perigo: "Indicador de saúde e bem-estar — perigo de origem a confirmar em campo",
+  consequencia: "Transtorno mental",
 };
 
 // Para domínios amplos o índice principal é o primeiro da lista.
@@ -649,8 +655,8 @@ export function mteParaDim(dimId: string, _nivel?: NivelRisco): MteFator {
   return {
     dominio: dimId,
     agente: "—",
-    perigo: "Domínio não mapeado — perigo a identificar em campo",
-    consequencia: "A definir após identificação do perigo",
+    perigo: "Domínio não mapeado — perigo de origem a confirmar em campo",
+    consequencia: "Transtorno mental",
   };
 }
 
