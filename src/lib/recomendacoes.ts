@@ -21,6 +21,21 @@ export type RecomendacaoDim = {
   };
 };
 
+// Indicadores do questionário são coletivos e anônimos: nenhuma medida pode
+// encaminhar pessoas a atendimento clínico por causa deles. O acesso a
+// acolhimento é voluntário, por canal confidencial, e o PCMSO segue o seu
+// fluxo regular (revisão técnica do AEP M G Holanda).
+const canalConfidencial = (prazo: Acao["prazo"]): Acao => ({
+  titulo: "Canal confidencial de acolhimento",
+  detalhe:
+    "Disponibilizar canal confidencial de acolhimento. Eventual encaminhamento ao PCMSO segue o fluxo regular de saúde ocupacional, conforme demanda individual ou avaliação pertinente, sem vinculação automática aos resultados anônimos do questionário.",
+  prazo,
+});
+
+/** Nota impressa sob o plano do AEP: o detalhe das medidas não cabe na tabela. */
+export const NOTA_MEDIDAS_COLETIVAS =
+  "As medidas partem de indicadores coletivos e anônimos. A validação em campo é feita por avaliação das condições de trabalho, observação das tarefas e escuta protegida, sem identificação ou exposição de respostas individuais; em GES com poucas respostas, a escuta abrange toda a equipe da atividade. O acolhimento é voluntário, por canal confidencial, e eventual encaminhamento ao PCMSO segue o fluxo regular de saúde ocupacional, sem vinculação automática aos resultados do questionário.";
+
 export const RECOMENDACOES: RecomendacaoDim[] = [
   {
     dimId: "demandas",
@@ -65,12 +80,7 @@ export const RECOMENDACOES: RecomendacaoDim[] = [
             "Suspender metas/prazos incompatíveis e contratar/realocar mão de obra de forma emergencial.",
           prazo: "Imediato",
         },
-        {
-          titulo: "Apoio psicossocial",
-          detalhe:
-            "Disponibilizar canal de apoio psicológico (interno ou conveniado) e encaminhamento ao SESMT.",
-          prazo: "Imediato",
-        },
+        canalConfidencial("Imediato"),
       ],
     },
   },
@@ -207,14 +217,16 @@ export const RECOMENDACOES: RecomendacaoDim[] = [
       ],
       critico: [
         {
+          titulo: "Validação imediata das condições de trabalho",
+          detalhe:
+            "Avaliação em campo, observação das tarefas e escuta protegida dos trabalhadores, sem identificação ou exposição de respostas individuais (em GES com poucas respostas, a escuta abrange toda a equipe da atividade). Avaliar carga e volume de trabalho, ritmo, metas, dimensionamento da equipe, jornada, horas extras, pausas e interferência do trabalho na vida pessoal. Definir e implementar medidas organizacionais para reduzir eventual sobrecarga, com responsáveis, prazos e evidências de execução registrados no PGR.",
+          prazo: "Imediato",
+        },
+        canalConfidencial("Imediato"),
+        {
           titulo: "Plano de redução de jornada/sobrecarga",
           detalhe: "Plano formal com metas mensuráveis para reduzir conflito trabalho-vida.",
           prazo: "Curto prazo (até 30 dias)",
-        },
-        {
-          titulo: "Encaminhamento à SST/RH",
-          detalhe: "Acompanhamento individualizado de casos com sinais de adoecimento.",
-          prazo: "Imediato",
         },
       ],
     },
@@ -237,12 +249,7 @@ export const RECOMENDACOES: RecomendacaoDim[] = [
             "Conversa com a equipe para identificar o que no trabalho gera desgaste; registrar os temas sem identificar pessoas.",
           prazo: "Curto prazo (até 30 dias)",
         },
-        {
-          titulo: "Canal de escuta e encaminhamento ao PCMSO",
-          detalhe:
-            "Divulgar canal para queixas individuais e encaminhar ao médico do trabalho quando necessário (o indicador não é diagnóstico).",
-          prazo: "Médio prazo (até 90 dias)",
-        },
+        canalConfidencial("Médio prazo (até 90 dias)"),
       ],
       alto: [
         {
@@ -263,12 +270,7 @@ export const RECOMENDACOES: RecomendacaoDim[] = [
             "Em até 30 dias, entrevistas com a equipe e a liderança para identificar o perigo de origem (sobrecarga, conflitos, assédio etc.) e lançá-lo no inventário. O indicador é coletivo e não é diagnóstico.",
           prazo: "Curto prazo (até 30 dias)",
         },
-        {
-          titulo: "Canal de escuta e encaminhamento ao PCMSO",
-          detalhe:
-            "Divulgar canal para queixas individuais e encaminhar ao médico do trabalho, que avalia cada caso.",
-          prazo: "Imediato",
-        },
+        canalConfidencial("Imediato"),
       ],
     },
   },
@@ -304,12 +306,14 @@ export const RECOMENDACOES: RecomendacaoDim[] = [
       critico: [
         {
           titulo: "Investigação imediata",
-          detalhe: "Apuração formal dos casos relatados e medidas disciplinares cabíveis.",
+          detalhe:
+            "Apuração formal das denúncias recebidas pelos canais e medidas disciplinares cabíveis, sem tentar identificar quem respondeu ao questionário.",
           prazo: "Imediato",
         },
         {
-          titulo: "Acolhimento das vítimas",
-          detalhe: "Apoio psicológico, jurídico e medidas protetivas (afastamento do agressor).",
+          titulo: "Acolhimento e proteção",
+          detalhe:
+            "Canal confidencial com apoio psicológico e jurídico a quem buscar; medidas protetivas (inclusive afastamento do agressor) quando houver denúncia apurada.",
           prazo: "Imediato",
         },
       ],

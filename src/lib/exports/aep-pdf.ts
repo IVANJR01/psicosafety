@@ -8,7 +8,7 @@
 
 import { carregarJsPdf } from "@/lib/pdf-loader";
 import { toast } from "sonner";
-import { getRecomendacoesPorFaixa } from "@/lib/recomendacoes";
+import { NOTA_MEDIDAS_COLETIVAS, getRecomendacoesPorFaixa } from "@/lib/recomendacoes";
 import { DIMENSIONS } from "@/lib/copsoq";
 import {
   type AepDataset,
@@ -1495,6 +1495,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
         margin: { left: margin, right: margin },
       });
       y = (doc as any).lastAutoTable.finalY + 10;
+      if (planoBody.length) paragraph(NOTA_MEDIDAS_COLETIVAS, 8.5);
       y += 8;
     }
 
