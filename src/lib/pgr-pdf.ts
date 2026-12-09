@@ -1,7 +1,6 @@
 import { carregarJsPdf } from "@/lib/pdf-loader";
 import type { Empresa, Resposta } from "./storage";
 import { aggregateDimensions, aggregateBySetor, riscoDaDimensao } from "./empresa-stats";
-import { MIN_RESPOSTAS_GES } from "./anonimato";
 
 const hexParaRgb = (hex: string): [number, number, number] => [
   parseInt(hex.slice(1, 3), 16),
@@ -119,11 +118,9 @@ export async function gerarPgrPdf(empresa: Empresa, respostas: Resposta[]) {
       startY: 26,
       head: [["Setor", "n", ...dimTitles]],
       body: setores.map((s) => [
-        s.amostraInsuficiente ? `${s.setor} *` : s.setor,
+        s.setor,
         String(s.n),
-        // Setor com menos de MIN_RESPOSTAS_GES respostas: o resultado
-        // identificaria quem respondeu — só o asterisco e a nota abaixo.
-        ...s.porDim.map((d) => (s.amostraInsuficiente ? "—" : d.n > 0 ? `${d.score}%` : "—")),
+        ...s.porDim.map((d) => (d.n > 0 ? `${d.score}%` : "—")),
       ]),
       headStyles: { fillColor: [15, 23, 42], textColor: 255, fontSize: 7 },
       bodyStyles: { fontSize: 8 },
@@ -147,13 +144,7 @@ export async function gerarPgrPdf(empresa: Empresa, respostas: Resposta[]) {
     doc.setFontSize(8);
     doc.setFont("helvetica", "normal");
     doc.text(
-      doc.splitTextToSize(
-        "Cores: classificação P×S (probabilidade pelo percentual × severidade da dimensão), a mesma da tabela 1." +
-          (setores.some((s) => s.amostraInsuficiente)
-            ? ` * Menos de ${MIN_RESPOSTAS_GES} respostas: resultado não exibido para preservar o anonimato (entra só na tabela 1).`
-            : ""),
-        pageW - 30,
-      ),
+      "Cores: classificação P×S (probabilidade pelo percentual × severidade da dimensão), a mesma da tabela 1.",
       15,
       yLeg,
     );

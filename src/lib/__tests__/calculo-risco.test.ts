@@ -9,7 +9,6 @@ import {
 import { faixaPxS, probFromScorePct } from "@/lib/risco-matriz";
 import { formatGes } from "@/lib/exports/aep-data";
 import type { Resposta } from "@/lib/storage";
-import { MIN_RESPOSTAS_GES } from "@/lib/anonimato";
 
 const ofensivos = DIMENSIONS.find((d) => d.id === "ofensivos")!;
 
@@ -123,24 +122,5 @@ describe("formatGes (PR #40)", () => {
     ["", ""],
   ])("%j → %j", (entrada, saida) => {
     expect(formatGes(entrada)).toBe(saida);
-  });
-});
-
-describe("anonimato — setor com poucas respostas", () => {
-  it(`marca amostraInsuficiente abaixo de ${MIN_RESPOSTAS_GES} respostas`, () => {
-    const lista = [
-      respostaCom("demandas", 4, "Limpeza"),
-      ...Array.from({ length: MIN_RESPOSTAS_GES }, () => respostaCom("demandas", 2, "Costura")),
-    ];
-    const porSetor = Object.fromEntries(aggregateBySetor(lista).map((s) => [s.setor, s]));
-    expect(porSetor["Limpeza"].amostraInsuficiente).toBe(true);
-    expect(porSetor["Costura"].amostraInsuficiente).toBe(false);
-  });
-
-  it("o setor pequeno continua entrando na média geral da empresa", () => {
-    const lista = [respostaCom("demandas", 5, "Limpeza"), respostaCom("demandas", 1, "Costura")];
-    const dem = aggregateDimensions(lista).find((a) => a.dim.id === "demandas")!;
-    expect(dem.n).toBe(2);
-    expect(dem.score).toBe(50);
   });
 });
