@@ -8,7 +8,6 @@ import {
   type Nivel,
 } from "./risco-matriz";
 import type { Resposta } from "./storage";
-import { MIN_RESPOSTAS_GES } from "./anonimato";
 
 // `Nivel` e `SEVERIDADE_DIM` eram redefinidos aqui — cópia idêntica da de
 // `risco-matriz.ts`. Re-exportados para não quebrar quem já importa deste
@@ -103,9 +102,6 @@ export function aggregateDimensions(respostas: Resposta[]): DimAgg[] {
 export type SetorRow = {
   setor: string;
   n: number;
-  /** Menos de MIN_RESPOSTAS_GES respostas: o resultado do setor identificaria
-   *  quem respondeu. As telas e o PGR mostram só "amostra insuficiente". */
-  amostraInsuficiente: boolean;
   // n = quantas respostas do setor cobrem a dimensão; 0 = sem dados (o score
   // 0 nesse caso não é "risco baixo", e as telas mostram "—").
   porDim: { dimId: string; dimTitle: string; score: number; n: number }[];
@@ -129,7 +125,7 @@ export function aggregateBySetor(respostas: Resposta[]): SetorRow[] {
         : 0;
       return { dimId: d.id, dimTitle: d.title, score, n: scores.length };
     });
-    out.push({ setor, n: arr.length, amostraInsuficiente: arr.length < MIN_RESPOSTAS_GES, porDim });
+    out.push({ setor, n: arr.length, porDim });
   });
   return out.sort((a, b) => a.setor.localeCompare(b.setor));
 }

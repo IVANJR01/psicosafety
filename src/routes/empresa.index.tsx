@@ -17,7 +17,6 @@ import {
   FAIXAS_PXS,
 } from "@/lib/empresa-stats";
 import { gerarPgrPdf } from "@/lib/pgr-pdf";
-import { MIN_RESPOSTAS_GES } from "@/lib/anonimato";
 import { toast } from "sonner";
 import {
   ResponsiveContainer,
@@ -227,40 +226,31 @@ function Dashboard() {
                       <tr key={s.setor} className="border-b">
                         <td className="p-2 font-medium">{s.setor}</td>
                         <td className="p-2 text-center text-muted-foreground">{s.n}</td>
-                        {s.amostraInsuficiente ? (
-                          <td colSpan={s.porDim.length} className="p-1">
-                            <div className="rounded px-2 py-1.5 bg-secondary text-muted-foreground text-center">
-                              Amostra insuficiente (menos de {MIN_RESPOSTAS_GES} respostas) — para
-                              preservar o anonimato, entra só na média geral
-                            </div>
+                        {s.porDim.map((d) => (
+                          <td key={d.dimId} className="p-1 text-center">
+                            {d.n > 0 ? (
+                              (() => {
+                                const r = riscoDaDimensao(d.dimId, d.score);
+                                return (
+                                  <div
+                                    className="rounded px-2 py-1.5 font-bold"
+                                    style={{ background: r.color, color: r.texto }}
+                                    title={`${d.dimTitle}: ${d.score}% — ${r.nivel} ${r.label}`}
+                                  >
+                                    {d.score}%
+                                  </div>
+                                );
+                              })()
+                            ) : (
+                              <div
+                                className="rounded px-2 py-1.5 bg-secondary text-muted-foreground"
+                                title={`${d.dimTitle}: sem dados`}
+                              >
+                                —
+                              </div>
+                            )}
                           </td>
-                        ) : (
-                          s.porDim.map((d) => (
-                            <td key={d.dimId} className="p-1 text-center">
-                              {d.n > 0 ? (
-                                (() => {
-                                  const r = riscoDaDimensao(d.dimId, d.score);
-                                  return (
-                                    <div
-                                      className="rounded px-2 py-1.5 font-bold"
-                                      style={{ background: r.color, color: r.texto }}
-                                      title={`${d.dimTitle}: ${d.score}% — ${r.nivel} ${r.label}`}
-                                    >
-                                      {d.score}%
-                                    </div>
-                                  );
-                                })()
-                              ) : (
-                                <div
-                                  className="rounded px-2 py-1.5 bg-secondary text-muted-foreground"
-                                  title={`${d.dimTitle}: sem dados`}
-                                >
-                                  —
-                                </div>
-                              )}
-                            </td>
-                          ))
-                        )}
+                        ))}
                       </tr>
                     ))}
                   </tbody>

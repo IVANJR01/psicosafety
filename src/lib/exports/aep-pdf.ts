@@ -10,7 +10,6 @@ import { carregarJsPdf } from "@/lib/pdf-loader";
 import { toast } from "sonner";
 import { getRecomendacoes } from "@/lib/recomendacoes";
 import { DIMENSIONS } from "@/lib/copsoq";
-import { MIN_RESPOSTAS_GES } from "@/lib/anonimato";
 import {
   type AepDataset,
   type LinhaFator,
@@ -542,26 +541,6 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
       ACCENT,
     );
 
-    // ---- Anonimato: GES com poucas respostas não têm resultado próprio ----
-    // Num GES com 1 ou 2 respondentes, o "resultado do GES" é a resposta de uma
-    // pessoa identificável (ex.: a única auxiliar de limpeza). Esses GES entram
-    // na média geral da empresa, mas não aparecem com resultado próprio nas
-    // seções 07, 09 e 10; o relatório lista quais são e recomenda agrupá-los.
-    const setoresDivulgaveis = data.setores.filter((s) => s.n >= MIN_RESPOSTAS_GES);
-    const setoresAmostraInsuficiente = data.setores.filter((s) => s.n < MIN_RESPOSTAS_GES);
-    const notaAmostraInsuficiente = setoresAmostraInsuficiente.length
-      ? `Amostra insuficiente — ${setoresAmostraInsuficiente
-          .map(
-            (s) =>
-              `${formatLabelGes(s.label).replace(/\n/g, " ")} (${s.n} resposta${s.n === 1 ? "" : "s"})`,
-          )
-          .join(
-            "; ",
-          )}: para preservar o anonimato, GES com menos de ${MIN_RESPOSTAS_GES} respostas ` +
-        "não têm resultado próprio neste relatório; suas respostas entram apenas na média geral da " +
-        "empresa. Recomenda-se agrupá-los a GES de exposição similar e reemitir o relatório."
-      : "";
-
     // ---- Fatores lançados no Inventário / Plano por GES ----
     // O fator principal (maior %) e, quando ele não tem perigo correspondente no
     // Guia MTE (ex.: Saúde e bem-estar, indicador complementar), também o fator
@@ -648,7 +627,6 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
           "recorte preliminar, recomendando validação complementar quando houver maior número de trabalhadores no setor.",
         9,
       );
-      if (notaAmostraInsuficiente) paragraph(notaAmostraInsuficiente, 9);
     }
 
     // (Removido: tabela "Setores cadastrados sem avaliação dentro dos GES avaliados".
@@ -791,7 +769,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
       })
       .slice(0, 5);
     const classifRank: Record<string, number> = { CRÍTICO: 4, ALTO: 3, MÉDIO: 2, BAIXO: 1 };
-    const setoresCriticos = [...setoresDivulgaveis]
+    const setoresCriticos = [...data.setores]
       .filter((s) => {
         const c = (s.fatorPrincipal?.classifPsico ?? "").toUpperCase();
         return c && c !== "BAIXO";
@@ -874,7 +852,6 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
     });
     y = (doc as any).lastAutoTable.finalY + 14;
 
-    if (notaAmostraInsuficiente) paragraph(notaAmostraInsuficiente, 9);
     paragraph(
       "As recomendações preventivas detalhadas e o plano de ação estão apresentados na seção 10 — Plano de Ação Recomendado, elaborado a partir do Inventário de Riscos Ocupacionais para o PGR.",
     );
@@ -1212,8 +1189,8 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
     };
 
     // Linhas por GES/Função (preferencial)
-    if (setoresDivulgaveis.length > 0) {
-      setoresDivulgaveis.forEach((s) => {
+    if (data.setores.length > 0) {
+      data.setores.forEach((s) => {
         fatoresDoInventario(s).forEach((fp) => {
           const mte = mteParaDim(fp.dim.id, fp.risco.nivel);
           // Uma função por linha → autoTable nunca precisa quebrar dentro da palavra.
@@ -1239,8 +1216,8 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
       });
     }
 
-    // Linhas consolidadas — APENAS quando nenhum GES tem resultado divulgável.
-    if (setoresDivulgaveis.length === 0) {
+    // Linhas consolidadas — APENAS quando não há dados por GES / Setores no recorte.
+    if (data.setores.length === 0) {
       fatoresValidos.forEach((f) => {
         const mte = mteParaDim(f.dim.id, f.risco.nivel);
         const semPerigo = perigoNaoIdentificado(mte);
@@ -1285,8 +1262,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
     doc.setTextColor(80, 80, 80);
     const introLines = doc.splitTextToSize(
       "Resultado técnico final da AEP para integração direta ao Inventário de Riscos do PGR. Cada linha representa um risco psicossocial reconhecido no recorte avaliado, com a nomenclatura do Guia MTE. " +
-        "Quando o domínio de maior percentual do GES não tem perigo correspondente no Guia (indicador complementar), o GES recebe também a linha do domínio de maior percentual com perigo identificado." +
-        (notaAmostraInsuficiente ? " " + notaAmostraInsuficiente : ""),
+        "Quando o domínio de maior percentual do GES não tem perigo correspondente no Guia (indicador complementar), o GES recebe também a linha do domínio de maior percentual com perigo identificado.",
       lwPageW - margin * 2,
     );
     doc.text(introLines, margin, 84);
@@ -1394,7 +1370,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
       const planoAvaliar: typeof planoBody = [];
       ordem.forEach((nivel) => {
         // Prioridade e prazo seguem o Nível de Risco PGR do Inventário
-        setoresDivulgaveis.forEach((s) => {
+        data.setores.forEach((s) => {
           fatoresDoInventario(s).forEach((fp) => {
             const nivelPgr: NivelRisco = fp.risco.nivel;
             if (nivelPgr !== nivel) return;
@@ -1420,7 +1396,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
             ]);
           });
         });
-        if (setoresDivulgaveis.length === 0) {
+        if (data.setores.length === 0) {
           fatoresValidos
             .filter((f) => f.risco.nivel === nivel)
             .forEach((f) => {
