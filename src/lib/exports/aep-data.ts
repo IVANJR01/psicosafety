@@ -282,8 +282,12 @@ export type LinhaSetorAep = {
   n: number;
   funcoes: FuncaoAgg[]; // funções/cargos do setor com contagem
   fatores: LinhaFator[];
-  fatorPrincipal: LinhaFator; // fator de maior risco no setor
-  riscoMaior: ClassRisco; // maior risco do setor
+  /**
+   * Fator de maior risco P×S do GES. `null` quando nenhum domínio respondido é
+   * mapeado: o GES fica em avaliação técnica pendente, sem faixa de risco.
+   */
+  fatorPrincipal: LinhaFator | null;
+  riscoMaior: ClassRisco | null; // maior risco do setor (null = pendente)
 };
 
 // ----- Texto interpretativo automático (genérico, por nível) -----
@@ -937,8 +941,9 @@ export type AepDataset = {
   setorMaisCritico?: LinhaSetorAep;
   contagemNiveis: Record<NivelRisco, number>;
   imp: {
-    score: number;
-    nivel: "Saudável" | "Atenção" | "Vulnerável" | "Crítico";
+    /** `null` = nenhum fator classificável: sem índice (não é "saudável"). */
+    score: number | null;
+    nivel: "Saudável" | "Atenção" | "Vulnerável" | "Crítico" | "Avaliação pendente";
     cor: [number, number, number];
     emoji: string;
   };
@@ -970,8 +975,10 @@ export function assertAgrupamentoGesAplicado(data: AepDataset): void {
 // do valor de risco (P×S) dos fatores avaliados.
 export function calcularIMP(fatores: LinhaFator[]): AepDataset["imp"] {
   const validos = fatores.filter(classificavel);
+  // Sem fator classificável não há índice: ausência de dados ou só domínios
+  // não mapeados não significa ambiente saudável.
   if (validos.length === 0) {
-    return { score: 100, nivel: "Saudável", cor: [0, 184, 148], emoji: "🟢" };
+    return { score: null, nivel: "Avaliação pendente", cor: [156, 163, 175], emoji: "⚪" };
   }
   const media = validos.reduce((a, f) => a + f.risco.valor, 0) / validos.length;
   // 1 = melhor, 25 = pior → score 100..0
@@ -1185,22 +1192,20 @@ export function buildAepDataset(opts: {
         classifPsico: classifPsicoFromPct(scorePct),
       };
     });
-    // Domínio pendente (não mapeado) não concorre a fator principal: não tem
-    // classificação P×S. Só vira principal se for o único com respostas.
-    const comResposta = fatores.filter((f) => f.n > 0);
-    const fatoresValidos = comResposta.filter(classificavel).length
-      ? comResposta.filter(classificavel)
-      : comResposta;
+    // Só domínio mapeado e respondido concorre a fator principal. Sem nenhum,
+    // o GES fica pendente: nada de principal "artificial" com P×S = 0.
     // Empate de P×S (comum desde que todos os domínios têm S4): vence o maior
-    // percentual. Antes o empate caía no primeiro domínio da ordem do
-    // questionário — critério arbitrário, não técnico.
-    const fatorPrincipal = (fatoresValidos.length ? fatoresValidos : fatores).reduce((a, b2) =>
-      b2.risco.valor > a.risco.valor ||
-      (b2.risco.valor === a.risco.valor && b2.scorePct > a.scorePct)
-        ? b2
-        : a,
-    );
-    const riscoMaior = fatorPrincipal.risco;
+    // percentual, não a ordem do questionário.
+    const fatoresValidos = fatores.filter(classificavel);
+    const fatorPrincipal = fatoresValidos.length
+      ? fatoresValidos.reduce((a, b2) =>
+          b2.risco.valor > a.risco.valor ||
+          (b2.risco.valor === a.risco.valor && b2.scorePct > a.scorePct)
+            ? b2
+            : a,
+        )
+      : null;
+    const riscoMaior = fatorPrincipal?.risco ?? null;
     const funcMap = new Map<string, number>();
     arr.forEach((r) => {
       const f = r.cargo?.trim();
@@ -1374,7 +1379,9 @@ export function buildAepDataset(opts: {
     fundamentacaoSeveridade: fundamentacaoSeveridade(dims),
     setores,
     top10,
-    setorMaisCritico: [...setores].sort((a, b) => b.riscoMaior.valor - a.riscoMaior.valor)[0],
+    setorMaisCritico: setores
+      .filter((x) => x.riscoMaior)
+      .sort((a, b) => b.riscoMaior!.valor - a.riscoMaior!.valor)[0],
     contagemNiveis: contagem,
     imp: calcularIMP(fatoresGerais),
     gesCadastrados,

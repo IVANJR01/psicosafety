@@ -559,11 +559,12 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
         ? `\n(${st.n} resposta${st.n === 1 ? "" : "s"} — amostra reduzida, resultado provisório)`
         : "");
     const fatoresDoInventario = (st: (typeof data.setores)[number]) => {
-      const fp = st.fatorPrincipal;
-      if (!fp || fp.n === 0) return [];
       // Domínios não mapeados entram sempre, como "avaliação técnica
       // pendente" (sem P, S e nível): não podem sumir do inventário.
-      const pendentes = st.fatores.filter((f) => f.n > 0 && f.pendente && f !== fp);
+      const pendentes = st.fatores.filter((f) => f.n > 0 && f.pendente);
+      const fp = st.fatorPrincipal;
+      // GES só com domínios pendentes: sem fator principal nem faixa.
+      if (!fp) return pendentes;
       if (!semPerigoMte(fp)) return [fp, ...pendentes];
       const alt = st.fatores
         .filter((f) => f.n > 0 && !f.pendente && f.dim.id !== fp.dim.id && !semPerigoMte(f))

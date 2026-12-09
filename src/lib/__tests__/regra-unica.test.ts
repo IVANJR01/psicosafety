@@ -4,7 +4,9 @@ import * as recomendacoes from "@/lib/recomendacoes";
 import { getRecomendacoesPorFaixa, medidasDoDominio } from "@/lib/recomendacoes";
 import {
   AVALIACAO_PENDENTE,
+  celulasApuracao,
   classifyRisco,
+  linhaApuracao,
   dimensaoCanonica,
   severidadeDaDimensao,
 } from "@/lib/risco-matriz";
@@ -21,7 +23,9 @@ describe("domínio não mapeado: sem classificação P×S automática", () => {
   it("dimensaoCanonica resolve slugs conhecidos e variações; desconhecido é null", () => {
     expect(dimensaoCanonica("demandas")).toBe("demandas");
     expect(dimensaoCanonica("demandas_trabalho")).toBe("demandas");
-    expect(dimensaoCanonica("saude_mental")).toBe("saude");
+    expect(dimensaoCanonica("saude_e_bem_estar")).toBe("saude");
+    expect(dimensaoCanonica("Segurança")).toBe("seguranca");
+    expect(dimensaoCanonica("comportamentos-ofensivos")).toBe("ofensivos");
     expect(dimensaoCanonica("xyz")).toBeNull();
   });
 
@@ -41,7 +45,14 @@ describe("domínio não mapeado: sem classificação P×S automática", () => {
   });
 
   it("perigo e severidade concordam sobre o que é domínio mapeado", () => {
-    for (const id of ["demandas", "demandas_trabalho", "saude_mental", "lideranca", "xyz", "abc"]) {
+    for (const id of [
+      "demandas",
+      "demandas_trabalho",
+      "saude_e_bem_estar",
+      "classificacao",
+      "xyz",
+      "abc",
+    ]) {
       const mapeado = !/perigo a identificar em campo/.test(mteParaDim(id).perigo);
       expect(severidadeDaDimensao(id) !== null, id).toBe(mapeado);
     }
@@ -72,7 +83,7 @@ describe("domínio não mapeado: sem classificação P×S automática", () => {
     const pend = ds.fatoresGerais.find((f) => f.dim.id === "xyz")!;
     expect(pend.pendente).toBe(true);
     expect(pend.n).toBe(1);
-    expect(ds.setores[0].fatorPrincipal.dim.id).toBe("organizacao");
+    expect(ds.setores[0].fatorPrincipal!.dim.id).toBe("organizacao");
     expect(ds.top10.some((f) => f.dim.id === "xyz" || f.dim.title.startsWith("Domínio novo"))).toBe(
       false,
     );
@@ -114,5 +125,101 @@ describe("regra única de seleção de medidas (telas = AEP)", () => {
     const m = medidasDoDominio("xyz", 90);
     expect(m.risco.label).toBe(AVALIACAO_PENDENTE);
     expect(m.acoes).toEqual([]);
+  });
+});
+
+describe("bordas da revisão técnica do PR #52", () => {
+  it("aliases legítimos continuam reconhecidos", () => {
+    for (const d of DIMENSIONS) expect(dimensaoCanonica(d.id), d.id).toBe(d.id);
+    expect(dimensaoCanonica("interface_trabalho_individuo")).toBe("interface");
+    expect(dimensaoCanonica("relacoes_sociais_lideranca")).toBe("relacoes");
+    expect(dimensaoCanonica("organizacao_conteudo")).toBe("organizacao");
+  });
+
+  it.each([
+    "classificacao", // continha "ass" → virava Comportamentos ofensivos
+    "massa_salarial",
+    "passos",
+    "relatorio", // continha "rela" → virava Relações
+    "bem_vindo", // continha "bem" → virava Saúde
+    "vida_util", // continha "vida" → virava Interface
+    "controle_estoque", // continha "control" → virava Organização
+    "geral",
+    "outros",
+    "",
+  ])("slug genérico %j permanece não mapeado (pendente)", (slug) => {
+    expect(dimensaoCanonica(slug)).toBeNull();
+    expect(severidadeDaDimensao(slug)).toBeNull();
+    expect(mteParaDim(slug).perigo).toMatch(/perigo a identificar em campo/);
+    expect(medidasDoDominio(slug, 90).acoes).toEqual([]);
+  });
+
+  it("GES só com domínios não mapeados: sem fator principal, sem faixa", () => {
+    const desconhecido = {
+      id: "classificacao",
+      title: "Classificação interna",
+      description: "",
+      questions: [{ id: "c1", text: "?", scale: DIMENSIONS[0].questions[0].scale }],
+    };
+    const r = {
+      id: "r",
+      setor: "Limpeza",
+      cargo: "Auxiliar",
+      answers: { c1: 5 },
+    } as unknown as Resposta;
+    const ds = buildAepDataset({
+      empresa: null,
+      empresaNome: "T",
+      setorFiltro: "",
+      campanhaNome: "",
+      responsavelTecnico: "",
+      respostas: [r],
+      agruparPorGes: false,
+      dimensoes: [desconhecido] as unknown as typeof DIMENSIONS,
+    });
+    const ges = ds.setores[0];
+    expect(ges.fatores[0].pendente).toBe(true);
+    expect(ges.fatorPrincipal).toBeNull();
+    expect(ges.riscoMaior).toBeNull();
+    expect(ds.setorMaisCritico).toBeUndefined();
+    expect(ds.top10).toEqual([]);
+    expect(Object.values(ds.contagemNiveis).every((v) => v === 0)).toBe(true);
+    expect(ds.imp).toMatchObject({ score: null, nivel: "Avaliação pendente" });
+  });
+
+  it("apuração do admin: domínio sem respostas não vira 0% → P1 × S4", () => {
+    const d = DIMENSIONS.find((x) => x.id === "demandas")!;
+    const l = linhaApuracao(d, 0, 0);
+    expect(celulasApuracao(l)).toEqual({
+      pct: "Sem respostas",
+      p: "—",
+      s: "—",
+      nivel: "—",
+      semRespostas: true,
+      pendente: false,
+    });
+  });
+
+  it("apuração do admin: domínio respondido mantém P, S e faixa", () => {
+    const d = DIMENSIONS.find((x) => x.id === "demandas")!;
+    expect(celulasApuracao(linhaApuracao(d, 55, 3))).toMatchObject({
+      pct: "55%",
+      p: "3",
+      s: "4",
+      nivel: "MODERADO",
+    });
+  });
+
+  it("apuração do admin: domínio não mapeado respondido fica pendente", () => {
+    const l = linhaApuracao(
+      { id: "classificacao", title: "X", description: "", questions: [] },
+      80,
+      2,
+    );
+    expect(celulasApuracao(l)).toMatchObject({
+      p: "—",
+      s: "—",
+      nivel: "Avaliação técnica pendente",
+    });
   });
 });

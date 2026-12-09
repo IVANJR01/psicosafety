@@ -238,6 +238,6 @@ describe("fator principal do GES em empate de P×S", () => {
     const itf = ds.setores[0].fatores.find((f) => f.dim.id === "interface")!;
     expect(org.risco.valor).toBe(itf.risco.valor);
     expect(itf.scorePct).toBeGreaterThan(org.scorePct);
-    expect(ds.setores[0].fatorPrincipal.dim.id).toBe("interface");
+    expect(ds.setores[0].fatorPrincipal!.dim.id).toBe("interface");
   });
 });

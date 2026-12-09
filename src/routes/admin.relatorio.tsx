@@ -55,6 +55,8 @@ import {
   probFromScorePct,
   severidadeDaDimensao,
   AVALIACAO_PENDENTE,
+  celulasApuracao,
+  linhaApuracao,
   type ApuLinha,
   type LinhaSetor,
 } from "@/lib/risco-matriz";
@@ -329,10 +331,7 @@ function Relatorio() {
         const score = scores.length
           ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length)
           : 0;
-        const sev = severidadeDaDimensao(d.id);
-        const prob = probFromScorePct(score);
-        const risco = classifyRisco(prob, sev);
-        return { dim: d, score, prob, sev, risco, n: scores.length };
+        return linhaApuracao(d, score, scores.length);
       }),
     [filtradas],
   );
@@ -1200,10 +1199,8 @@ function Relatorio() {
                 <h2 className="text-lg font-semibold tracking-tight">Apuração por GES / Setores</h2>
                 {apuracaoSetores.map((s) => {
                   const linhasSetor = DIMENSIONS.map((d) => {
-                    const score = s.porDim.find((x) => x.dimId === d.id)?.score ?? 0;
-                    const sev = severidadeDaDimensao(d.id);
-                    const prob = probFromScorePct(score);
-                    return { dim: d, score, prob, sev, risco: classifyRisco(prob, sev), n: s.n };
+                    const pd = s.porDim.find((x) => x.dimId === d.id);
+                    return linhaApuracao(d, pd?.score ?? 0, pd?.nResp ?? 0);
                   });
                   return (
                     <div key={s.setor}>
@@ -1313,10 +1310,8 @@ function Relatorio() {
         <ApuracaoTabela titulo="GERAL" linhas={apuracaoGeral} />
         {apuracaoSetores.map((s) => {
           const linhasSetor = DIMENSIONS.map((d) => {
-            const score = s.porDim.find((x) => x.dimId === d.id)?.score ?? 0;
-            const sev = severidadeDaDimensao(d.id);
-            const prob = probFromScorePct(score);
-            return { dim: d, score, prob, sev, risco: classifyRisco(prob, sev), n: s.n };
+            const pd = s.porDim.find((x) => x.dimId === d.id);
+            return linhaApuracao(d, pd?.score ?? 0, pd?.nResp ?? 0);
           });
           return (
             <div key={s.setor}>
@@ -1381,8 +1376,10 @@ function ApuracaoTabelaInner({ linhas }: { linhas: ApuLinha[] }) {
             // psicossomáticas", "insônia", "ansiedade"), justamente o que a
             // coluna POSSÍVEIS DANOS não pode afirmar.
             const meta = mteParaDim(l.dim.id);
-            const pctCls =
-              l.score >= 70
+            const c = celulasApuracao(l);
+            const pctCls = c.semRespostas
+              ? "bg-muted text-muted-foreground"
+              : l.score >= 70
                 ? "bg-destructive/15 text-destructive"
                 : l.score >= 50
                   ? "bg-orange-100 text-orange-800 dark:bg-orange-500/15 dark:text-orange-300"
@@ -1396,20 +1393,24 @@ function ApuracaoTabelaInner({ linhas }: { linhas: ApuLinha[] }) {
                   <span
                     className={`inline-block px-2 py-1 rounded font-bold tabular-nums ${pctCls}`}
                   >
-                    {l.score}%
+                    {c.pct}
                   </span>
                 </Td>
                 <Td className="text-muted-foreground">{meta.agente}</Td>
                 <Td className="font-medium">{meta.perigo}</Td>
                 <Td className="text-muted-foreground">{meta.consequencia}</Td>
-                <Td className="text-center font-bold tabular-nums">{l.prob}</Td>
-                <Td className="text-center font-bold tabular-nums">{l.sev ?? "—"}</Td>
+                <Td className="text-center font-bold tabular-nums">{c.p}</Td>
+                <Td className="text-center font-bold tabular-nums">{c.s}</Td>
                 <Td className="text-center">
-                  <span
-                    className={`inline-block px-3 py-1 rounded font-bold text-xs uppercase tracking-wide ${l.risco.soft}`}
-                  >
-                    {l.risco.label}
-                  </span>
+                  {c.semRespostas ? (
+                    <span className="text-xs text-muted-foreground">—</span>
+                  ) : (
+                    <span
+                      className={`inline-block px-3 py-1 rounded font-bold text-xs uppercase tracking-wide ${l.risco.soft}`}
+                    >
+                      {c.nivel}
+                    </span>
+                  )}
                 </Td>
               </tr>
             );

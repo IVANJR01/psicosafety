@@ -62,25 +62,63 @@ export const SEVERIDADE_DIM: Record<string, Nivel> = {
 };
 
 /**
- * Domínio canônico de um slug do banco: o próprio slug quando está na
- * tabela, senão por palavra-chave (o banco pode usar outro slug). `null` =
- * domínio não mapeado. É a regra única: severidade (aqui) e perigo/consequência
- * do inventário (`mteParaDim`) usam esta mesma função.
+ * Aliases EXPLÍCITOS aceitos para cada domínio canônico (slug normalizado:
+ * minúsculas, sem acento, separadores como "_"). Antes a correspondência era
+ * por pedaço de palavra — `includes("ass")` reconhecia "classificacao" como
+ * Comportamentos ofensivos e dava perigo, S4 e medidas a um domínio
+ * desconhecido. Slug fora desta lista é "não mapeado": avaliação técnica
+ * pendente. Para aceitar um slug novo, acrescentá-lo aqui.
+ */
+const ALIASES_DOMINIO: Record<string, readonly string[]> = {
+  demandas: [
+    "demandas",
+    "demandas_trabalho",
+    "demandas_no_trabalho",
+    "exigencias",
+    "exigencias_trabalho",
+  ],
+  organizacao: [
+    "organizacao",
+    "organizacao_trabalho",
+    "organizacao_conteudo",
+    "organizacao_e_conteudo",
+    "organizacao_conteudo_trabalho",
+    "organizacao_e_conteudo_do_trabalho",
+  ],
+  relacoes: [
+    "relacoes",
+    "relacoes_sociais",
+    "relacoes_lideranca",
+    "relacoes_sociais_lideranca",
+    "relacoes_sociais_e_lideranca",
+  ],
+  interface: ["interface", "interface_trabalho_individuo", "interface_trabalho_vida"],
+  saude: ["saude", "saude_bem_estar", "saude_e_bem_estar", "bem_estar"],
+  ofensivos: ["ofensivos", "comportamentos_ofensivos"],
+  seguranca: ["seguranca"],
+  reconhecimento: ["reconhecimento"],
+  justica: ["justica", "justica_organizacional"],
+};
+
+const normalizarSlug = (v: string) =>
+  (v || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim()
+    .replace(/[\s\-.]+/g, "_");
+
+const CANONICO_POR_ALIAS = new Map<string, string>(
+  Object.entries(ALIASES_DOMINIO).flatMap(([c, als]) => als.map((a) => [a, c] as const)),
+);
+
+/**
+ * Domínio canônico de um slug do banco, ou `null` (não mapeado). Regra única:
+ * severidade (aqui), perigo/consequência (`mteParaDim`) e medidas usam esta
+ * função. Só aceita aliases explícitos — nada por dedução.
  */
 export function dimensaoCanonica(dimId: string): string | null {
-  if (SEVERIDADE_DIM[dimId] !== undefined) return dimId;
-  const key = (dimId || "").toLowerCase();
-  if (key.includes("saud") || key.includes("bem")) return "saude";
-  if (key.includes("segur")) return "seguranca";
-  if (key.includes("reconhec")) return "reconhecimento";
-  if (key.includes("justi")) return "justica";
-  if (key.includes("interface") || key.includes("vida")) return "interface";
-  if (key.includes("demand")) return "demandas";
-  if (key.includes("organiz") || key.includes("control") || key.includes("autonom"))
-    return "organizacao";
-  if (key.includes("rela") || key.includes("lideran") || key.includes("apoio")) return "relacoes";
-  if (key.includes("ofens") || key.includes("ass") || key.includes("viol")) return "ofensivos";
-  return null;
+  return CANONICO_POR_ALIAS.get(normalizarSlug(dimId)) ?? null;
 }
 
 /**
@@ -181,6 +219,58 @@ export type ApuLinha = {
   risco: ReturnType<typeof classifyRisco>;
   n: number;
 };
+
+/**
+ * Linha da apuração (telas do admin). `n` = respostas válidas DO DOMÍNIO, não
+ * do GES: a tela usava o total do GES e um domínio sem nenhuma resposta saía
+ * como 0% → P1 × S4 = TOLERÁVEL.
+ */
+export function linhaApuracao(
+  dim: (typeof DIMENSIONS)[number],
+  score: number,
+  nResp: number,
+): ApuLinha {
+  const sev = severidadeDaDimensao(dim.id);
+  const prob = probFromScorePct(score);
+  return { dim, score, prob, sev, risco: classifyRisco(prob, sev), n: nResp };
+}
+
+/** Textos das células da apuração: sem respostas e pendente não viram faixa. */
+export function celulasApuracao(l: ApuLinha): {
+  pct: string;
+  p: string;
+  s: string;
+  nivel: string;
+  semRespostas: boolean;
+  pendente: boolean;
+} {
+  if (l.n === 0)
+    return {
+      pct: "Sem respostas",
+      p: "—",
+      s: "—",
+      nivel: "—",
+      semRespostas: true,
+      pendente: false,
+    };
+  if (l.sev === null)
+    return {
+      pct: `${l.score}%`,
+      p: "—",
+      s: "—",
+      nivel: "Avaliação técnica pendente",
+      semRespostas: false,
+      pendente: true,
+    };
+  return {
+    pct: `${l.score}%`,
+    p: String(l.prob),
+    s: String(l.sev),
+    nivel: l.risco.label,
+    semRespostas: false,
+    pendente: false,
+  };
+}
 
 export type LinhaSetor = {
   setor: string;
