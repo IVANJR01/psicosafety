@@ -26,8 +26,9 @@ import {
   rotuloNivelPxS,
   NOTA_SEPARACAO_P_S,
   NOTA_DORT,
+  NOTA_SAUDE_PROVISORIA,
 } from "./aep-data";
-import { ESCALA_SEVERIDADE } from "@/lib/risco-matriz";
+import { ESCALA_SEVERIDADE, dimensaoCanonica } from "@/lib/risco-matriz";
 
 async function urlToDataUrl(url: string): Promise<string> {
   const blob = await fetch(url).then((r) => r.blob());
@@ -1310,7 +1311,19 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
       lwPageW - margin * 2,
     );
     doc.text(introLines, margin, 84);
-    const invStartY = 84 + introLines.length * 11 + 8;
+    let invStartY = 84 + introLines.length * 11 + 4;
+    const temSaude =
+      data.setores.some((st) =>
+        fatoresDoInventario(st).some((f) => dimensaoCanonica(f.dim.id) === "saude"),
+      ) || data.fatoresGerais.some((f) => f.n > 0 && dimensaoCanonica(f.dim.id) === "saude");
+    if (temSaude) {
+      doc.setFont("helvetica", "bold");
+      const notaLines = doc.splitTextToSize(NOTA_SAUDE_PROVISORIA, lwPageW - margin * 2);
+      doc.text(notaLines, margin, invStartY + 6);
+      doc.setFont("helvetica", "normal");
+      invStartY += notaLines.length * 11 + 6;
+    }
+    invStartY += 4;
 
     autoTable(doc, {
       startY: invStartY,
@@ -1772,6 +1785,9 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
       y = (doc as any).lastAutoTable.finalY + 12;
       if (data.fundamentacaoSeveridade.some((f) => f.tratamentoDort)) {
         paragraph(`Nota sobre DORT: ${NOTA_DORT}`, 8.5);
+      }
+      if (data.fundamentacaoSeveridade.some((f) => f.canonico === "saude")) {
+        paragraph(NOTA_SAUDE_PROVISORIA, 8.5);
       }
 
       subTitle("Anexo III — Base normativa");

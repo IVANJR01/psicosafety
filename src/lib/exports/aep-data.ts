@@ -720,6 +720,8 @@ export function rotuloNivelPxS(nivel5: string, nRespostas: number): string {
 
 export type FundamentacaoSeveridade = {
   dominio: string;
+  /** Domínio canônico (`dimensaoCanonica`), `null` se não mapeado. */
+  canonico: string | null;
   perigo: string;
   consequencia: string;
   /** `null` = domínio não mapeado: avaliação técnica pendente, sem S. */
@@ -746,6 +748,15 @@ export const NOTA_SEPARACAO_P_S =
  * consequências psicológicas. Equiparar DORT a um nível dessa escala seria
  * presumir uma correspondência que a escala não demonstra.
  */
+/**
+ * Caráter provisório da classificação de Saúde e bem-estar (decisão do
+ * responsável, Opção A): a linha é classificada para priorizar a
+ * investigação, não como conclusão. Texto definido pelo usuário — não editar
+ * sem nova decisão metodológica.
+ */
+export const NOTA_SAUDE_PROVISORIA =
+  "Caráter provisório da classificação de Saúde e bem-estar: A classificação P×S deste indicador possui caráter provisório e orientador, sendo utilizada para sinalizar situações que demandam atenção e priorizar a investigação técnica. O resultado representa uma evidência complementar obtida por meio do questionário, não constituindo, isoladamente, identificação definitiva do perigo ocupacional, diagnóstico clínico ou comprovação de adoecimento relacionado ao trabalho. O perigo de origem deverá ser investigado e confirmado em campo, ocasião em que a classificação de risco deverá ser reavaliada conforme as condições reais de exposição e os controles existentes.";
+
 export const NOTA_DORT =
   "DORT (consequência física) não é classificada na escala de severidade deste método, que descreve consequências psicológicas: a S da linha é dada pelo transtorno mental. O potencial de DORT deve ser avaliado na análise ergonômica (NR-17) e lançado no inventário de riscos ergonômicos do PGR, com critério de severidade próprio.";
 
@@ -833,6 +844,7 @@ export function fundamentacaoSeveridade(
         : (JUSTIFICATIVA_SEVERIDADE[canonica] ?? JUSTIFICATIVA_MAPEADO);
     return {
       dominio: d.title,
+      canonico: canonica,
       perigo: mte.perigo,
       consequencia: mte.consequencia,
       severidade,

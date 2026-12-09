@@ -3,6 +3,7 @@ import { DIMENSIONS } from "@/lib/copsoq";
 import { ESCALA_SEVERIDADE, SEVERIDADE_DIM, faixaPxS } from "@/lib/risco-matriz";
 import {
   NOTA_DORT,
+  NOTA_SAUDE_PROVISORIA,
   NOTA_SEPARACAO_P_S,
   nivelDaConsequencia,
   buildAepDataset,
@@ -239,5 +240,37 @@ describe("fator principal do GES em empate de P×S", () => {
     expect(org.risco.valor).toBe(itf.risco.valor);
     expect(itf.scorePct).toBeGreaterThan(org.scorePct);
     expect(ds.setores[0].fatorPrincipal!.dim.id).toBe("interface");
+  });
+});
+
+describe("Saúde e bem-estar: classificação mantida, de caráter provisório (Opção A)", () => {
+  it("continua classificada com S4 pela matriz (decisão do responsável)", () => {
+    const [l] = fundamentacaoSeveridade(DIMENSIONS.filter((d) => d.id === "saude"));
+    expect(l.canonico).toBe("saude");
+    expect(l.severidade).toBe(4);
+    // P2 × S4 = 8 → TOLERÁVEL, como nas cinco linhas da M G Holanda.
+    expect(faixaPxS(2 * 4)).toBe("TOLERÁVEL");
+  });
+
+  it("o texto definido pelo responsável está íntegro", () => {
+    expect(NOTA_SAUDE_PROVISORIA).toMatch(
+      /^Caráter provisório da classificação de Saúde e bem-estar:/,
+    );
+    expect(NOTA_SAUDE_PROVISORIA).toMatch(/caráter provisório e orientador/);
+    expect(NOTA_SAUDE_PROVISORIA).toMatch(
+      /não constituindo, isoladamente, identificação definitiva do perigo ocupacional, diagnóstico clínico ou comprovação de adoecimento/,
+    );
+    expect(NOTA_SAUDE_PROVISORIA).toMatch(
+      /perigo de origem deverá ser investigado e confirmado em campo/,
+    );
+    expect(NOTA_SAUDE_PROVISORIA).toMatch(/classificação de risco deverá ser reavaliada/);
+  });
+
+  it("o dataset do AEP com Saúde respondida tem a linha de fundamentação que dispara a nota", () => {
+    const ds = dataset(DIMENSIONS, [resposta(DIMENSIONS, 3)]);
+    expect(ds.fundamentacaoSeveridade.some((f) => f.canonico === "saude")).toBe(true);
+    const saude = ds.fatoresGerais.find((f) => f.dim.id === "saude")!;
+    expect(saude.pendente).toBe(false);
+    expect(saude.risco.valor).toBe(saude.prob * 4);
   });
 });
