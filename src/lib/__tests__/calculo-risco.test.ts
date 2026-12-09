@@ -9,6 +9,7 @@ import {
 import { faixaPxS, probFromScorePct } from "@/lib/risco-matriz";
 import { formatGes } from "@/lib/exports/aep-data";
 import type { Resposta } from "@/lib/storage";
+import { getRecomendacoesPorFaixa } from "@/lib/recomendacoes";
 
 const ofensivos = DIMENSIONS.find((d) => d.id === "ofensivos")!;
 
@@ -122,5 +123,25 @@ describe("formatGes (PR #40)", () => {
     ["", ""],
   ])("%j → %j", (entrada, saida) => {
     expect(formatGes(entrada)).toBe(saida);
+  });
+});
+
+describe("medidas do plano pela faixa P×S (auditoria técnica do AEP)", () => {
+  it("TRIVIAL não recebe medida (a matriz diz 'nenhuma ação')", () => {
+    expect(getRecomendacoesPorFaixa("interface", "TRIVIAL")).toEqual([]);
+  });
+
+  it("TOLERÁVEL recebe a medida de menor intensidade, não a de risco alto", () => {
+    const titulos = getRecomendacoesPorFaixa("relacoes", "TOLERÁVEL").map((a) => a.titulo);
+    expect(titulos.join(" ")).not.toMatch(/360|mentoria/i);
+  });
+
+  it("indicador de saúde nunca recebe medida clínica (CAT, afastamento, triagem)", () => {
+    for (const faixa of ["TOLERÁVEL", "MODERADO", "SUBSTANCIAL", "INTOLERÁVEL"] as const) {
+      const texto = getRecomendacoesPorFaixa("saude", faixa)
+        .map((a) => `${a.titulo} ${a.detalhe}`)
+        .join(" ");
+      expect(texto).not.toMatch(/\bCAT\b|afastamento|triagem/i);
+    }
   });
 });

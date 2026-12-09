@@ -8,7 +8,7 @@
 
 import { carregarJsPdf } from "@/lib/pdf-loader";
 import { toast } from "sonner";
-import { getRecomendacoes } from "@/lib/recomendacoes";
+import { getRecomendacoesPorFaixa } from "@/lib/recomendacoes";
 import { DIMENSIONS } from "@/lib/copsoq";
 import {
   type AepDataset,
@@ -551,7 +551,9 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
     // GES com poucas respostas: resultado avaliado normalmente, com anotação.
     const rotuloGes = (st: (typeof data.setores)[number]) =>
       formatLabelGes(st.label) +
-      (st.n < 3 ? `\n(${st.n} resposta${st.n === 1 ? "" : "s"} — amostra reduzida)` : "");
+      (st.n < 3
+        ? `\n(${st.n} resposta${st.n === 1 ? "" : "s"} — amostra reduzida, resultado provisório)`
+        : "");
     const fatoresDoInventario = (st: (typeof data.setores)[number]) => {
       const fp = st.fatorPrincipal;
       if (!fp || fp.n === 0) return [];
@@ -758,6 +760,18 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
     });
 
     y = (doc as any).lastAutoTable.finalY + 18;
+
+    // Domínio sem nenhuma resposta (ex.: dimensão desativada ou editada no
+    // questionário): sumia da tabela sem aviso, e o leitor não sabia que um
+    // fator — às vezes o de sobrecarga — não foi medido nesta coleta.
+    const dominiosSemDados = data.fatoresGerais.filter((f) => f.n === 0).map((f) => f.dim.title);
+    if (dominiosSemDados.length) {
+      paragraph(
+        `Domínio(s) sem respostas nesta coleta: ${dominiosSemDados.join(", ")}. ` +
+          "Esses fatores não foram medidos e não constam do inventário; verifique o questionário aplicado.",
+        9,
+      );
+    }
 
     // ============== 07. CONCLUSÕES E RECOMENDAÇÕES PRELIMINARES ==============
     sectionTitle("Conclusões e Recomendações Preliminares");
@@ -1266,8 +1280,9 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
     doc.setTextColor(80, 80, 80);
     const introLines = doc.splitTextToSize(
       "Resultado técnico final da AEP para integração direta ao Inventário de Riscos do PGR. Cada linha representa um risco psicossocial reconhecido no recorte avaliado, com a nomenclatura do Guia MTE. " +
-        "Saúde e bem-estar é um indicador de efeitos à saúde: a linha é classificada pela matriz (P pelo percentual × S da dimensão) e o perigo de origem deve ser confirmado em campo; por isso o GES recebe também a linha do domínio de maior percentual com perigo do Guia. " +
-        'GES com menos de 3 respostas trazem a anotação "amostra reduzida": o resultado é avaliado normalmente, mas reflete a percepção de poucas pessoas e deve ser validado em campo.',
+        "Para cada GES entra o domínio de maior nível de risco (P × S). Saúde e bem-estar é um indicador complementar de efeitos à saúde, não um perigo do Guia MTE: a linha é classificada pela matriz (P pelo percentual × S da dimensão) e o perigo de origem deve ser confirmado em campo; quando ela é a linha principal, o GES recebe também a linha do domínio de maior percentual que tem perigo do Guia. " +
+        'O enquadramento de Interface trabalho-indivíduo em "Excesso de demandas no trabalho" é interpretação técnica (interferência do trabalho na vida pessoal associada a sobrecarga). ' +
+        'GES com menos de 3 respostas trazem a anotação "amostra reduzida — resultado provisório": o resultado reflete a percepção de poucas pessoas e deve ser validado em campo.',
       lwPageW - margin * 2,
     );
     doc.text(introLines, margin, 84);
@@ -1380,13 +1395,17 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
             const nivelPgr: NivelRisco = fp.risco.nivel;
             if (nivelPgr !== nivel) return;
             const mte = mteParaDim(fp.dim.id, nivelPgr);
-            const acoes = getRecomendacoes(fp.dim.id, fp.scorePct);
-            const acaoBase = acoes.length
-              ? acoes
-                  .slice(0, 2)
-                  .map((a) => "• " + a.titulo)
-                  .join("\n")
-              : "Monitorar";
+            // Medida pela mesma faixa P×S que define prazo e prioridade.
+            const trivial = fp.risco.nivel5 === "TRIVIAL";
+            const acoes = getRecomendacoesPorFaixa(fp.dim.id, fp.risco.nivel5);
+            const acaoBase = trivial
+              ? "• Manter as práticas atuais e reavaliar no próximo ciclo do PGR"
+              : acoes.length
+                ? acoes
+                    .slice(0, 2)
+                    .map((a) => "• " + a.titulo)
+                    .join("\n")
+                : "Monitorar";
             // Perigo ainda não identificado: o Inventário imprime "A avaliar" no
             // nível de risco, então o plano não pode dar prazo e prioridade por
             // esse nível (antes saía "Imediato / 1ª — Imediata" ao lado de uma
@@ -1396,8 +1415,12 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
               rotuloGes(s),
               mte.perigo,
               acaoBase,
-              semPerigo ? "Após identificar o perigo em campo" : NIVEL_PRAZO[nivelPgr],
-              semPerigo ? "A avaliar" : NIVEL_PRIORIDADE[nivelPgr],
+              semPerigo
+                ? "Após identificar o perigo em campo"
+                : trivial
+                  ? "Próximo ciclo do PGR"
+                  : NIVEL_PRAZO[nivelPgr],
+              semPerigo ? "A avaliar" : trivial ? "Sem ação adicional" : NIVEL_PRIORIDADE[nivelPgr],
             ]);
           });
         });
@@ -1406,7 +1429,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
             .filter((f) => f.risco.nivel === nivel)
             .forEach((f) => {
               const mte = mteParaDim(f.dim.id, f.risco.nivel);
-              const acoes = getRecomendacoes(f.dim.id, f.scorePct);
+              const acoes = getRecomendacoesPorFaixa(f.dim.id, f.risco.nivel5);
               const acaoTxt = acoes.length
                 ? acoes
                     .slice(0, 2)
