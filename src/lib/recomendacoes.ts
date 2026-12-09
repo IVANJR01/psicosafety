@@ -177,15 +177,17 @@ export const RECOMENDACOES: RecomendacaoDim[] = [
     acoes: {
       baixo: [
         {
-          titulo: "Reforçar políticas de equilíbrio",
-          detalhe: "Divulgar benefícios e práticas de qualidade de vida.",
+          titulo: "Validar jornada e horas extras com o GES",
+          detalhe:
+            "Conferir espelho de ponto e banco de horas dos últimos 3 meses e registrar se há excesso recorrente.",
           prazo: "Longo prazo (até 180 dias)",
         },
       ],
       moderado: [
         {
-          titulo: "Política de desconexão",
-          detalhe: "Estabelecer regras claras de comunicação fora do horário de trabalho.",
+          titulo: "Rever jornadas, horas extras e distribuição de tarefas",
+          detalhe:
+            "Auditar banco de horas e horas extras do GES e redistribuir tarefas acumuladas; onde houver contato fora do horário (mensagens, telefone), definir regra de desconexão.",
           prazo: "Curto prazo (até 30 dias)",
         },
       ],
@@ -197,8 +199,9 @@ export const RECOMENDACOES: RecomendacaoDim[] = [
           prazo: "Curto prazo (até 30 dias)",
         },
         {
-          titulo: "Flexibilidade quando viável",
-          detalhe: "Avaliar jornadas flexíveis, escalas alternativas ou home office parcial.",
+          titulo: "Ajustar escala ou jornada",
+          detalhe:
+            "Avaliar escalas alternativas, folgas compensatórias ou jornada flexível quando a função permitir.",
           prazo: "Médio prazo (até 90 dias)",
         },
       ],
@@ -221,20 +224,23 @@ export const RECOMENDACOES: RecomendacaoDim[] = [
     acoes: {
       baixo: [
         {
-          titulo: "Promoção da saúde",
-          detalhe: "Campanhas de sono, atividade física e alimentação.",
+          titulo: "Conversa de validação com o GES",
+          detalhe:
+            "Ouvir a equipe para identificar se há fonte de desgaste no trabalho; registrar os temas sem identificar pessoas.",
           prazo: "Longo prazo (até 180 dias)",
         },
       ],
       moderado: [
         {
-          titulo: "Roda de conversa sobre estresse",
-          detalhe: "Sessões mensais com profissional de saúde mental.",
+          titulo: "Roda de conversa sobre a origem do desgaste",
+          detalhe:
+            "Conversa com a equipe para identificar o que no trabalho gera desgaste; registrar os temas sem identificar pessoas.",
           prazo: "Curto prazo (até 30 dias)",
         },
         {
-          titulo: "Triagem de saúde mental",
-          detalhe: "Incluir avaliação psicossocial nos exames ocupacionais.",
+          titulo: "Canal de escuta e encaminhamento ao PCMSO",
+          detalhe:
+            "Divulgar canal para queixas individuais e encaminhar ao médico do trabalho quando necessário (o indicador não é diagnóstico).",
           prazo: "Médio prazo (até 90 dias)",
         },
       ],
@@ -252,14 +258,16 @@ export const RECOMENDACOES: RecomendacaoDim[] = [
       ],
       critico: [
         {
-          titulo: "Acionar SESMT/Medicina do Trabalho",
-          detalhe: "Avaliação clínica imediata e CAT quando aplicável; afastamento se necessário.",
-          prazo: "Imediato",
+          titulo: "Investigar em campo a origem do desgaste",
+          detalhe:
+            "Em até 30 dias, entrevistas com a equipe e a liderança para identificar o perigo de origem (sobrecarga, conflitos, assédio etc.) e lançá-lo no inventário. O indicador é coletivo e não é diagnóstico.",
+          prazo: "Curto prazo (até 30 dias)",
         },
         {
-          titulo: "Plano de retorno ao trabalho",
-          detalhe: "Protocolo de reinserção pós-afastamento por causas psicossociais.",
-          prazo: "Curto prazo (até 30 dias)",
+          titulo: "Canal de escuta e encaminhamento ao PCMSO",
+          detalhe:
+            "Divulgar canal para queixas individuais e encaminhar ao médico do trabalho, que avalia cada caso.",
+          prazo: "Imediato",
         },
       ],
     },
@@ -322,4 +330,29 @@ export function getRecomendacoes(dimId: string, score: number): Acao[] {
   const r = RECOMENDACOES.find((x) => x.dimId === dimId);
   if (!r) return [];
   return r.acoes[severidadeFromScore(score)];
+}
+
+/**
+ * Medidas pela faixa P×S do inventário — a mesma que define prazo e
+ * prioridade no plano. Antes as medidas vinham das faixas do percentual
+ * (30/50/70) e um risco TOLERÁVEL podia receber medida de risco alto
+ * (ex.: avaliação 360°). TRIVIAL não recebe medida: a matriz do relatório diz
+ * "nenhuma ação" — mantém as práticas e reavalia no próximo ciclo.
+ */
+export function getRecomendacoesPorFaixa(
+  dimId: string,
+  faixa: "TRIVIAL" | "TOLERÁVEL" | "MODERADO" | "SUBSTANCIAL" | "INTOLERÁVEL",
+): Acao[] {
+  if (faixa === "TRIVIAL") return [];
+  const r = RECOMENDACOES.find((x) => x.dimId === dimId);
+  if (!r) return [];
+  const tier: Severidade =
+    faixa === "TOLERÁVEL"
+      ? "baixo"
+      : faixa === "MODERADO"
+        ? "moderado"
+        : faixa === "SUBSTANCIAL"
+          ? "alto"
+          : "critico";
+  return r.acoes[tier];
 }

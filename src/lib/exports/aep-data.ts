@@ -614,7 +614,8 @@ export const INDICADOR_COMPLEMENTAR: MteFator = {
   dominio: "Saúde e Bem-estar",
   agente:
     "Indicador de saúde do questionário: estresse, esgotamento emocional, sono prejudicado e percepção de saúde",
-  perigo: "Indicador de saúde e bem-estar — perigo de origem a confirmar em campo",
+  perigo:
+    "Indicador complementar (não é perigo do Guia MTE) — perigo de origem a confirmar em campo",
   consequencia: "Transtorno mental",
 };
 
@@ -626,7 +627,16 @@ export const MTE_POR_DIM: Record<string, MteFator[]> = {
   // Interface trabalho-indivíduo: o trabalho invadindo o tempo pessoal É
   // excesso de demanda. O Guia não tem perigo de "conflito trabalho-vida", e
   // criar um seria inventar.
-  interface: [MTE_MAPA[9]],
+  // O agente declara que o enquadramento é interpretação técnica (auditoria
+  // técnica do AEP M G Holanda): o domínio mede interferência do trabalho na
+  // vida pessoal; o perigo continua sendo o nome literal do Guia.
+  interface: [
+    {
+      ...MTE_MAPA[9],
+      agente:
+        "Interferência do trabalho na vida pessoal (enquadramento técnico: associada a sobrecarga)",
+    },
+  ],
   saude: [INDICADOR_COMPLEMENTAR],
   ofensivos: [MTE_MAPA[0], MTE_MAPA[7]],
   segurança: [MTE_MAPA[11]],
