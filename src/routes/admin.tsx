@@ -375,6 +375,8 @@ function AdminLayout() {
                 size="icon"
                 variant="ghost"
                 onClick={logout}
+                aria-label="Sair"
+                title="Sair"
                 className="text-white/70 hover:text-white hover:bg-white/10 h-8 w-8"
               >
                 <LogOut className="h-4 w-4" />
@@ -410,7 +412,7 @@ function AdminLayout() {
           <div className="flex items-center gap-2">
             <Sheet>
               <SheetTrigger asChild>
-                <Button variant="ghost" size="icon" className="h-9 w-9">
+                <Button variant="ghost" size="icon" className="h-9 w-9" aria-label="Abrir menu">
                   <Menu className="h-5 w-5" />
                 </Button>
               </SheetTrigger>
@@ -449,7 +451,7 @@ function AdminLayout() {
               <span className="text-sm">{current?.label ?? "PSICOSAFETY"}</span>
             </Link>
           </div>
-          <Button variant="ghost" size="sm" onClick={logout}>
+          <Button variant="ghost" size="sm" onClick={logout} aria-label="Sair" title="Sair">
             <LogOut className="h-4 w-4" />
           </Button>
         </header>

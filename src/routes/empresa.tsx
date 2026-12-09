@@ -158,7 +158,7 @@ function EmpresaLayout() {
             <img src={logoPsicosafety} alt="PSICOSAFETY" className="h-7 w-auto shrink-0" />
             <span className="font-semibold truncate text-sm">{empresa.nome}</span>
           </Link>
-          <Button variant="ghost" size="sm" onClick={logout}>
+          <Button variant="ghost" size="sm" onClick={logout} aria-label="Sair" title="Sair">
             <LogOut className="h-4 w-4" />
           </Button>
         </header>

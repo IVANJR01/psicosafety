@@ -219,7 +219,7 @@ function LoginPage() {
                 href="https://wa.me/5588996349359?text=Ol%C3%A1!%20Gostaria%20de%20uma%20conta%20de%20empresa%20na%20PSICOSAFETY."
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-primary hover:underline"
+                className="text-primary underline underline-offset-2"
               >
                 Fale conosco
               </a>

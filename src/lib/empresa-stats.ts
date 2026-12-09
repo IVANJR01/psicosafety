@@ -44,9 +44,17 @@ export function classifyRisco(p: Nivel, s: Nivel) {
  */
 export function riscoDaDimensao(dimId: string, scorePct: number) {
   const r = classifyRisco(probFromScore(scorePct), severidadeDaDimensao(dimId));
-  // Amarelo e verde-claro pedem texto escuro para ter contraste.
-  const textoEscuro = r.label === "MODERADO" || r.label === "TRIVIAL";
-  return { ...r, texto: textoEscuro ? "#1f2937" : "#ffffff" };
+  return { ...r, texto: corTextoFaixa(r.label) };
+}
+
+/**
+ * Cor do texto sobre a cor da faixa, com contraste WCAG AA (≥ 4,5:1). Só o
+ * vermelho do INTOLERÁVEL comporta texto branco (4,8:1); nas demais o branco
+ * ficava entre 1,4 e 2,8:1 — ilegível para quem enxerga mal — e o texto escuro
+ * dá 5,2 a 10,5:1.
+ */
+export function corTextoFaixa(label: string): string {
+  return label === "INTOLERÁVEL" ? "#ffffff" : "#1f2937";
 }
 
 /** Faixas da matriz, da mais grave para a mais leve, com a cor dos gráficos. */

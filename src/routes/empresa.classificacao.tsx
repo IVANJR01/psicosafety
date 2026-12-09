@@ -15,6 +15,7 @@ import {
   aggregateDimensions,
   classifyRisco,
   probFromScore,
+  corTextoFaixa,
 } from "@/lib/empresa-stats";
 import { severidadeDaDimensao, type Nivel } from "@/lib/risco-matriz";
 import { DIMENSIONS } from "@/lib/copsoq";
@@ -96,8 +97,8 @@ function ClassificacaoEmpresa() {
                     <TableCell>
                       {a.n > 0 ? (
                         <span
-                          className="px-2 py-0.5 rounded-full text-xs font-bold text-white"
-                          style={{ background: a.risco.color }}
+                          className="px-2 py-0.5 rounded-full text-xs font-bold"
+                          style={{ background: a.risco.color, color: corTextoFaixa(a.risco.label) }}
                         >
                           {a.risco.nivel} — {a.risco.label}
                         </span>
@@ -148,8 +149,11 @@ function ClassificacaoEmpresa() {
                               <TableCell>
                                 {d.n > 0 ? (
                                   <span
-                                    className="px-2 py-0.5 rounded-full text-xs font-bold text-white"
-                                    style={{ background: risco.color }}
+                                    className="px-2 py-0.5 rounded-full text-xs font-bold"
+                                    style={{
+                                      background: risco.color,
+                                      color: corTextoFaixa(risco.label),
+                                    }}
                                   >
                                     {risco.nivel} — {risco.label}
                                   </span>

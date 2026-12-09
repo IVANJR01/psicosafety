@@ -208,7 +208,12 @@ function Dashboard() {
                   <Link to="/empresa/classificacao">Ver classificação completa</Link>
                 </Button>
               </div>
-              <div className="overflow-x-auto">
+              <div
+                className="overflow-x-auto"
+                tabIndex={0}
+                role="region"
+                aria-label="Heatmap por setor e dimensão"
+              >
                 <table className="w-full text-xs">
                   <thead>
                     <tr className="border-b">
