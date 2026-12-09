@@ -3,8 +3,13 @@
 // (PDF / Word / Excel). Mantém toda a regra de negócio em um único lugar.
 // =====================================================================
 
-import { DIMENSIONS, dimensionRiskScoreOuNulo, type Dimension } from "@/lib/copsoq";
-import { severidadeDaDimensao } from "@/lib/risco-matriz";
+import {
+  DIMENSIONS,
+  DOMINIOS_REFERENCIA,
+  dimensionRiskScoreOuNulo,
+  type Dimension,
+} from "@/lib/copsoq";
+import { severidadeDaDimensao, type Nivel } from "@/lib/risco-matriz";
 import type { Resposta } from "@/lib/storage";
 import type { Empresa } from "@/lib/empresas";
 
@@ -670,6 +675,123 @@ export function mteParaDim(dimId: string, _nivel?: NivelRisco): MteFator {
   };
 }
 
+// ----- Transparência metodológica (auditoria técnica do AEP M G Holanda) -----
+
+const normalizarTitulo = (t: string) =>
+  t
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
+
+/**
+ * Domínios de referência que o instrumento aplicado NÃO contém.
+ *
+ * Diferente de "domínio sem respostas" (está no questionário e ninguém
+ * respondeu): aqui o fator nem foi perguntado. Sem este aviso ele sumia do
+ * relatório e o leitor supunha que todos os fatores tinham sido avaliados.
+ * Casa por slug ou, se o banco usar outro slug, pelo título.
+ */
+export function dominiosNaoContemplados(
+  dims: ReadonlyArray<{ id: string; title: string }>,
+): string[] {
+  const ids = new Set(dims.map((d) => d.id));
+  const titulos = new Set(dims.map((d) => normalizarTitulo(d.title)));
+  return DOMINIOS_REFERENCIA.filter(
+    (r) => !ids.has(r.id) && !titulos.has(normalizarTitulo(r.title)),
+  ).map((r) => r.title);
+}
+
+/** Abaixo disto o resultado de um GES reflete poucas pessoas. */
+export const MIN_RESPOSTAS_REPRESENTATIVAS = 3;
+
+/**
+ * Nível P×S como aparece no inventário. Com menos de 3 respostas a faixa
+ * ganha a ressalva "provisório"; pontuação e faixa não mudam.
+ */
+export function rotuloNivelPxS(nivel5: string, nRespostas: number): string {
+  return nRespostas < MIN_RESPOSTAS_REPRESENTATIVAS ? `${nivel5}\n— provisório` : nivel5;
+}
+
+export type FundamentacaoSeveridade = {
+  dominio: string;
+  perigo: string;
+  consequencia: string;
+  severidade: Nivel;
+  justificativa: string;
+  criterioRevisao: string;
+};
+
+// Justificativa e critério de revisão por domínio. A severidade é referência
+// do método, não medida do questionário: o responsável técnico revisa conforme
+// o perigo e a consequência confirmados em campo.
+const JUSTIFICATIVA_SEVERIDADE: Record<string, { justificativa: string; criterioRevisao: string }> =
+  {
+    demandas: {
+      justificativa:
+        "Sobrecarga e ritmo excessivo: consequência possível de transtorno mental e DORT, em geral reversível com ajuste na organização do trabalho.",
+      criterioRevisao:
+        "Elevar se a validação em campo mostrar jornadas prolongadas recorrentes ou agravos registrados; reduzir se a exposição for eventual.",
+    },
+    organizacao: {
+      justificativa:
+        "Baixa autonomia, papéis pouco claros e má gestão de mudanças: consequência possível de menor gravidade, reversível com ajuste organizacional.",
+      criterioRevisao: "Elevar se confirmado em campo baixo controle combinado com alta exigência.",
+    },
+    relacoes: {
+      justificativa:
+        "Falhas de apoio, comunicação e relacionamento: consequência possível de menor gravidade, reversível com ação gerencial.",
+      criterioRevisao:
+        "Elevar se a apuração indicar conflito grave ou isolamento; indício de assédio é tratado em Comportamentos ofensivos.",
+    },
+    interface: {
+      justificativa:
+        "Interferência do trabalho na vida pessoal, enquadrada tecnicamente em sobrecarga: mesma referência de Demandas no trabalho.",
+      criterioRevisao:
+        "Confirmar em campo se a origem é sobrecarga; se for outro perigo, adotar a severidade desse perigo.",
+    },
+    saude: {
+      justificativa:
+        "Indicador de efeito (estresse, esgotamento, sono, percepção de saúde): sinaliza consequência possivelmente em curso. É referência de método, não diagnóstico, e não comprova transtorno mental no grupo.",
+      criterioRevisao:
+        "Adotar a severidade do perigo de origem confirmado em campo (ex.: sobrecarga = 3). Manter 4 somente se a validação indicar agravo à saúde relacionado ao trabalho.",
+    },
+    ofensivos: {
+      justificativa:
+        "Assédio, violência e humilhação podem causar dano psíquico grave mesmo em evento isolado; a gravidade não depende da frequência.",
+      criterioRevisao:
+        "Reduzir somente se a apuração em campo afastar a ocorrência; manter diante de relato ou denúncia.",
+    },
+  };
+
+const JUSTIFICATIVA_PADRAO = {
+  justificativa:
+    "Domínio fora da tabela de referência: severidade moderada por precaução, para não subestimar o risco.",
+  criterioRevisao:
+    "O responsável técnico define a severidade conforme o perigo confirmado em campo.",
+};
+
+/**
+ * Tabela do anexo "Fundamentação da severidade": uma linha por domínio do
+ * instrumento aplicado. Perigo e consequência vêm de `mteParaDim`, a mesma
+ * fonte do inventário, para as duas tabelas nunca divergirem.
+ */
+export function fundamentacaoSeveridade(
+  dims: ReadonlyArray<{ id: string; title: string }>,
+): FundamentacaoSeveridade[] {
+  return dims.map((d) => {
+    const mte = mteParaDim(d.id);
+    const just = JUSTIFICATIVA_SEVERIDADE[d.id] ?? JUSTIFICATIVA_PADRAO;
+    return {
+      dominio: d.title,
+      perigo: mte.perigo,
+      consequencia: mte.consequencia,
+      severidade: severidadeDaDimensao(d.id),
+      ...just,
+    };
+  });
+}
+
 // ----- Classificação das medidas existentes (NR-01 / GRO-PGR) -----
 export type EfetividadeMedida = "Inexistente" | "Insuficiente" | "Parcial" | "Adequada" | "Eficaz";
 
@@ -756,6 +878,10 @@ export type AepDataset = {
     abrangidos?: number; // total nos GES avaliados
   };
   fatoresGerais: LinhaFator[];
+  /** Domínios de referência que o instrumento aplicado não contém. */
+  dominiosNaoContemplados: string[];
+  /** Severidade adotada por domínio do instrumento, com justificativa. */
+  fundamentacaoSeveridade: FundamentacaoSeveridade[];
   setores: LinhaSetorAep[];
   top10: LinhaFator[];
   setorMaisCritico?: LinhaSetorAep;
@@ -1181,6 +1307,8 @@ export function buildAepDataset(opts: {
     },
     rascunho: opts.rascunho ?? false,
     fatoresGerais,
+    dominiosNaoContemplados: dominiosNaoContemplados(dims),
+    fundamentacaoSeveridade: fundamentacaoSeveridade(dims),
     setores,
     top10,
     setorMaisCritico: [...setores].sort((a, b) => b.riscoMaior.valor - a.riscoMaior.valor)[0],

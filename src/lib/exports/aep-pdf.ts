@@ -23,6 +23,7 @@ import {
   mteParaDim,
   MTE_MAPA,
   assertAgrupamentoGesAplicado,
+  rotuloNivelPxS,
 } from "./aep-data";
 
 async function urlToDataUrl(url: string): Promise<string> {
@@ -280,7 +281,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
 
       // Sem bloco de identificação no pé. CNPJ, responsável técnico, formação,
       // registro, cargo e as datas são a seção 01 (Dados da Empresa), na página
-      // seguinte; a base normativa está no rodapé de toda página e no Anexo II.
+      // seguinte; a base normativa está no rodapé de toda página e no Anexo III.
       // Repeti-los na capa só duplicava — e obrigava a manter dois lugares em
       // dia com a mesma informação.
     }
@@ -764,6 +765,16 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
     // Domínio sem nenhuma resposta (ex.: dimensão desativada ou editada no
     // questionário): sumia da tabela sem aviso, e o leitor não sabia que um
     // fator — às vezes o de sobrecarga — não foi medido nesta coleta.
+    // Domínio de referência fora do instrumento: diferente de "sem respostas",
+    // o fator nem foi perguntado. Não vira 0%, BAIXO nem "sem criticidade".
+    if (data.dominiosNaoContemplados.length) {
+      paragraph(
+        `Domínio de referência não contemplado no instrumento aplicado: ${data.dominiosNaoContemplados.join(", ")}. ` +
+          "Esse fator não foi avaliado diretamente nesta coleta. Eventuais relações identificadas no inventário " +
+          "decorrem de interpretação técnica de outros indicadores e devem ser validadas em campo.",
+        9,
+      );
+    }
     const dominiosSemDados = data.fatoresGerais.filter((f) => f.n === 0).map((f) => f.dim.title);
     if (dominiosSemDados.length) {
       paragraph(
@@ -1228,7 +1239,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
             protectWords(controleTxt),
             semPerigo ? SEM_VALOR : String(fp.prob),
             semPerigo ? SEM_VALOR : String(fp.sev),
-            semPerigo ? A_AVALIAR : fp.risco.nivel5,
+            semPerigo ? A_AVALIAR : rotuloNivelPxS(fp.risco.nivel5, s.n),
           ]);
         });
       });
@@ -1282,7 +1293,8 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
       "Resultado técnico final da AEP para integração direta ao Inventário de Riscos do PGR. Cada linha representa um risco psicossocial reconhecido no recorte avaliado, com a nomenclatura do Guia MTE. " +
         "Para cada GES entra o domínio de maior nível de risco (P × S). Saúde e bem-estar é um indicador complementar de efeitos à saúde, não um perigo do Guia MTE: a linha é classificada pela matriz (P pelo percentual × S da dimensão) e o perigo de origem deve ser confirmado em campo; quando ela é a linha principal, o GES recebe também a linha do domínio de maior percentual que tem perigo do Guia. " +
         'O enquadramento de Interface trabalho-indivíduo em "Excesso de demandas no trabalho" é interpretação técnica (interferência do trabalho na vida pessoal associada a sobrecarga). ' +
-        'GES com menos de 3 respostas trazem a anotação "amostra reduzida — resultado provisório": o resultado reflete a percepção de poucas pessoas e deve ser validado em campo.',
+        'GES com menos de 3 respostas trazem a anotação "amostra reduzida — resultado provisório" e o nível de risco marcado como provisório: a pontuação P × S é a mesma, mas o resultado reflete a percepção de poucas pessoas e deve ser validado em campo. ' +
+        "A severidade (S) de cada domínio é referência do método, fundamentada no Anexo II e revisável pelo responsável técnico.",
       lwPageW - margin * 2,
     );
     doc.text(introLines, margin, 84);
@@ -1684,7 +1696,50 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
       });
       y = (doc as any).lastAutoTable.finalY + 18;
 
-      subTitle("Anexo II — Base normativa");
+      subTitle("Anexo II — Fundamentação da severidade");
+      paragraph(
+        "A severidade (S) não é medida pelo questionário: é uma referência metodológica do PSICOSAFETY " +
+          "por domínio, ligada à gravidade da possível consequência do perigo relacionado. Não é parâmetro " +
+          "universal. O responsável técnico deve revisá-la conforme o perigo e a consequência efetivamente " +
+          "identificados em campo e registrar a alteração no PGR.",
+      );
+      autoTable(doc, {
+        startY: y,
+        head: [
+          [
+            "Domínio avaliado",
+            "Perigo relacionado",
+            "Possível consequência",
+            "S",
+            "Justificativa técnica",
+            "Critério de revisão",
+          ],
+        ],
+        body: data.fundamentacaoSeveridade.map((f) => [
+          f.dominio,
+          f.perigo,
+          f.consequencia,
+          String(f.severidade),
+          f.justificativa,
+          f.criterioRevisao,
+        ]),
+        headStyles: { fillColor: ACCENT, textColor: 255, fontSize: 8, halign: "center" },
+        styles: { fontSize: 7.5, cellPadding: 3.5, valign: "top" },
+        rowPageBreak: "avoid",
+        alternateRowStyles: { fillColor: [248, 250, 252] },
+        columnStyles: {
+          0: { fontStyle: "bold", cellWidth: 72 },
+          1: { cellWidth: 82 },
+          2: { cellWidth: 62 },
+          3: { halign: "center", fontStyle: "bold", cellWidth: 20 },
+          4: { cellWidth: 140 },
+          5: {},
+        },
+        margin: { left: margin, right: margin },
+      });
+      y = (doc as any).lastAutoTable.finalY + 18;
+
+      subTitle("Anexo III — Base normativa");
       bullets([
         "NR-01 — Disposições Gerais e Gerenciamento de Riscos Ocupacionais (GRO/PGR).",
         "NR-17 — Ergonomia.",
