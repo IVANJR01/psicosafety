@@ -56,8 +56,8 @@ describe("aggregateDimensions — média inclui quem respondeu 'sem risco' (PR #
     expect(agg.score).toBe(3); // (95×0 + 5×50) / 100 = 2,5 → 3
   });
 
-  it("classifica pela matriz com essa média (P1 × S5 = 5, TOLERÁVEL)", () => {
-    expect(agg.risco.nivel).toBe(5);
+  it("classifica pela matriz com essa média (P1 × S4 = 4, TOLERÁVEL)", () => {
+    expect(agg.risco.nivel).toBe(4);
     expect(agg.risco.label).toBe("TOLERÁVEL");
   });
 
@@ -100,9 +100,11 @@ describe("matriz P×S", () => {
   });
 
   it("riscoDaDimensao usa a severidade da dimensão (painel e heatmaps, PR #45)", () => {
-    // 57%: P3. Organização tem S2 (3×2 = 6, TOLERÁVEL) e ofensivos S5 (3×5 = 15).
-    expect(riscoDaDimensao("organizacao", 57).label).toBe("TOLERÁVEL");
-    expect(riscoDaDimensao("ofensivos", 57).label).toBe("SUBSTANCIAL");
+    // 57%: P3. Todos os domínios têm S4 (transtorno mental → nível 4): 3×4 = 12.
+    expect(riscoDaDimensao("organizacao", 57).label).toBe("MODERADO");
+    expect(riscoDaDimensao("ofensivos", 57).label).toBe("MODERADO");
+    // 85%: P5 × S4 = 20.
+    expect(riscoDaDimensao("relacoes", 85).label).toBe("INTOLERÁVEL");
   });
 
   it("distribFaixas só conta dimensões com respostas", () => {

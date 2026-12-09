@@ -25,7 +25,9 @@ import {
   assertAgrupamentoGesAplicado,
   rotuloNivelPxS,
   NOTA_SEPARACAO_P_S,
+  NOTA_DORT,
 } from "./aep-data";
+import { ESCALA_SEVERIDADE } from "@/lib/risco-matriz";
 
 async function urlToDataUrl(url: string): Promise<string> {
   const blob = await fetch(url).then((r) => r.blob());
@@ -1056,13 +1058,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
     autoTable(doc, {
       startY: y,
       head: [["Severidade", "Impacto"]],
-      body: [
-        ["1", "desconforto leve"],
-        ["2", "fadiga mental leve"],
-        ["3", "estresse ocupacional"],
-        ["4", "transtornos psicológicos"],
-        ["5", "adoecimento grave"],
-      ],
+      body: ([1, 2, 3, 4, 5] as const).map((n) => [String(n), ESCALA_SEVERIDADE[n]]),
       headStyles: { fillColor: ACCENT, textColor: 255, fontSize: 9, halign: "center" },
       styles: { fontSize: 9, cellPadding: 4 },
       columnStyles: { 0: { halign: "center", fontStyle: "bold", cellWidth: 90 } },
@@ -1700,9 +1696,12 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
       subTitle("Anexo II — Fundamentação da severidade");
       paragraph(
         "A severidade (S) não é medida pelo questionário: é uma referência metodológica do PSICOSAFETY " +
-          "por domínio, ligada à gravidade da possível consequência do perigo relacionado. Não é parâmetro " +
-          "universal. O responsável técnico deve revisá-la conforme o perigo e a consequência efetivamente " +
-          "identificados em campo e registrar a alteração no PGR. " +
+          "por domínio, igual ao nível da escala de severidade (seção 08) que corresponde à consequência " +
+          "potencial do perigo relacionado. O Guia MTE lista transtorno mental como possível consequência dos " +
+          "perigos psicossociais mapeados; na escala, isso é o nível 4 (transtornos psicológicos). O Guia não " +
+          "fixa uma matriz única: este é o critério documentado do método, e o responsável técnico deve " +
+          "revisá-lo conforme o perigo e a consequência efetivamente identificados em campo, registrando a " +
+          "alteração no PGR. " +
           NOTA_SEPARACAO_P_S,
       );
       autoTable(doc, {
@@ -1712,7 +1711,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
             "Domínio avaliado",
             "Perigo relacionado",
             "Possível consequência",
-            "S",
+            "Nível da escala (S)",
             "Justificativa técnica",
             "Critério de revisão",
           ],
@@ -1721,8 +1720,8 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
           f.dominio,
           f.perigo,
           f.consequencia,
-          String(f.severidade),
-          f.justificativa,
+          f.nivelEscala,
+          f.justificativa + (f.tratamentoDort ? " DORT: ver nota abaixo." : ""),
           f.criterioRevisao,
         ]),
         headStyles: { fillColor: ACCENT, textColor: 255, fontSize: 8, halign: "center" },
@@ -1730,16 +1729,19 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
         rowPageBreak: "avoid",
         alternateRowStyles: { fillColor: [248, 250, 252] },
         columnStyles: {
-          0: { fontStyle: "bold", cellWidth: 72 },
-          1: { cellWidth: 82 },
+          0: { fontStyle: "bold", cellWidth: 74 },
+          1: { cellWidth: 68 },
           2: { cellWidth: 62 },
-          3: { halign: "center", fontStyle: "bold", cellWidth: 20 },
-          4: { cellWidth: 140 },
+          3: { halign: "center", fontStyle: "bold", cellWidth: 54 },
+          4: { cellWidth: 126 },
           5: {},
         },
         margin: { left: margin, right: margin },
       });
-      y = (doc as any).lastAutoTable.finalY + 18;
+      y = (doc as any).lastAutoTable.finalY + 12;
+      if (data.fundamentacaoSeveridade.some((f) => f.tratamentoDort)) {
+        paragraph(`Nota sobre DORT: ${NOTA_DORT}`, 8.5);
+      }
 
       subTitle("Anexo III — Base normativa");
       bullets([

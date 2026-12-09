@@ -9,7 +9,7 @@ import {
   dimensionRiskScoreOuNulo,
   type Dimension,
 } from "@/lib/copsoq";
-import { severidadeDaDimensao, type Nivel } from "@/lib/risco-matriz";
+import { ESCALA_SEVERIDADE, severidadeDaDimensao, type Nivel } from "@/lib/risco-matriz";
 import type { Resposta } from "@/lib/storage";
 import type { Empresa } from "@/lib/empresas";
 
@@ -718,8 +718,12 @@ export type FundamentacaoSeveridade = {
   perigo: string;
   consequencia: string;
   severidade: Nivel;
+  /** Nível da escala do método que corresponde a S, ex.: "4 — transtornos psicológicos". */
+  nivelEscala: string;
   justificativa: string;
   criterioRevisao: string;
+  /** Presente quando o Guia lista DORT entre as consequências do perigo. */
+  tratamentoDort?: string;
 };
 
 /**
@@ -731,52 +735,67 @@ export type FundamentacaoSeveridade = {
 export const NOTA_SEPARACAO_P_S =
   "A severidade (S) expressa a gravidade da consequência potencial. Frequência, duração da exposição e controles existentes alteram a Probabilidade (P), não a Severidade.";
 
+/**
+ * DORT é consequência física; a escala de severidade do método descreve
+ * consequências psicológicas. Equiparar DORT a um nível dessa escala seria
+ * presumir uma correspondência que a escala não demonstra.
+ */
+export const NOTA_DORT =
+  "DORT (consequência física) não é classificada na escala de severidade deste método, que descreve consequências psicológicas: a S da linha é dada pelo transtorno mental. O potencial de DORT deve ser avaliado na análise ergonômica (NR-17) e lançado no inventário de riscos ergonômicos do PGR, com critério de severidade próprio.";
+
+/**
+ * Nível da escala que corresponde a uma consequência potencial do Guia MTE.
+ * Só "Transtorno mental" tem correspondência definida (nível 4 —
+ * transtornos psicológicos). Qualquer outra consequência devolve `null`:
+ * cabe ao responsável técnico enquadrá-la, não ao sistema presumir.
+ */
+export function nivelDaConsequencia(consequencia: string): Nivel | null {
+  return /transtorno mental/i.test(consequencia) ? 4 : null;
+}
+
+const T4 =
+  "transtorno mental, que corresponde ao nível 4 da escala do método (transtornos psicológicos)";
+
 // Justificativa e critério de revisão por domínio. A severidade é referência
 // do método, não medida do questionário: o responsável técnico revisa conforme
 // o perigo e a consequência confirmados em campo.
 const JUSTIFICATIVA_SEVERIDADE: Record<string, { justificativa: string; criterioRevisao: string }> =
   {
     demandas: {
-      justificativa:
-        "Sobrecarga e ritmo excessivo: consequência possível de transtorno mental e DORT, em geral reversível com ajuste na organização do trabalho.",
+      justificativa: `O Guia MTE associa sobrecarga e ritmo excessivo a ${T4}.`,
       criterioRevisao:
-        "Rever S só se a validação em campo indicar consequência potencial mais ou menos grave que a de referência. Duração, frequência da exposição e controles alteram P, não S.",
+        "Rever S só se o responsável técnico identificar consequência potencial de outro nível da escala. Duração, frequência da exposição e controles alteram P, não S.",
     },
     organizacao: {
-      justificativa:
-        "Baixa autonomia, papéis pouco claros e má gestão de mudanças: consequência possível de menor gravidade, reversível com ajuste organizacional.",
+      justificativa: `Os perigos do Guia MTE ligados a este domínio (baixo controle, má gestão de mudanças, baixa clareza de papel) têm como consequência potencial ${T4}.`,
       criterioRevisao:
-        "Elevar S só se a consequência potencial identificada em campo for mais grave que a de referência. Grau de exposição (ex.: baixo controle com alta exigência) altera P, não S.",
+        "Rever S só se o responsável técnico identificar consequência potencial de outro nível da escala. Grau de exposição (ex.: baixo controle com alta exigência) altera P, não S.",
     },
     relacoes: {
-      justificativa:
-        "Falhas de apoio, comunicação e relacionamento: consequência possível de menor gravidade, reversível com ação gerencial.",
+      justificativa: `O Guia MTE associa falta de suporte e maus relacionamentos no trabalho a ${T4}.`,
       criterioRevisao:
-        "Elevar S só se a consequência potencial identificada em campo for mais grave que a de referência. Frequência dos conflitos altera P, não S. Indício de assédio é tratado em Comportamentos ofensivos (S5).",
+        "Rever S só se o responsável técnico identificar consequência potencial de outro nível da escala. Frequência dos conflitos altera P, não S. Indício de assédio é tratado em Comportamentos ofensivos.",
     },
     interface: {
-      justificativa:
-        "Interferência do trabalho na vida pessoal, enquadrada tecnicamente em sobrecarga: mesma referência de Demandas no trabalho.",
+      justificativa: `Interferência do trabalho na vida pessoal, enquadrada tecnicamente em sobrecarga; o Guia MTE associa sobrecarga a ${T4}.`,
       criterioRevisao:
-        "Confirmar em campo o perigo de origem e adotar a severidade da consequência potencial desse perigo (sobrecarga = 3).",
+        "S4 vale enquanto o enquadramento em sobrecarga for confirmado em campo; se o perigo de origem for outro, adotar o nível da consequência potencial desse perigo.",
     },
     saude: {
       justificativa:
-        "Indicador de efeito (estresse, esgotamento, sono, percepção de saúde): sinaliza consequência possivelmente em curso. É referência de método, não diagnóstico, e não comprova transtorno mental no grupo.",
+        "Indicador complementar de efeitos à saúde, não perigo ocupacional nem diagnóstico. S4 é o nível do desfecho que o indicador sinaliza (transtornos psicológicos) e serve só para classificar a linha; não comprova transtorno mental no grupo.",
       criterioRevisao:
-        "Adotar a severidade da consequência potencial do perigo de origem confirmado em campo (ex.: sobrecarga = 3). Manter 4 só se a validação indicar consequência potencial mais grave relacionada ao trabalho.",
+        "Confirmar em campo o perigo de origem e classificar a linha pela consequência potencial desse perigo. Intensidade dos sintomas relatados altera P, não S.",
     },
     ofensivos: {
-      justificativa:
-        "Assédio, violência e humilhação podem causar dano psíquico grave mesmo em evento isolado; a gravidade não depende da frequência.",
+      justificativa: `O Guia MTE associa assédio e eventos violentos ou traumáticos a ${T4}. S4 é a referência.`,
       criterioRevisao:
-        "Manter S5: a gravidade da consequência potencial não diminui pela ausência de ocorrência confirmada, que altera P, não S.",
+        "S5 (adoecimento grave) só se o responsável técnico identificar consequência potencial mais grave que transtorno mental, com justificativa registrada no PGR. Frequência ou confirmação de ocorrência alteram P, não S.",
     },
   };
 
 const JUSTIFICATIVA_PADRAO = {
-  justificativa:
-    "Domínio fora da tabela de referência: severidade moderada por precaução, para não subestimar o risco.",
+  justificativa: `Domínio não mapeado: o inventário adota, a confirmar em campo, a consequência potencial ${T4}.`,
   criterioRevisao:
     "O responsável técnico define S pela consequência potencial do perigo confirmado em campo; exposição e frequência alteram P, não S.",
 };
@@ -792,12 +811,15 @@ export function fundamentacaoSeveridade(
   return dims.map((d) => {
     const mte = mteParaDim(d.id);
     const just = JUSTIFICATIVA_SEVERIDADE[d.id] ?? JUSTIFICATIVA_PADRAO;
+    const severidade = severidadeDaDimensao(d.id);
     return {
       dominio: d.title,
       perigo: mte.perigo,
       consequencia: mte.consequencia,
-      severidade: severidadeDaDimensao(d.id),
+      severidade,
+      nivelEscala: `${severidade} — ${ESCALA_SEVERIDADE[severidade]}`,
       ...just,
+      ...(/dort/i.test(mte.consequencia) ? { tratamentoDort: NOTA_DORT } : {}),
     };
   });
 }
@@ -1144,8 +1166,14 @@ export function buildAepDataset(opts: {
       };
     });
     const fatoresValidos = fatores.filter((f) => f.n > 0);
+    // Empate de P×S (comum desde que todos os domínios têm S4): vence o maior
+    // percentual. Antes o empate caía no primeiro domínio da ordem do
+    // questionário — critério arbitrário, não técnico.
     const fatorPrincipal = (fatoresValidos.length ? fatoresValidos : fatores).reduce((a, b2) =>
-      b2.risco.valor > a.risco.valor ? b2 : a,
+      b2.risco.valor > a.risco.valor ||
+      (b2.risco.valor === a.risco.valor && b2.scorePct > a.scorePct)
+        ? b2
+        : a,
     );
     const riscoMaior = fatorPrincipal.risco;
     const funcMap = new Map<string, number>();

@@ -16,26 +16,59 @@
 
 export type Nivel = 1 | 2 | 3 | 4 | 5;
 
+/**
+ * Escala de severidade do método PSICOSAFETY (impacto à saúde ocupacional).
+ * Fonte única: o AEP imprime esta tabela e o Anexo II cita o nível de cada S.
+ * Descreve consequências psicológicas; DORT (consequência física) não é
+ * classificada aqui — vai para a avaliação ergonômica.
+ */
+export const ESCALA_SEVERIDADE: Record<Nivel, string> = {
+  1: "desconforto leve",
+  2: "fadiga mental leve",
+  3: "estresse ocupacional",
+  4: "transtornos psicológicos",
+  5: "adoecimento grave",
+};
+
+/**
+ * S por domínio = nível da escala que corresponde à consequência potencial
+ * considerada. O Guia MTE lista "Transtorno mental" como possível consequência
+ * de todos os perigos psicossociais mapeados; na escala acima isso é o nível 4
+ * ("transtornos psicológicos").
+ *
+ * Valores anteriores (ofensivos 5, saude 4, demandas/interface 3,
+ * relacoes/organizacao 2) não tinham correspondência com a escala: o próprio
+ * relatório mostrava "Transtorno mental" ao lado de S2. Revisão técnica do
+ * AEP M G Holanda.
+ *
+ * - ofensivos: S4 como referência. S5 só com consequência potencial mais
+ *   grave identificada pelo responsável técnico, nunca por frequência ou
+ *   confirmação de ocorrência.
+ * - saude: indicador complementar, não perigo. S4 é o nível do desfecho que o
+ *   indicador sinaliza, não diagnóstico; a linha direciona a investigação do
+ *   perigo de origem.
+ */
 export const SEVERIDADE_DIM: Record<string, Nivel> = {
-  ofensivos: 5,
+  ofensivos: 4,
   saude: 4,
-  demandas: 3,
-  interface: 3,
-  relacoes: 2,
-  organizacao: 2,
-  segurança: 3,
-  seguranca: 3,
-  reconhecimento: 2,
+  demandas: 4,
+  interface: 4,
+  relacoes: 4,
+  organizacao: 4,
+  segurança: 4,
+  seguranca: 4,
+  reconhecimento: 4,
+  justica: 4,
 };
 
 /**
  * Severidade de uma dimensão desconhecida.
  *
- * 3 (moderada), não 2: o slug vem do banco (`questionario_dimensoes.slug`), e
- * um questionário pode trazer dimensões que esta tabela não conhece. Diante da
- * dúvida, num documento de segurança do trabalho, não se subestima.
+ * O inventário atribui a domínio não mapeado a consequência "Transtorno
+ * mental" (perigo a confirmar em campo); pela escala, nível 4. Usar outro
+ * valor seria contradizer a consequência impressa na mesma linha.
  */
-export const SEVERIDADE_PADRAO: Nivel = 3;
+export const SEVERIDADE_PADRAO: Nivel = 4;
 
 /** Severidade da dimensão, com o default único aplicado. */
 export function severidadeDaDimensao(dimId: string): Nivel {
