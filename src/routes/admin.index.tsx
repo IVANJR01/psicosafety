@@ -232,7 +232,7 @@ function Dashboard() {
       <Card>
         <CardContent className="py-4 grid gap-3 sm:grid-cols-3">
           <div>
-            <Label>Empresa</Label>
+            <Label htmlFor="filtro-empresa">Empresa</Label>
             <Select
               value={empresaSel}
               onValueChange={(v) => {
@@ -241,7 +241,7 @@ function Dashboard() {
                 setFuncaoSel(ALL);
               }}
             >
-              <SelectTrigger>
+              <SelectTrigger id="filtro-empresa">
                 <SelectValue placeholder="Todas as empresas" />
               </SelectTrigger>
               <SelectContent>
@@ -255,7 +255,7 @@ function Dashboard() {
             </Select>
           </div>
           <div>
-            <Label>GES / Setores</Label>
+            <Label htmlFor="filtro-setor">GES / Setores</Label>
             <Select
               value={setorSel}
               onValueChange={(v) => {
@@ -263,7 +263,7 @@ function Dashboard() {
                 setFuncaoSel(ALL);
               }}
             >
-              <SelectTrigger>
+              <SelectTrigger id="filtro-setor">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -277,9 +277,9 @@ function Dashboard() {
             </Select>
           </div>
           <div>
-            <Label>Função</Label>
+            <Label htmlFor="filtro-funcao">Função</Label>
             <Select value={funcaoSel} onValueChange={setFuncaoSel}>
-              <SelectTrigger>
+              <SelectTrigger id="filtro-funcao">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -622,7 +622,7 @@ function BreakdownCard({ titulo, dados }: { titulo: string; dados: LinhaAgregada
         {dados.length === 0 ? (
           <p className="text-sm text-muted-foreground py-8 text-center">Sem dados.</p>
         ) : (
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={titulo}>
             <Table>
               <TableHeader>
                 <TableRow>

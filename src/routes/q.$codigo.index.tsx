@@ -197,7 +197,11 @@ function Questionario() {
             Etapa {step + 1} de {totalSteps}
           </span>
         </div>
-        <Progress value={progress} className="h-2 mb-6" />
+        <Progress
+          value={progress}
+          className="h-2 mb-6"
+          aria-label={`Progresso do questionário: etapa ${step + 1} de ${totalSteps}`}
+        />
 
         <Card>
           <CardContent className="pt-6">
