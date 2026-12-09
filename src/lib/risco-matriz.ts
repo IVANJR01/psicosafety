@@ -16,31 +16,126 @@
 
 export type Nivel = 1 | 2 | 3 | 4 | 5;
 
-export const SEVERIDADE_DIM: Record<string, Nivel> = {
-  ofensivos: 5,
-  saude: 4,
-  demandas: 3,
-  interface: 3,
-  relacoes: 2,
-  organizacao: 2,
-  segurança: 3,
-  seguranca: 3,
-  reconhecimento: 2,
+/**
+ * Escala de severidade do método PSICOSAFETY (impacto à saúde ocupacional).
+ * Fonte única: o AEP imprime esta tabela e o Anexo II cita o nível de cada S.
+ * Descreve consequências psicológicas; DORT (consequência física) não é
+ * classificada aqui — vai para a avaliação ergonômica.
+ */
+export const ESCALA_SEVERIDADE: Record<Nivel, string> = {
+  1: "desconforto leve",
+  2: "fadiga mental leve",
+  3: "estresse ocupacional",
+  4: "transtornos psicológicos",
+  5: "adoecimento grave",
 };
 
 /**
- * Severidade de uma dimensão desconhecida.
+ * S por domínio = nível da escala que corresponde à consequência potencial
+ * considerada. O Guia MTE lista "Transtorno mental" como possível consequência
+ * de todos os perigos psicossociais mapeados; na escala acima isso é o nível 4
+ * ("transtornos psicológicos").
  *
- * 3 (moderada), não 2: o slug vem do banco (`questionario_dimensoes.slug`), e
- * um questionário pode trazer dimensões que esta tabela não conhece. Diante da
- * dúvida, num documento de segurança do trabalho, não se subestima.
+ * Valores anteriores (ofensivos 5, saude 4, demandas/interface 3,
+ * relacoes/organizacao 2) não tinham correspondência com a escala: o próprio
+ * relatório mostrava "Transtorno mental" ao lado de S2. Revisão técnica do
+ * AEP M G Holanda.
+ *
+ * - ofensivos: S4 como referência. S5 só com consequência potencial mais
+ *   grave identificada pelo responsável técnico, nunca por frequência ou
+ *   confirmação de ocorrência.
+ * - saude: indicador complementar, não perigo. S4 é o nível do desfecho que o
+ *   indicador sinaliza, não diagnóstico; a linha direciona a investigação do
+ *   perigo de origem.
  */
-export const SEVERIDADE_PADRAO: Nivel = 3;
+export const SEVERIDADE_DIM: Record<string, Nivel> = {
+  ofensivos: 4,
+  saude: 4,
+  demandas: 4,
+  interface: 4,
+  relacoes: 4,
+  organizacao: 4,
+  segurança: 4,
+  seguranca: 4,
+  reconhecimento: 4,
+  justica: 4,
+};
 
-/** Severidade da dimensão, com o default único aplicado. */
-export function severidadeDaDimensao(dimId: string): Nivel {
-  return SEVERIDADE_DIM[dimId] ?? SEVERIDADE_PADRAO;
+/**
+ * Aliases EXPLÍCITOS aceitos para cada domínio canônico (slug normalizado:
+ * minúsculas, sem acento, separadores como "_"). Antes a correspondência era
+ * por pedaço de palavra — `includes("ass")` reconhecia "classificacao" como
+ * Comportamentos ofensivos e dava perigo, S4 e medidas a um domínio
+ * desconhecido. Slug fora desta lista é "não mapeado": avaliação técnica
+ * pendente. Para aceitar um slug novo, acrescentá-lo aqui.
+ */
+const ALIASES_DOMINIO: Record<string, readonly string[]> = {
+  demandas: [
+    "demandas",
+    "demandas_trabalho",
+    "demandas_no_trabalho",
+    "exigencias",
+    "exigencias_trabalho",
+  ],
+  organizacao: [
+    "organizacao",
+    "organizacao_trabalho",
+    "organizacao_conteudo",
+    "organizacao_e_conteudo",
+    "organizacao_conteudo_trabalho",
+    "organizacao_e_conteudo_do_trabalho",
+  ],
+  relacoes: [
+    "relacoes",
+    "relacoes_sociais",
+    "relacoes_lideranca",
+    "relacoes_sociais_lideranca",
+    "relacoes_sociais_e_lideranca",
+  ],
+  interface: ["interface", "interface_trabalho_individuo", "interface_trabalho_vida"],
+  saude: ["saude", "saude_bem_estar", "saude_e_bem_estar", "bem_estar"],
+  ofensivos: ["ofensivos", "comportamentos_ofensivos"],
+  seguranca: ["seguranca"],
+  reconhecimento: ["reconhecimento"],
+  justica: ["justica", "justica_organizacional"],
+};
+
+const normalizarSlug = (v: string) =>
+  (v || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim()
+    .replace(/[\s\-.]+/g, "_");
+
+const CANONICO_POR_ALIAS = new Map<string, string>(
+  Object.entries(ALIASES_DOMINIO).flatMap(([c, als]) => als.map((a) => [a, c] as const)),
+);
+
+/**
+ * Domínio canônico de um slug do banco, ou `null` (não mapeado). Regra única:
+ * severidade (aqui), perigo/consequência (`mteParaDim`) e medidas usam esta
+ * função. Só aceita aliases explícitos — nada por dedução.
+ */
+export function dimensaoCanonica(dimId: string): string | null {
+  return CANONICO_POR_ALIAS.get(normalizarSlug(dimId)) ?? null;
 }
+
+/**
+ * Severidade da dimensão, ou `null` para domínio não mapeado.
+ *
+ * Domínio não mapeado não tem perigo nem consequência identificados; dar a ele
+ * um S seria classificar pela matriz um risco que ninguém identificou. Fica
+ * "avaliação técnica pendente" até o responsável técnico enquadrá-lo
+ * (revisão técnica do PR #52 — antes recebia S padrão 3, depois 4).
+ */
+export function severidadeDaDimensao(dimId: string): Nivel | null {
+  const c = dimensaoCanonica(dimId);
+  return c ? SEVERIDADE_DIM[c] : null;
+}
+
+/** Rótulo de domínio sem classificação P×S (não mapeado). */
+export const AVALIACAO_PENDENTE = "AVALIAÇÃO PENDENTE" as const;
 
 // DIM_META saiu daqui. Era uma QUARTA tabela de domínio » agente » danos, e
 // a única que ninguém havia revisado contra o Guia MTE: trazia "Burnout",
@@ -99,7 +194,17 @@ const ESTILO_FAIXA: Record<FaixaPxS, { cls: string; soft: string }> = {
   },
 };
 
-export function classifyRisco(p: Nivel, s: Nivel) {
+const ESTILO_PENDENTE = {
+  cls: "bg-muted text-muted-foreground",
+  soft: "bg-muted text-muted-foreground border border-border",
+};
+
+/** P×S; sem severidade (domínio não mapeado) → avaliação pendente, nível 0. */
+export function classifyRisco(
+  p: Nivel,
+  s: Nivel | null,
+): { nivel: number; label: FaixaPxS | typeof AVALIACAO_PENDENTE; cls: string; soft: string } {
+  if (s === null) return { nivel: 0, label: AVALIACAO_PENDENTE, ...ESTILO_PENDENTE };
   const r = p * s;
   const label = faixaPxS(r);
   return { nivel: r, label, ...ESTILO_FAIXA[label] };
@@ -110,10 +215,62 @@ export type ApuLinha = {
   dim: (typeof DIMENSIONS)[number];
   score: number;
   prob: Nivel;
-  sev: Nivel;
+  sev: Nivel | null;
   risco: ReturnType<typeof classifyRisco>;
   n: number;
 };
+
+/**
+ * Linha da apuração (telas do admin). `n` = respostas válidas DO DOMÍNIO, não
+ * do GES: a tela usava o total do GES e um domínio sem nenhuma resposta saía
+ * como 0% → P1 × S4 = TOLERÁVEL.
+ */
+export function linhaApuracao(
+  dim: (typeof DIMENSIONS)[number],
+  score: number,
+  nResp: number,
+): ApuLinha {
+  const sev = severidadeDaDimensao(dim.id);
+  const prob = probFromScorePct(score);
+  return { dim, score, prob, sev, risco: classifyRisco(prob, sev), n: nResp };
+}
+
+/** Textos das células da apuração: sem respostas e pendente não viram faixa. */
+export function celulasApuracao(l: ApuLinha): {
+  pct: string;
+  p: string;
+  s: string;
+  nivel: string;
+  semRespostas: boolean;
+  pendente: boolean;
+} {
+  if (l.n === 0)
+    return {
+      pct: "Sem respostas",
+      p: "—",
+      s: "—",
+      nivel: "—",
+      semRespostas: true,
+      pendente: false,
+    };
+  if (l.sev === null)
+    return {
+      pct: `${l.score}%`,
+      p: "—",
+      s: "—",
+      nivel: "Avaliação técnica pendente",
+      semRespostas: false,
+      pendente: true,
+    };
+  return {
+    pct: `${l.score}%`,
+    p: String(l.prob),
+    s: String(l.sev),
+    nivel: l.risco.label,
+    semRespostas: false,
+    pendente: false,
+  };
+}
 
 export type LinhaSetor = {
   setor: string;
@@ -123,5 +280,7 @@ export type LinhaSetor = {
     dimTitle: string;
     score: number;
     sev: import("./recomendacoes").Severidade;
+    /** Respostas válidas do domínio no setor (0 = sem dados, não 0%). */
+    nResp: number;
   }[];
 };

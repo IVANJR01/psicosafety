@@ -215,6 +215,15 @@ const DEFAULT_DIMENSIONS: Dimension[] = [
   },
 ];
 
+/**
+ * Domínios de referência do PSICOSAFETY (estrutura COPSOQ do questionário
+ * padrão). Imutável: `DIMENSIONS` é reescrito com o questionário do banco, e
+ * um questionário próprio pode não trazer todos estes domínios. O AEP compara
+ * o instrumento aplicado com esta lista para avisar o que não foi medido.
+ */
+export const DOMINIOS_REFERENCIA: ReadonlyArray<{ id: string; title: string }> =
+  DEFAULT_DIMENSIONS.map((d) => ({ id: d.id, title: d.title }));
+
 // Array exportado e MUTÁVEL — telas síncronas continuam funcionando.
 // É reescrito in-place após cada `loadDimensions()` para refletir o banco.
 export const DIMENSIONS: Dimension[] = DEFAULT_DIMENSIONS.map((d) => ({

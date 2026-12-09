@@ -8,7 +8,7 @@
 
 import { carregarJsPdf } from "@/lib/pdf-loader";
 import { toast } from "sonner";
-import { getRecomendacoesPorFaixa } from "@/lib/recomendacoes";
+import { NOTA_MEDIDAS_COLETIVAS, getRecomendacoesPorFaixa } from "@/lib/recomendacoes";
 import { DIMENSIONS } from "@/lib/copsoq";
 import {
   type AepDataset,
@@ -23,7 +23,12 @@ import {
   mteParaDim,
   MTE_MAPA,
   assertAgrupamentoGesAplicado,
+  rotuloNivelPxS,
+  NOTA_SEPARACAO_P_S,
+  NOTA_DORT,
+  NOTA_SAUDE_PROVISORIA,
 } from "./aep-data";
+import { ESCALA_SEVERIDADE, dimensaoCanonica } from "@/lib/risco-matriz";
 
 async function urlToDataUrl(url: string): Promise<string> {
   const blob = await fetch(url).then((r) => r.blob());
@@ -280,7 +285,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
 
       // Sem bloco de identificação no pé. CNPJ, responsável técnico, formação,
       // registro, cargo e as datas são a seção 01 (Dados da Empresa), na página
-      // seguinte; a base normativa está no rodapé de toda página e no Anexo II.
+      // seguinte; a base normativa está no rodapé de toda página e no Anexo III.
       // Repeti-los na capa só duplicava — e obrigava a manter dois lugares em
       // dia com a mesma informação.
     }
@@ -555,13 +560,17 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
         ? `\n(${st.n} resposta${st.n === 1 ? "" : "s"} — amostra reduzida, resultado provisório)`
         : "");
     const fatoresDoInventario = (st: (typeof data.setores)[number]) => {
+      // Domínios não mapeados entram sempre, como "avaliação técnica
+      // pendente" (sem P, S e nível): não podem sumir do inventário.
+      const pendentes = st.fatores.filter((f) => f.n > 0 && f.pendente);
       const fp = st.fatorPrincipal;
-      if (!fp || fp.n === 0) return [];
-      if (!semPerigoMte(fp)) return [fp];
+      // GES só com domínios pendentes: sem fator principal nem faixa.
+      if (!fp) return pendentes;
+      if (!semPerigoMte(fp)) return [fp, ...pendentes];
       const alt = st.fatores
-        .filter((f) => f.n > 0 && f.dim.id !== fp.dim.id && !semPerigoMte(f))
+        .filter((f) => f.n > 0 && !f.pendente && f.dim.id !== fp.dim.id && !semPerigoMte(f))
         .sort((a, b) => b.scorePct - a.scorePct)[0];
-      return alt ? [fp, alt] : [fp];
+      return alt ? [fp, alt, ...pendentes] : [fp, ...pendentes];
     };
 
     // ============== 05. GES / SETORES / FUNÇÕES ==============
@@ -764,6 +773,27 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
     // Domínio sem nenhuma resposta (ex.: dimensão desativada ou editada no
     // questionário): sumia da tabela sem aviso, e o leitor não sabia que um
     // fator — às vezes o de sobrecarga — não foi medido nesta coleta.
+    // Domínio de referência fora do instrumento: diferente de "sem respostas",
+    // o fator nem foi perguntado. Não vira 0%, BAIXO nem "sem criticidade".
+    if (data.dominiosNaoContemplados.length) {
+      paragraph(
+        `Domínio de referência não contemplado no instrumento aplicado: ${data.dominiosNaoContemplados.join(", ")}. ` +
+          "Esse fator não foi avaliado diretamente nesta coleta. Eventuais relações identificadas no inventário " +
+          "decorrem de interpretação técnica de outros indicadores e devem ser validadas em campo.",
+        9,
+      );
+    }
+    const dominiosPendentes = data.fatoresGerais
+      .filter((f) => f.n > 0 && f.pendente)
+      .map((f) => f.dim.title);
+    if (dominiosPendentes.length) {
+      paragraph(
+        `Domínio(s) não mapeado(s) ao Guia MTE: ${dominiosPendentes.join(", ")}. O percentual foi medido, ` +
+          "mas perigo e consequência potencial ainda não foram identificados: avaliação técnica pendente, " +
+          "sem classificação P×S até a identificação em campo.",
+        9,
+      );
+    }
     const dominiosSemDados = data.fatoresGerais.filter((f) => f.n === 0).map((f) => f.dim.title);
     if (dominiosSemDados.length) {
       paragraph(
@@ -1044,13 +1074,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
     autoTable(doc, {
       startY: y,
       head: [["Severidade", "Impacto"]],
-      body: [
-        ["1", "desconforto leve"],
-        ["2", "fadiga mental leve"],
-        ["3", "estresse ocupacional"],
-        ["4", "transtornos psicológicos"],
-        ["5", "adoecimento grave"],
-      ],
+      body: ([1, 2, 3, 4, 5] as const).map((n) => [String(n), ESCALA_SEVERIDADE[n]]),
       headStyles: { fillColor: ACCENT, textColor: 255, fontSize: 9, halign: "center" },
       styles: { fontSize: 9, cellPadding: 4 },
       columnStyles: { 0: { halign: "center", fontStyle: "bold", cellWidth: 90 } },
@@ -1228,7 +1252,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
             protectWords(controleTxt),
             semPerigo ? SEM_VALOR : String(fp.prob),
             semPerigo ? SEM_VALOR : String(fp.sev),
-            semPerigo ? A_AVALIAR : fp.risco.nivel5,
+            semPerigo ? A_AVALIAR : rotuloNivelPxS(fp.risco.nivel5, s.n),
           ]);
         });
       });
@@ -1282,11 +1306,24 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
       "Resultado técnico final da AEP para integração direta ao Inventário de Riscos do PGR. Cada linha representa um risco psicossocial reconhecido no recorte avaliado, com a nomenclatura do Guia MTE. " +
         "Para cada GES entra o domínio de maior nível de risco (P × S). Saúde e bem-estar é um indicador complementar de efeitos à saúde, não um perigo do Guia MTE: a linha é classificada pela matriz (P pelo percentual × S da dimensão) e o perigo de origem deve ser confirmado em campo; quando ela é a linha principal, o GES recebe também a linha do domínio de maior percentual que tem perigo do Guia. " +
         'O enquadramento de Interface trabalho-indivíduo em "Excesso de demandas no trabalho" é interpretação técnica (interferência do trabalho na vida pessoal associada a sobrecarga). ' +
-        'GES com menos de 3 respostas trazem a anotação "amostra reduzida — resultado provisório": o resultado reflete a percepção de poucas pessoas e deve ser validado em campo.',
+        'GES com menos de 3 respostas trazem a anotação "amostra reduzida — resultado provisório" e o nível de risco marcado como provisório: a pontuação P × S é a mesma, mas o resultado reflete a percepção de poucas pessoas e deve ser validado em campo. ' +
+        "A severidade (S) de cada domínio é referência do método, fundamentada no Anexo II e revisável pelo responsável técnico.",
       lwPageW - margin * 2,
     );
     doc.text(introLines, margin, 84);
-    const invStartY = 84 + introLines.length * 11 + 8;
+    let invStartY = 84 + introLines.length * 11 + 4;
+    const temSaude =
+      data.setores.some((st) =>
+        fatoresDoInventario(st).some((f) => dimensaoCanonica(f.dim.id) === "saude"),
+      ) || data.fatoresGerais.some((f) => f.n > 0 && dimensaoCanonica(f.dim.id) === "saude");
+    if (temSaude) {
+      doc.setFont("helvetica", "bold");
+      const notaLines = doc.splitTextToSize(NOTA_SAUDE_PROVISORIA, lwPageW - margin * 2);
+      doc.text(notaLines, margin, invStartY + 6);
+      doc.setFont("helvetica", "normal");
+      invStartY += notaLines.length * 11 + 6;
+    }
+    invStartY += 4;
 
     autoTable(doc, {
       startY: invStartY,
@@ -1328,6 +1365,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
         8: { halign: "center", cellWidth: 14 },
         9: { halign: "center", cellWidth: 70, fontStyle: "bold" },
       },
+      rowPageBreak: "avoid",
       didParseCell: (h: any) => {
         colorirNivel(9)(h);
       },
@@ -1396,21 +1434,23 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
             if (nivelPgr !== nivel) return;
             const mte = mteParaDim(fp.dim.id, nivelPgr);
             // Medida pela mesma faixa P×S que define prazo e prioridade.
-            const trivial = fp.risco.nivel5 === "TRIVIAL";
-            const acoes = getRecomendacoesPorFaixa(fp.dim.id, fp.risco.nivel5);
-            const acaoBase = trivial
-              ? "• Manter as práticas atuais e reavaliar no próximo ciclo do PGR"
-              : acoes.length
-                ? acoes
-                    .slice(0, 2)
-                    .map((a) => "• " + a.titulo)
-                    .join("\n")
-                : "Monitorar";
             // Perigo ainda não identificado: o Inventário imprime "A avaliar" no
             // nível de risco, então o plano não pode dar prazo e prioridade por
             // esse nível (antes saía "Imediato / 1ª — Imediata" ao lado de uma
             // linha que o próprio relatório diz não ter classificado).
             const semPerigo = /perigo a identificar em campo/i.test(mte.perigo);
+            const trivial = !semPerigo && fp.risco.nivel5 === "TRIVIAL";
+            const acoes = getRecomendacoesPorFaixa(fp.dim.id, fp.risco.nivel5);
+            const acaoBase = semPerigo
+              ? "• Identificar em campo o perigo e a consequência potencial; classificar pela matriz P×S só depois"
+              : trivial
+                ? "• Manter as práticas atuais e reavaliar no próximo ciclo do PGR"
+                : acoes.length
+                  ? acoes
+                      .slice(0, 2)
+                      .map((a) => "• " + a.titulo)
+                      .join("\n")
+                  : "Monitorar";
             (semPerigo ? planoAvaliar : planoBody).push([
               rotuloGes(s),
               mte.perigo,
@@ -1426,7 +1466,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
         });
         if (data.setores.length === 0) {
           fatoresValidos
-            .filter((f) => f.risco.nivel === nivel)
+            .filter((f) => !f.pendente && f.risco.nivel === nivel)
             .forEach((f) => {
               const mte = mteParaDim(f.dim.id, f.risco.nivel);
               const acoes = getRecomendacoesPorFaixa(f.dim.id, f.risco.nivel5);
@@ -1446,6 +1486,18 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
             });
         }
       });
+      if (data.setores.length === 0)
+        fatoresValidos
+          .filter((f) => f.pendente)
+          .forEach((f) =>
+            planoAvaliar.push([
+              data.empresaNome,
+              mteParaDim(f.dim.id).perigo,
+              "• Identificar em campo o perigo e a consequência potencial; classificar pela matriz P×S só depois",
+              "Após identificar o perigo em campo",
+              "A avaliar",
+            ]),
+          );
       planoBody.push(...planoAvaliar);
 
       // Cinco colunas. Saíram quatro que não informavam nada:
@@ -1486,6 +1538,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
         margin: { left: margin, right: margin },
       });
       y = (doc as any).lastAutoTable.finalY + 10;
+      if (planoBody.length) paragraph(NOTA_MEDIDAS_COLETIVAS, 8.5);
       y += 8;
     }
 
@@ -1684,7 +1737,60 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
       });
       y = (doc as any).lastAutoTable.finalY + 18;
 
-      subTitle("Anexo II — Base normativa");
+      subTitle("Anexo II — Fundamentação da severidade");
+      paragraph(
+        "A severidade (S) não é medida pelo questionário: é uma referência metodológica do PSICOSAFETY " +
+          "por domínio, igual ao nível da escala de severidade (seção 08) que corresponde à consequência " +
+          "potencial do perigo relacionado. O Guia MTE lista transtorno mental como possível consequência dos " +
+          "perigos psicossociais mapeados; na escala, isso é o nível 4 (transtornos psicológicos). O Guia não " +
+          "fixa uma matriz única: este é o critério documentado do método, e o responsável técnico deve " +
+          "revisá-lo conforme o perigo e a consequência efetivamente identificados em campo, registrando a " +
+          "alteração no PGR. " +
+          NOTA_SEPARACAO_P_S,
+      );
+      autoTable(doc, {
+        startY: y,
+        head: [
+          [
+            "Domínio avaliado",
+            "Perigo relacionado",
+            "Possível consequência",
+            "Nível da escala (S)",
+            "Justificativa técnica",
+            "Critério de revisão",
+          ],
+        ],
+        body: data.fundamentacaoSeveridade.map((f) => [
+          f.dominio,
+          f.perigo,
+          f.consequencia,
+          f.nivelEscala,
+          f.justificativa + (f.tratamentoDort ? " DORT: ver nota abaixo." : ""),
+          f.criterioRevisao,
+        ]),
+        headStyles: { fillColor: ACCENT, textColor: 255, fontSize: 8, halign: "center" },
+        styles: { fontSize: 7.5, cellPadding: 3.5, valign: "top" },
+        rowPageBreak: "avoid",
+        alternateRowStyles: { fillColor: [248, 250, 252] },
+        columnStyles: {
+          0: { fontStyle: "bold", cellWidth: 74 },
+          1: { cellWidth: 68 },
+          2: { cellWidth: 62 },
+          3: { halign: "center", fontStyle: "bold", cellWidth: 54 },
+          4: { cellWidth: 126 },
+          5: {},
+        },
+        margin: { left: margin, right: margin },
+      });
+      y = (doc as any).lastAutoTable.finalY + 12;
+      if (data.fundamentacaoSeveridade.some((f) => f.tratamentoDort)) {
+        paragraph(`Nota sobre DORT: ${NOTA_DORT}`, 8.5);
+      }
+      if (data.fundamentacaoSeveridade.some((f) => f.canonico === "saude")) {
+        paragraph(NOTA_SAUDE_PROVISORIA, 8.5);
+      }
+
+      subTitle("Anexo III — Base normativa");
       bullets([
         "NR-01 — Disposições Gerais e Gerenciamento de Riscos Ocupacionais (GRO/PGR).",
         "NR-17 — Ergonomia.",

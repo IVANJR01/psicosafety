@@ -48,12 +48,15 @@ import {
   type CampanhaComEmpresa,
 } from "@/lib/campanhas";
 import { DIMENSIONS, dimensionRiskScoreOuNulo, riskLabel } from "@/lib/copsoq";
-import { getRecomendacoes, severidadeFromScore, type Severidade } from "@/lib/recomendacoes";
+import { NOTA_MEDIDAS_COLETIVAS, medidasDoDominio, severidadeFromScore } from "@/lib/recomendacoes";
 import { toast } from "sonner";
 import {
   classifyRisco,
   probFromScorePct,
   severidadeDaDimensao,
+  AVALIACAO_PENDENTE,
+  celulasApuracao,
+  linhaApuracao,
   type ApuLinha,
   type LinhaSetor,
 } from "@/lib/risco-matriz";
@@ -80,19 +83,6 @@ export const Route = createFileRoute("/admin/relatorio")({
 });
 
 const ALL = "__all__";
-
-const sevColor: Record<Severidade, string> = {
-  baixo: "bg-success/15 text-success",
-  moderado: "bg-primary/15 text-primary",
-  alto: "bg-warning/20 text-warning-foreground",
-  critico: "bg-destructive/15 text-destructive",
-};
-const sevLabel: Record<Severidade, string> = {
-  baixo: "Baixo",
-  moderado: "Moderado",
-  alto: "Alto",
-  critico: "Crítico",
-};
 
 const colorMap: Record<string, string> = {
   destructive: "bg-destructive/15 text-destructive",
@@ -341,10 +331,7 @@ function Relatorio() {
         const score = scores.length
           ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length)
           : 0;
-        const sev = severidadeDaDimensao(d.id);
-        const prob = probFromScorePct(score);
-        const risco = classifyRisco(prob, sev);
-        return { dim: d, score, prob, sev, risco, n: scores.length };
+        return linhaApuracao(d, score, scores.length);
       }),
     [filtradas],
   );
@@ -376,7 +363,13 @@ function Relatorio() {
         const score = scores.length
           ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length)
           : 0;
-        return { dimId: d.id, dimTitle: d.title, score, sev: severidadeFromScore(score) };
+        return {
+          dimId: d.id,
+          dimTitle: d.title,
+          score,
+          sev: severidadeFromScore(score),
+          nResp: scores.length,
+        };
       });
       out.push({ setor, n: arr.length, porDim });
     });
@@ -1206,10 +1199,8 @@ function Relatorio() {
                 <h2 className="text-lg font-semibold tracking-tight">Apuração por GES / Setores</h2>
                 {apuracaoSetores.map((s) => {
                   const linhasSetor = DIMENSIONS.map((d) => {
-                    const score = s.porDim.find((x) => x.dimId === d.id)?.score ?? 0;
-                    const sev = severidadeDaDimensao(d.id);
-                    const prob = probFromScorePct(score);
-                    return { dim: d, score, prob, sev, risco: classifyRisco(prob, sev), n: s.n };
+                    const pd = s.porDim.find((x) => x.dimId === d.id);
+                    return linhaApuracao(d, pd?.score ?? 0, pd?.nResp ?? 0);
                   });
                   return (
                     <div key={s.setor}>
@@ -1319,10 +1310,8 @@ function Relatorio() {
         <ApuracaoTabela titulo="GERAL" linhas={apuracaoGeral} />
         {apuracaoSetores.map((s) => {
           const linhasSetor = DIMENSIONS.map((d) => {
-            const score = s.porDim.find((x) => x.dimId === d.id)?.score ?? 0;
-            const sev = severidadeDaDimensao(d.id);
-            const prob = probFromScorePct(score);
-            return { dim: d, score, prob, sev, risco: classifyRisco(prob, sev), n: s.n };
+            const pd = s.porDim.find((x) => x.dimId === d.id);
+            return linhaApuracao(d, pd?.score ?? 0, pd?.nResp ?? 0);
           });
           return (
             <div key={s.setor}>
@@ -1387,8 +1376,10 @@ function ApuracaoTabelaInner({ linhas }: { linhas: ApuLinha[] }) {
             // psicossomáticas", "insônia", "ansiedade"), justamente o que a
             // coluna POSSÍVEIS DANOS não pode afirmar.
             const meta = mteParaDim(l.dim.id);
-            const pctCls =
-              l.score >= 70
+            const c = celulasApuracao(l);
+            const pctCls = c.semRespostas
+              ? "bg-muted text-muted-foreground"
+              : l.score >= 70
                 ? "bg-destructive/15 text-destructive"
                 : l.score >= 50
                   ? "bg-orange-100 text-orange-800 dark:bg-orange-500/15 dark:text-orange-300"
@@ -1402,20 +1393,24 @@ function ApuracaoTabelaInner({ linhas }: { linhas: ApuLinha[] }) {
                   <span
                     className={`inline-block px-2 py-1 rounded font-bold tabular-nums ${pctCls}`}
                   >
-                    {l.score}%
+                    {c.pct}
                   </span>
                 </Td>
                 <Td className="text-muted-foreground">{meta.agente}</Td>
                 <Td className="font-medium">{meta.perigo}</Td>
                 <Td className="text-muted-foreground">{meta.consequencia}</Td>
-                <Td className="text-center font-bold tabular-nums">{l.prob}</Td>
-                <Td className="text-center font-bold tabular-nums">{l.sev}</Td>
+                <Td className="text-center font-bold tabular-nums">{c.p}</Td>
+                <Td className="text-center font-bold tabular-nums">{c.s}</Td>
                 <Td className="text-center">
-                  <span
-                    className={`inline-block px-3 py-1 rounded font-bold text-xs uppercase tracking-wide ${l.risco.soft}`}
-                  >
-                    {l.risco.label}
-                  </span>
+                  {c.semRespostas ? (
+                    <span className="text-xs text-muted-foreground">—</span>
+                  ) : (
+                    <span
+                      className={`inline-block px-3 py-1 rounded font-bold text-xs uppercase tracking-wide ${l.risco.soft}`}
+                    >
+                      {c.nivel}
+                    </span>
+                  )}
                 </Td>
               </tr>
             );
@@ -1519,8 +1514,15 @@ function PlanoTab({ linhas }: { linhas: LinhaSetor[] }) {
   }
   return (
     <div className="space-y-4">
+      <p className="text-xs text-muted-foreground">{NOTA_MEDIDAS_COLETIVAS}</p>
       {linhas.map((p) => {
-        const dims = p.porDim.filter((d) => d.sev !== "baixo");
+        // Mesma regra do AEP: medidas pela faixa P×S (P pelo percentual × S do
+        // domínio). TRIVIAL não recebe medida; domínio sem resposta fica fora;
+        // domínio não mapeado aparece como avaliação técnica pendente.
+        const dims = p.porDim
+          .filter((d) => d.nResp > 0)
+          .map((d) => ({ ...d, ...medidasDoDominio(d.dimId, d.score) }))
+          .filter((d) => d.risco.label !== "TRIVIAL");
         return (
           <Card key={p.setor}>
             <CardContent className="pt-6">
@@ -1532,12 +1534,12 @@ function PlanoTab({ linhas }: { linhas: LinhaSetor[] }) {
               </div>
               {dims.length === 0 ? (
                 <p className="mt-4 text-sm text-muted-foreground">
-                  Nenhuma dimensão acima de "Baixo" neste setor.
+                  Nenhum domínio acima de TRIVIAL (matriz P×S) neste setor.
                 </p>
               ) : (
                 <Accordion type="multiple" className="mt-4">
                   {dims.map((d) => {
-                    const acoes = getRecomendacoes(d.dimId, d.score);
+                    const acoes = d.acoes;
                     return (
                       <AccordionItem key={d.dimId} value={d.dimId}>
                         <AccordionTrigger>
@@ -1546,9 +1548,11 @@ function PlanoTab({ linhas }: { linhas: LinhaSetor[] }) {
                             <div className="flex items-center gap-2 text-xs">
                               <span className="text-muted-foreground tabular-nums">{d.score}%</span>
                               <span
-                                className={`px-2 py-0.5 rounded-full font-medium ${sevColor[d.sev]}`}
+                                className={`px-2 py-0.5 rounded-full font-medium ${d.risco.soft}`}
                               >
-                                {sevLabel[d.sev]}
+                                {d.risco.label === AVALIACAO_PENDENTE
+                                  ? "Avaliação técnica pendente"
+                                  : `${d.risco.nivel} — ${d.risco.label}`}
                               </span>
                             </div>
                           </div>
@@ -1556,7 +1560,9 @@ function PlanoTab({ linhas }: { linhas: LinhaSetor[] }) {
                         <AccordionContent>
                           {acoes.length === 0 ? (
                             <p className="text-sm text-muted-foreground">
-                              Sem ações específicas. Manter monitoramento periódico.
+                              {d.risco.label === AVALIACAO_PENDENTE
+                                ? "Domínio não mapeado: identificar em campo o perigo e a consequência potencial; classificar pela matriz P×S só depois."
+                                : "Sem ações específicas. Manter monitoramento periódico."}
                             </p>
                           ) : (
                             <ul className="space-y-3">

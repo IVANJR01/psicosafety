@@ -3,8 +3,19 @@
 // (PDF / Word / Excel). Mantém toda a regra de negócio em um único lugar.
 // =====================================================================
 
-import { DIMENSIONS, dimensionRiskScoreOuNulo, type Dimension } from "@/lib/copsoq";
-import { severidadeDaDimensao } from "@/lib/risco-matriz";
+import {
+  DIMENSIONS,
+  DOMINIOS_REFERENCIA,
+  dimensionRiskScoreOuNulo,
+  type Dimension,
+} from "@/lib/copsoq";
+import {
+  ESCALA_SEVERIDADE,
+  dimensaoCanonica,
+  probFromScorePct,
+  severidadeDaDimensao,
+  type Nivel,
+} from "@/lib/risco-matriz";
 import type { Resposta } from "@/lib/storage";
 import type { Empresa } from "@/lib/empresas";
 
@@ -124,12 +135,9 @@ export function periodoDeColeta(respostas: Resposta[]): { inicio?: string; fim?:
 }
 
 // ----- Probabilidade (1..5) baseada no % de respostas críticas -----
+/** P pelo percentual — mesma função das telas (`risco-matriz`), fonte única. */
 export function probabilidadeFromPct(pct: number): 1 | 2 | 3 | 4 | 5 {
-  if (pct >= 81) return 5;
-  if (pct >= 61) return 4;
-  if (pct >= 41) return 3;
-  if (pct >= 21) return 2;
-  return 1;
+  return probFromScorePct(pct);
 }
 
 export const PROB_LABEL: Record<number, string> = {
@@ -251,11 +259,18 @@ export type LinhaFator = {
   dim: Dimension;
   scorePct: number; // % geral de criticidade
   prob: number; // 1..5
-  sev: number; // 1..5
+  sev: number; // 1..5 (0 quando pendente)
+  /** Domínio não mapeado: sem S, sem classificação P×S (avaliação técnica pendente). */
+  pendente: boolean;
   risco: ClassRisco;
   classifPsico: NivelRisco; // classificação psicossocial pelo percentual (independe da matriz P×S)
   n: number; // respondentes
 };
+
+/** Tem respostas e classificação P×S (domínio mapeado). */
+export function classificavel(f: LinhaFator): boolean {
+  return f.n > 0 && !f.pendente;
+}
 
 // ----- Linha por GES / Setores -----
 export type FuncaoAgg = { funcao: string; n: number };
@@ -267,8 +282,12 @@ export type LinhaSetorAep = {
   n: number;
   funcoes: FuncaoAgg[]; // funções/cargos do setor com contagem
   fatores: LinhaFator[];
-  fatorPrincipal: LinhaFator; // fator de maior risco no setor
-  riscoMaior: ClassRisco; // maior risco do setor
+  /**
+   * Fator de maior risco P×S do GES. `null` quando nenhum domínio respondido é
+   * mapeado: o GES fica em avaliação técnica pendente, sem faixa de risco.
+   */
+  fatorPrincipal: LinhaFator | null;
+  riscoMaior: ClassRisco | null; // maior risco do setor (null = pendente)
 };
 
 // ----- Texto interpretativo automático (genérico, por nível) -----
@@ -644,30 +663,199 @@ export const MTE_POR_DIM: Record<string, MteFator[]> = {
   reconhecimento: [MTE_MAPA[3], MTE_MAPA[6]],
   justica: [MTE_MAPA[6]],
 };
-// Item MTE principal por domínio + nível (escolhe o mais grave em risco alto)
+/** Perigo e consequência de domínio não mapeado: nada é atribuído por dedução. */
+export const MTE_NAO_MAPEADO = (dimId: string): MteFator => ({
+  dominio: dimId,
+  agente: "—",
+  perigo: "Domínio não mapeado — perigo a identificar em campo",
+  consequencia: "A identificar em campo",
+});
+
+// Item MTE principal por domínio. O domínio canônico vem de
+// `dimensaoCanonica`, a mesma regra da severidade: perigo e S nunca divergem
+// sobre o que é um domínio mapeado.
 export function mteParaDim(dimId: string, _nivel?: NivelRisco): MteFator {
-  const arr = MTE_POR_DIM[dimId] ?? [];
-  if (arr.length > 0) return arr[0];
-  // Fallback por palavra-chave no slug/título (caso o DB use slug diferente).
-  // Índices conferidos contra MTE_MAPA acima — a ordem é a do Guia.
-  const key = (dimId || "").toLowerCase();
-  if (key.includes("saud") || key.includes("bem")) return INDICADOR_COMPLEMENTAR;
-  if (key.includes("segur")) return MTE_MAPA[11]; // difícil comunicação
-  if (key.includes("reconhec")) return MTE_MAPA[3]; // baixas recompensas
-  if (key.includes("justi")) return MTE_MAPA[6]; // baixa justiça
-  if (key.includes("demand") || key.includes("interface") || key.includes("vida"))
-    return MTE_MAPA[9]; // sobrecarga
-  if (key.includes("organiz") || key.includes("control") || key.includes("autonom"))
-    return MTE_MAPA[5];
-  if (key.includes("rela") || key.includes("lideran") || key.includes("apoio")) return MTE_MAPA[10];
-  if (key.includes("ofens") || key.includes("ass") || key.includes("viol")) return MTE_MAPA[0];
-  // Domínio desconhecido: não se atribui perigo nem agravo por dedução.
-  return {
-    dominio: dimId,
-    agente: "—",
-    perigo: "Domínio não mapeado — perigo de origem a confirmar em campo",
-    consequencia: "Transtorno mental",
+  const c = dimensaoCanonica(dimId);
+  const arr = c ? (MTE_POR_DIM[c] ?? []) : [];
+  return arr.length > 0 ? arr[0] : MTE_NAO_MAPEADO(dimId);
+}
+
+// ----- Transparência metodológica (auditoria técnica do AEP M G Holanda) -----
+
+const normalizarTitulo = (t: string) =>
+  t
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
+
+/**
+ * Domínios de referência que o instrumento aplicado NÃO contém.
+ *
+ * Diferente de "domínio sem respostas" (está no questionário e ninguém
+ * respondeu): aqui o fator nem foi perguntado. Sem este aviso ele sumia do
+ * relatório e o leitor supunha que todos os fatores tinham sido avaliados.
+ * Casa por slug ou, se o banco usar outro slug, pelo título.
+ */
+export function dominiosNaoContemplados(
+  dims: ReadonlyArray<{ id: string; title: string }>,
+): string[] {
+  const ids = new Set(dims.map((d) => d.id));
+  const titulos = new Set(dims.map((d) => normalizarTitulo(d.title)));
+  return DOMINIOS_REFERENCIA.filter(
+    (r) => !ids.has(r.id) && !titulos.has(normalizarTitulo(r.title)),
+  ).map((r) => r.title);
+}
+
+/** Abaixo disto o resultado de um GES reflete poucas pessoas. */
+export const MIN_RESPOSTAS_REPRESENTATIVAS = 3;
+
+/**
+ * Nível P×S como aparece no inventário. Com menos de 3 respostas a faixa
+ * ganha a ressalva "provisório"; pontuação e faixa não mudam.
+ */
+export function rotuloNivelPxS(nivel5: string, nRespostas: number): string {
+  return nRespostas < MIN_RESPOSTAS_REPRESENTATIVAS ? `${nivel5}\n— provisório` : nivel5;
+}
+
+export type FundamentacaoSeveridade = {
+  dominio: string;
+  /** Domínio canônico (`dimensaoCanonica`), `null` se não mapeado. */
+  canonico: string | null;
+  perigo: string;
+  consequencia: string;
+  /** `null` = domínio não mapeado: avaliação técnica pendente, sem S. */
+  severidade: Nivel | null;
+  /** Nível da escala do método que corresponde a S, ex.: "4 — transtornos psicológicos". */
+  nivelEscala: string;
+  justificativa: string;
+  criterioRevisao: string;
+  /** Presente quando o Guia lista DORT entre as consequências do perigo. */
+  tratamentoDort?: string;
+};
+
+/**
+ * Regra de revisão comum a todos os domínios (Anexo II). S é a gravidade da
+ * consequência potencial; frequência, duração da exposição e controles
+ * existentes entram na Probabilidade. Misturar os dois faria a mesma
+ * exposição contar duas vezes no P×S.
+ */
+export const NOTA_SEPARACAO_P_S =
+  "A severidade (S) expressa a gravidade da consequência potencial. Frequência, duração da exposição e controles existentes alteram a Probabilidade (P), não a Severidade.";
+
+/**
+ * DORT é consequência física; a escala de severidade do método descreve
+ * consequências psicológicas. Equiparar DORT a um nível dessa escala seria
+ * presumir uma correspondência que a escala não demonstra.
+ */
+/**
+ * Caráter provisório da classificação de Saúde e bem-estar (decisão do
+ * responsável, Opção A): a linha é classificada para priorizar a
+ * investigação, não como conclusão. Texto definido pelo usuário — não editar
+ * sem nova decisão metodológica.
+ */
+export const NOTA_SAUDE_PROVISORIA =
+  "Caráter provisório da classificação de Saúde e bem-estar: A classificação P×S deste indicador possui caráter provisório e orientador, sendo utilizada para sinalizar situações que demandam atenção e priorizar a investigação técnica. O resultado representa uma evidência complementar obtida por meio do questionário, não constituindo, isoladamente, identificação definitiva do perigo ocupacional, diagnóstico clínico ou comprovação de adoecimento relacionado ao trabalho. O perigo de origem deverá ser investigado e confirmado em campo, ocasião em que a classificação de risco deverá ser reavaliada conforme as condições reais de exposição e os controles existentes.";
+
+export const NOTA_DORT =
+  "DORT (consequência física) não é classificada na escala de severidade deste método, que descreve consequências psicológicas: a S da linha é dada pelo transtorno mental. O potencial de DORT deve ser avaliado na análise ergonômica (NR-17) e lançado no inventário de riscos ergonômicos do PGR, com critério de severidade próprio.";
+
+/**
+ * Nível da escala que corresponde a uma consequência potencial do Guia MTE.
+ * Só "Transtorno mental" tem correspondência definida (nível 4 —
+ * transtornos psicológicos). Qualquer outra consequência devolve `null`:
+ * cabe ao responsável técnico enquadrá-la, não ao sistema presumir.
+ */
+export function nivelDaConsequencia(consequencia: string): Nivel | null {
+  return /transtorno mental/i.test(consequencia) ? 4 : null;
+}
+
+const T4 =
+  "transtorno mental, que corresponde ao nível 4 da escala do método (transtornos psicológicos)";
+
+// Justificativa e critério de revisão por domínio. A severidade é referência
+// do método, não medida do questionário: o responsável técnico revisa conforme
+// o perigo e a consequência confirmados em campo.
+const JUSTIFICATIVA_SEVERIDADE: Record<string, { justificativa: string; criterioRevisao: string }> =
+  {
+    demandas: {
+      justificativa: `O Guia MTE associa sobrecarga e ritmo excessivo a ${T4}.`,
+      criterioRevisao:
+        "Rever S só se o responsável técnico identificar consequência potencial de outro nível da escala. Duração, frequência da exposição e controles alteram P, não S.",
+    },
+    organizacao: {
+      justificativa: `Os perigos do Guia MTE ligados a este domínio (baixo controle, má gestão de mudanças, baixa clareza de papel) têm como consequência potencial ${T4}.`,
+      criterioRevisao:
+        "Rever S só se o responsável técnico identificar consequência potencial de outro nível da escala. Grau de exposição (ex.: baixo controle com alta exigência) altera P, não S.",
+    },
+    relacoes: {
+      justificativa: `O Guia MTE associa falta de suporte e maus relacionamentos no trabalho a ${T4}.`,
+      criterioRevisao:
+        "Rever S só se o responsável técnico identificar consequência potencial de outro nível da escala. Frequência dos conflitos altera P, não S. Indício de assédio é tratado em Comportamentos ofensivos.",
+    },
+    interface: {
+      justificativa: `Interferência do trabalho na vida pessoal, enquadrada tecnicamente em sobrecarga; o Guia MTE associa sobrecarga a ${T4}.`,
+      criterioRevisao:
+        "S4 vale enquanto o enquadramento em sobrecarga for confirmado em campo; se o perigo de origem for outro, adotar o nível da consequência potencial desse perigo.",
+    },
+    saude: {
+      justificativa:
+        "Indicador complementar de efeitos à saúde, não perigo ocupacional nem diagnóstico. S4 é o nível do desfecho que o indicador sinaliza (transtornos psicológicos) e serve só para classificar a linha; não comprova transtorno mental no grupo.",
+      criterioRevisao:
+        "Confirmar em campo o perigo de origem e classificar a linha pela consequência potencial desse perigo. Intensidade dos sintomas relatados altera P, não S.",
+    },
+    ofensivos: {
+      justificativa: `O Guia MTE associa assédio e eventos violentos ou traumáticos a ${T4}. S4 é a referência.`,
+      criterioRevisao:
+        "S5 (adoecimento grave) só se o responsável técnico identificar consequência potencial mais grave que transtorno mental, com justificativa registrada no PGR. Frequência ou confirmação de ocorrência alteram P, não S.",
+    },
   };
+
+// Domínio mapeado sem texto próprio (ex.: segurança, reconhecimento,
+// justiça): a correspondência é a mesma, pelo perigo do Guia.
+const JUSTIFICATIVA_MAPEADO = {
+  justificativa: `O Guia MTE associa o perigo relacionado a ${T4}.`,
+  criterioRevisao:
+    "Rever S só se o responsável técnico identificar consequência potencial de outro nível da escala. Exposição, frequência e controles alteram P, não S.",
+};
+
+const JUSTIFICATIVA_PENDENTE = {
+  justificativa:
+    "Domínio não mapeado ao Guia MTE: perigo e consequência potencial a identificar em campo. Sem S e sem classificação P×S até essa identificação (avaliação técnica pendente).",
+  criterioRevisao:
+    "O responsável técnico identifica em campo o perigo e a consequência potencial e só então atribui S pelo nível correspondente da escala; exposição e frequência alteram P, não S.",
+};
+
+/**
+ * Tabela do anexo "Fundamentação da severidade": uma linha por domínio do
+ * instrumento aplicado. Perigo e consequência vêm de `mteParaDim`, a mesma
+ * fonte do inventário, para as duas tabelas nunca divergirem.
+ */
+export function fundamentacaoSeveridade(
+  dims: ReadonlyArray<{ id: string; title: string }>,
+): FundamentacaoSeveridade[] {
+  return dims.map((d) => {
+    const mte = mteParaDim(d.id);
+    const severidade = severidadeDaDimensao(d.id);
+    const canonica = dimensaoCanonica(d.id);
+    const just =
+      severidade === null || !canonica
+        ? JUSTIFICATIVA_PENDENTE
+        : (JUSTIFICATIVA_SEVERIDADE[canonica] ?? JUSTIFICATIVA_MAPEADO);
+    return {
+      dominio: d.title,
+      canonico: canonica,
+      perigo: mte.perigo,
+      consequencia: mte.consequencia,
+      severidade,
+      nivelEscala:
+        severidade === null
+          ? "Avaliação técnica pendente"
+          : `${severidade} — ${ESCALA_SEVERIDADE[severidade]}`,
+      ...just,
+      ...(/dort/i.test(mte.consequencia) ? { tratamentoDort: NOTA_DORT } : {}),
+    };
+  });
 }
 
 // ----- Classificação das medidas existentes (NR-01 / GRO-PGR) -----
@@ -756,13 +944,18 @@ export type AepDataset = {
     abrangidos?: number; // total nos GES avaliados
   };
   fatoresGerais: LinhaFator[];
+  /** Domínios de referência que o instrumento aplicado não contém. */
+  dominiosNaoContemplados: string[];
+  /** Severidade adotada por domínio do instrumento, com justificativa. */
+  fundamentacaoSeveridade: FundamentacaoSeveridade[];
   setores: LinhaSetorAep[];
   top10: LinhaFator[];
   setorMaisCritico?: LinhaSetorAep;
   contagemNiveis: Record<NivelRisco, number>;
   imp: {
-    score: number;
-    nivel: "Saudável" | "Atenção" | "Vulnerável" | "Crítico";
+    /** `null` = nenhum fator classificável: sem índice (não é "saudável"). */
+    score: number | null;
+    nivel: "Saudável" | "Atenção" | "Vulnerável" | "Crítico" | "Avaliação pendente";
     cor: [number, number, number];
     emoji: string;
   };
@@ -793,9 +986,11 @@ export function assertAgrupamentoGesAplicado(data: AepDataset): void {
 // 100 = ambiente saudável; 0 = ambiente crítico. Baseado na média ponderada
 // do valor de risco (P×S) dos fatores avaliados.
 export function calcularIMP(fatores: LinhaFator[]): AepDataset["imp"] {
-  const validos = fatores.filter((f) => f.n > 0);
+  const validos = fatores.filter(classificavel);
+  // Sem fator classificável não há índice: ausência de dados ou só domínios
+  // não mapeados não significa ambiente saudável.
   if (validos.length === 0) {
-    return { score: 100, nivel: "Saudável", cor: [0, 184, 148], emoji: "🟢" };
+    return { score: null, nivel: "Avaliação pendente", cor: [156, 163, 175], emoji: "⚪" };
   }
   const media = validos.reduce((a, f) => a + f.risco.valor, 0) / validos.length;
   // 1 = melhor, 25 = pior → score 100..0
@@ -940,9 +1135,10 @@ export function buildAepDataset(opts: {
       dim: d,
       scorePct,
       prob,
-      sev,
+      sev: sev ?? 0,
+      pendente: sev === null,
       n: scores.length,
-      risco: classificarRisco(prob, sev),
+      risco: classificarRisco(prob, sev ?? 0),
       classifPsico: classifPsicoFromPct(scorePct),
     };
   });
@@ -1001,17 +1197,27 @@ export function buildAepDataset(opts: {
         dim: d,
         scorePct,
         prob,
-        sev,
+        sev: sev ?? 0,
+        pendente: sev === null,
         n: scores.length,
-        risco: classificarRisco(prob, sev),
+        risco: classificarRisco(prob, sev ?? 0),
         classifPsico: classifPsicoFromPct(scorePct),
       };
     });
-    const fatoresValidos = fatores.filter((f) => f.n > 0);
-    const fatorPrincipal = (fatoresValidos.length ? fatoresValidos : fatores).reduce((a, b2) =>
-      b2.risco.valor > a.risco.valor ? b2 : a,
-    );
-    const riscoMaior = fatorPrincipal.risco;
+    // Só domínio mapeado e respondido concorre a fator principal. Sem nenhum,
+    // o GES fica pendente: nada de principal "artificial" com P×S = 0.
+    // Empate de P×S (comum desde que todos os domínios têm S4): vence o maior
+    // percentual, não a ordem do questionário.
+    const fatoresValidos = fatores.filter(classificavel);
+    const fatorPrincipal = fatoresValidos.length
+      ? fatoresValidos.reduce((a, b2) =>
+          b2.risco.valor > a.risco.valor ||
+          (b2.risco.valor === a.risco.valor && b2.scorePct > a.scorePct)
+            ? b2
+            : a,
+        )
+      : null;
+    const riscoMaior = fatorPrincipal?.risco ?? null;
     const funcMap = new Map<string, number>();
     arr.forEach((r) => {
       const f = r.cargo?.trim();
@@ -1056,18 +1262,18 @@ export function buildAepDataset(opts: {
     ...setores.flatMap((s) =>
       s.fatores.map((f) => ({ ...f, dim: { ...f.dim, title: `${f.dim.title} — ${s.label}` } })),
     ),
-  ].filter((f) => f.n > 0);
+  ].filter(classificavel);
   const top10 = [...todos]
     .sort((a, b) => b.risco.valor - a.risco.valor || b.scorePct - a.scorePct)
     .slice(0, 10);
 
   const contagem: Record<NivelRisco, number> = { Baixo: 0, Médio: 0, Alto: 0, Crítico: 0 };
   fatoresGerais.forEach((f) => {
-    if (f.n > 0) contagem[f.risco.nivel] += 1;
+    if (classificavel(f)) contagem[f.risco.nivel] += 1;
   });
   setores.forEach((s) =>
     s.fatores.forEach((f) => {
-      if (f.n > 0) contagem[f.risco.nivel] += 1;
+      if (classificavel(f)) contagem[f.risco.nivel] += 1;
     }),
   );
 
@@ -1181,9 +1387,13 @@ export function buildAepDataset(opts: {
     },
     rascunho: opts.rascunho ?? false,
     fatoresGerais,
+    dominiosNaoContemplados: dominiosNaoContemplados(dims),
+    fundamentacaoSeveridade: fundamentacaoSeveridade(dims),
     setores,
     top10,
-    setorMaisCritico: [...setores].sort((a, b) => b.riscoMaior.valor - a.riscoMaior.valor)[0],
+    setorMaisCritico: setores
+      .filter((x) => x.riscoMaior)
+      .sort((a, b) => b.riscoMaior!.valor - a.riscoMaior!.valor)[0],
     contagemNiveis: contagem,
     imp: calcularIMP(fatoresGerais),
     gesCadastrados,

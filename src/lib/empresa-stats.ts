@@ -1,6 +1,7 @@
 import { DIMENSIONS, dimensionRiskScoreOuNulo, type Dimension } from "./copsoq";
 import { severidadeFromScore, type Severidade } from "./recomendacoes";
 import {
+  AVALIACAO_PENDENTE,
   SEVERIDADE_DIM,
   faixaPxS,
   probFromScorePct,
@@ -29,7 +30,23 @@ const COR_FAIXA: Record<ReturnType<typeof faixaPxS>, string> = {
   TRIVIAL: "#86efac",
 };
 
-export function classifyRisco(p: Nivel, s: Nivel) {
+/** Texto do selo de risco nas telas: "12 — MODERADO" ou a pendência. */
+export function rotuloRisco(r: { nivel: number; label: string }): string {
+  return r.label === AVALIACAO_PENDENTE ? "Avaliação técnica pendente" : `${r.nivel} — ${r.label}`;
+}
+
+/** Cinza neutro: domínio não mapeado não tem faixa (avaliação pendente). */
+export const COR_PENDENTE = "#9ca3af";
+
+export function classifyRisco(
+  p: Nivel,
+  s: Nivel | null,
+): {
+  nivel: number;
+  label: ReturnType<typeof faixaPxS> | typeof AVALIACAO_PENDENTE;
+  color: string;
+} {
+  if (s === null) return { nivel: 0, label: AVALIACAO_PENDENTE, color: COR_PENDENTE };
   const r = p * s;
   const label = faixaPxS(r);
   return { nivel: r, label, color: COR_FAIXA[label] };
@@ -82,7 +99,7 @@ export type DimAgg = {
   score: number;
   severidade: Severidade;
   prob: Nivel;
-  sev: Nivel;
+  sev: Nivel | null;
   risco: ReturnType<typeof classifyRisco>;
   n: number;
 };
