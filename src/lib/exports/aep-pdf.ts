@@ -24,6 +24,7 @@ import {
   MTE_MAPA,
   assertAgrupamentoGesAplicado,
   rotuloNivelPxS,
+  NOTA_SEPARACAO_P_S,
 } from "./aep-data";
 
 async function urlToDataUrl(url: string): Promise<string> {
@@ -1701,7 +1702,8 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
         "A severidade (S) não é medida pelo questionário: é uma referência metodológica do PSICOSAFETY " +
           "por domínio, ligada à gravidade da possível consequência do perigo relacionado. Não é parâmetro " +
           "universal. O responsável técnico deve revisá-la conforme o perigo e a consequência efetivamente " +
-          "identificados em campo e registrar a alteração no PGR.",
+          "identificados em campo e registrar a alteração no PGR. " +
+          NOTA_SEPARACAO_P_S,
       );
       autoTable(doc, {
         startY: y,

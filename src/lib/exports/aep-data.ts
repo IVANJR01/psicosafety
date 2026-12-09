@@ -722,6 +722,15 @@ export type FundamentacaoSeveridade = {
   criterioRevisao: string;
 };
 
+/**
+ * Regra de revisão comum a todos os domínios (Anexo II). S é a gravidade da
+ * consequência potencial; frequência, duração da exposição e controles
+ * existentes entram na Probabilidade. Misturar os dois faria a mesma
+ * exposição contar duas vezes no P×S.
+ */
+export const NOTA_SEPARACAO_P_S =
+  "A severidade (S) expressa a gravidade da consequência potencial. Frequência, duração da exposição e controles existentes alteram a Probabilidade (P), não a Severidade.";
+
 // Justificativa e critério de revisão por domínio. A severidade é referência
 // do método, não medida do questionário: o responsável técnico revisa conforme
 // o perigo e a consequência confirmados em campo.
@@ -731,36 +740,37 @@ const JUSTIFICATIVA_SEVERIDADE: Record<string, { justificativa: string; criterio
       justificativa:
         "Sobrecarga e ritmo excessivo: consequência possível de transtorno mental e DORT, em geral reversível com ajuste na organização do trabalho.",
       criterioRevisao:
-        "Elevar se a validação em campo mostrar jornadas prolongadas recorrentes ou agravos registrados; reduzir se a exposição for eventual.",
+        "Rever S só se a validação em campo indicar consequência potencial mais ou menos grave que a de referência. Duração, frequência da exposição e controles alteram P, não S.",
     },
     organizacao: {
       justificativa:
         "Baixa autonomia, papéis pouco claros e má gestão de mudanças: consequência possível de menor gravidade, reversível com ajuste organizacional.",
-      criterioRevisao: "Elevar se confirmado em campo baixo controle combinado com alta exigência.",
+      criterioRevisao:
+        "Elevar S só se a consequência potencial identificada em campo for mais grave que a de referência. Grau de exposição (ex.: baixo controle com alta exigência) altera P, não S.",
     },
     relacoes: {
       justificativa:
         "Falhas de apoio, comunicação e relacionamento: consequência possível de menor gravidade, reversível com ação gerencial.",
       criterioRevisao:
-        "Elevar se a apuração indicar conflito grave ou isolamento; indício de assédio é tratado em Comportamentos ofensivos.",
+        "Elevar S só se a consequência potencial identificada em campo for mais grave que a de referência. Frequência dos conflitos altera P, não S. Indício de assédio é tratado em Comportamentos ofensivos (S5).",
     },
     interface: {
       justificativa:
         "Interferência do trabalho na vida pessoal, enquadrada tecnicamente em sobrecarga: mesma referência de Demandas no trabalho.",
       criterioRevisao:
-        "Confirmar em campo se a origem é sobrecarga; se for outro perigo, adotar a severidade desse perigo.",
+        "Confirmar em campo o perigo de origem e adotar a severidade da consequência potencial desse perigo (sobrecarga = 3).",
     },
     saude: {
       justificativa:
         "Indicador de efeito (estresse, esgotamento, sono, percepção de saúde): sinaliza consequência possivelmente em curso. É referência de método, não diagnóstico, e não comprova transtorno mental no grupo.",
       criterioRevisao:
-        "Adotar a severidade do perigo de origem confirmado em campo (ex.: sobrecarga = 3). Manter 4 somente se a validação indicar agravo à saúde relacionado ao trabalho.",
+        "Adotar a severidade da consequência potencial do perigo de origem confirmado em campo (ex.: sobrecarga = 3). Manter 4 só se a validação indicar consequência potencial mais grave relacionada ao trabalho.",
     },
     ofensivos: {
       justificativa:
         "Assédio, violência e humilhação podem causar dano psíquico grave mesmo em evento isolado; a gravidade não depende da frequência.",
       criterioRevisao:
-        "Reduzir somente se a apuração em campo afastar a ocorrência; manter diante de relato ou denúncia.",
+        "Manter S5: a gravidade da consequência potencial não diminui pela ausência de ocorrência confirmada, que altera P, não S.",
     },
   };
 
@@ -768,7 +778,7 @@ const JUSTIFICATIVA_PADRAO = {
   justificativa:
     "Domínio fora da tabela de referência: severidade moderada por precaução, para não subestimar o risco.",
   criterioRevisao:
-    "O responsável técnico define a severidade conforme o perigo confirmado em campo.",
+    "O responsável técnico define S pela consequência potencial do perigo confirmado em campo; exposição e frequência alteram P, não S.",
 };
 
 /**

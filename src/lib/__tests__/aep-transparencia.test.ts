@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { DIMENSIONS } from "@/lib/copsoq";
 import { SEVERIDADE_DIM, SEVERIDADE_PADRAO, faixaPxS } from "@/lib/risco-matriz";
 import {
+  NOTA_SEPARACAO_P_S,
   buildAepDataset,
   dominiosNaoContemplados,
   fundamentacaoSeveridade,
@@ -137,5 +138,41 @@ describe("3. fundamentação da severidade", () => {
     expect(ds.fundamentacaoSeveridade.map((l) => l.dominio)).toEqual(
       semDemandas.map((d) => d.title),
     );
+  });
+});
+
+describe("3b. Anexo II não mistura Severidade (S) com Probabilidade (P)", () => {
+  const linhas = [
+    ...fundamentacaoSeveridade(DIMENSIONS),
+    ...fundamentacaoSeveridade([{ id: "xyz", title: "Domínio novo" }]),
+  ];
+  // Fatores de exposição: pertencem a P.
+  const FATOR_DE_P = /exposi|frequ|eventual|recorr|ocorr|jornada|control/i;
+
+  it("todo critério de revisão fala da consequência potencial", () => {
+    for (const l of linhas) expect(l.criterioRevisao).toMatch(/consequência potencial/i);
+  });
+
+  it("nenhum critério manda subir ou baixar S por exposição, frequência ou ocorrência", () => {
+    for (const l of linhas) {
+      // Cada frase que cita um fator de exposição tem de atribuí-lo a P.
+      for (const frase of l.criterioRevisao.split(/(?<=[.;])\s+/)) {
+        if (FATOR_DE_P.test(frase)) expect(frase, l.dominio).toMatch(/altera(m)? P, não S/);
+      }
+      expect(l.criterioRevisao).not.toMatch(/reduzir se a exposi/i);
+      expect(l.criterioRevisao).not.toMatch(/afastar a ocorrência/i);
+    }
+  });
+
+  it("Comportamentos ofensivos mantém S5 sem ocorrência confirmada", () => {
+    const l = linhas.find((x) => x.dominio === "Comportamentos ofensivos")!;
+    expect(l.severidade).toBe(5);
+    expect(l.criterioRevisao).toMatch(/^Manter S5/);
+    expect(l.criterioRevisao).not.toMatch(/^Reduzir/);
+  });
+
+  it("a nota do anexo declara a regra: exposição e controles alteram P, não S", () => {
+    expect(NOTA_SEPARACAO_P_S).toMatch(/consequência potencial/);
+    expect(NOTA_SEPARACAO_P_S).toMatch(/alteram a Probabilidade \(P\), não a Severidade/);
   });
 });
