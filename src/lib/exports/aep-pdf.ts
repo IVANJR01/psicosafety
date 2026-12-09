@@ -10,6 +10,7 @@ import { carregarJsPdf } from "@/lib/pdf-loader";
 import { toast } from "sonner";
 import { getRecomendacoes } from "@/lib/recomendacoes";
 import { DIMENSIONS } from "@/lib/copsoq";
+import { MIN_RESPOSTAS_GES } from "@/lib/anonimato";
 import {
   type AepDataset,
   type LinhaFator,
@@ -541,6 +542,43 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
       ACCENT,
     );
 
+    // ---- Anonimato: GES com poucas respostas não têm resultado próprio ----
+    // Num GES com 1 ou 2 respondentes, o "resultado do GES" é a resposta de uma
+    // pessoa identificável (ex.: a única auxiliar de limpeza). Esses GES entram
+    // na média geral da empresa, mas não aparecem com resultado próprio nas
+    // seções 07, 09 e 10; o relatório lista quais são e recomenda agrupá-los.
+    const setoresDivulgaveis = data.setores.filter((s) => s.n >= MIN_RESPOSTAS_GES);
+    const setoresAmostraInsuficiente = data.setores.filter((s) => s.n < MIN_RESPOSTAS_GES);
+    const notaAmostraInsuficiente = setoresAmostraInsuficiente.length
+      ? `Amostra insuficiente — ${setoresAmostraInsuficiente
+          .map(
+            (s) =>
+              `${formatLabelGes(s.label).replace(/\n/g, " ")} (${s.n} resposta${s.n === 1 ? "" : "s"})`,
+          )
+          .join(
+            "; ",
+          )}: para preservar o anonimato, GES com menos de ${MIN_RESPOSTAS_GES} respostas ` +
+        "não têm resultado próprio neste relatório; suas respostas entram apenas na média geral da " +
+        "empresa. Recomenda-se agrupá-los a GES de exposição similar e reemitir o relatório."
+      : "";
+
+    // ---- Fatores lançados no Inventário / Plano por GES ----
+    // O fator principal (maior %) e, quando ele não tem perigo correspondente no
+    // Guia MTE (ex.: Saúde e bem-estar, indicador complementar), também o fator
+    // de maior % que tem perigo identificado. Antes só o principal entrava, e um
+    // GES inteiro podia ficar sem nenhum perigo classificado ("A avaliar").
+    const semPerigoMte = (f: (typeof data.fatoresGerais)[number]) =>
+      /perigo a identificar em campo/i.test(mteParaDim(f.dim.id, f.risco.nivel).perigo);
+    const fatoresDoInventario = (st: (typeof data.setores)[number]) => {
+      const fp = st.fatorPrincipal;
+      if (!fp || fp.n === 0) return [];
+      if (!semPerigoMte(fp)) return [fp];
+      const alt = st.fatores
+        .filter((f) => f.n > 0 && f.dim.id !== fp.dim.id && !semPerigoMte(f))
+        .sort((a, b) => b.scorePct - a.scorePct)[0];
+      return alt ? [fp, alt] : [fp];
+    };
+
     // ============== 05. GES / SETORES / FUNÇÕES ==============
     sectionTitle("Caracterização dos GES / Setores / Funções Avaliadas");
     paragraph(
@@ -610,6 +648,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
           "recorte preliminar, recomendando validação complementar quando houver maior número de trabalhadores no setor.",
         9,
       );
+      if (notaAmostraInsuficiente) paragraph(notaAmostraInsuficiente, 9);
     }
 
     // (Removido: tabela "Setores cadastrados sem avaliação dentro dos GES avaliados".
@@ -752,7 +791,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
       })
       .slice(0, 5);
     const classifRank: Record<string, number> = { CRÍTICO: 4, ALTO: 3, MÉDIO: 2, BAIXO: 1 };
-    const setoresCriticos = [...data.setores]
+    const setoresCriticos = [...setoresDivulgaveis]
       .filter((s) => {
         const c = (s.fatorPrincipal?.classifPsico ?? "").toUpperCase();
         return c && c !== "BAIXO";
@@ -776,7 +815,9 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
             `${f.scorePct}%`,
             f.classifPsico.toUpperCase(),
           ])
-        : [["—", "Sem dados no recorte", "—", "—"]],
+        : fatoresValidos.length
+          ? [["—", "Nenhum domínio acima de BAIXO na média geral", "—", "—"]]
+          : [["—", "Sem dados no recorte", "—", "—"]],
       headStyles: { fillColor: ACCENT, textColor: 255, fontSize: 9, halign: "center" },
       styles: { fontSize: 9, cellPadding: 4 },
       columnStyles: {
@@ -833,6 +874,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
     });
     y = (doc as any).lastAutoTable.finalY + 14;
 
+    if (notaAmostraInsuficiente) paragraph(notaAmostraInsuficiente, 9);
     paragraph(
       "As recomendações preventivas detalhadas e o plano de ação estão apresentados na seção 10 — Plano de Ação Recomendado, elaborado a partir do Inventário de Riscos Ocupacionais para o PGR.",
     );
@@ -1170,35 +1212,35 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
     };
 
     // Linhas por GES/Função (preferencial)
-    if (data.setores.length > 0) {
-      data.setores.forEach((s) => {
-        const fp = s.fatorPrincipal;
-        if (!fp || fp.n === 0) return;
-        const mte = mteParaDim(fp.dim.id, fp.risco.nivel);
-        // Uma função por linha → autoTable nunca precisa quebrar dentro da palavra.
-        const funcoesTxt =
-          dedupFuncoesInv(s.funcoes)
-            .map((f) => protectWords(f))
-            .join("\n") || "—";
-        const controleTxt = textoControleParaLinha(s.setor, fp.dim.id);
-        const semPerigo = perigoNaoIdentificado(mte);
-        invBody.push([
-          formatLabelGes(s.label),
-          funcoesTxt,
-          protectWords(fp.dim.title),
-          protectWords(mte.agente),
-          protectWords(mte.perigo),
-          protectWords(mte.consequencia),
-          protectWords(controleTxt),
-          semPerigo ? SEM_VALOR : String(fp.prob),
-          semPerigo ? SEM_VALOR : String(fp.sev),
-          semPerigo ? A_AVALIAR : fp.risco.nivel5,
-        ]);
+    if (setoresDivulgaveis.length > 0) {
+      setoresDivulgaveis.forEach((s) => {
+        fatoresDoInventario(s).forEach((fp) => {
+          const mte = mteParaDim(fp.dim.id, fp.risco.nivel);
+          // Uma função por linha → autoTable nunca precisa quebrar dentro da palavra.
+          const funcoesTxt =
+            dedupFuncoesInv(s.funcoes)
+              .map((f) => protectWords(f))
+              .join("\n") || "—";
+          const controleTxt = textoControleParaLinha(s.setor, fp.dim.id);
+          const semPerigo = perigoNaoIdentificado(mte);
+          invBody.push([
+            formatLabelGes(s.label),
+            funcoesTxt,
+            protectWords(fp.dim.title),
+            protectWords(mte.agente),
+            protectWords(mte.perigo),
+            protectWords(mte.consequencia),
+            protectWords(controleTxt),
+            semPerigo ? SEM_VALOR : String(fp.prob),
+            semPerigo ? SEM_VALOR : String(fp.sev),
+            semPerigo ? A_AVALIAR : fp.risco.nivel5,
+          ]);
+        });
       });
     }
 
-    // Linhas consolidadas — APENAS quando não há dados por GES / Setores no recorte.
-    if (data.setores.length === 0) {
+    // Linhas consolidadas — APENAS quando nenhum GES tem resultado divulgável.
+    if (setoresDivulgaveis.length === 0) {
       fatoresValidos.forEach((f) => {
         const mte = mteParaDim(f.dim.id, f.risco.nivel);
         const semPerigo = perigoNaoIdentificado(mte);
@@ -1242,7 +1284,9 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
     doc.setFontSize(9);
     doc.setTextColor(80, 80, 80);
     const introLines = doc.splitTextToSize(
-      "Resultado técnico final da AEP para integração direta ao Inventário de Riscos do PGR. Cada linha representa um risco psicossocial reconhecido no recorte avaliado, com a nomenclatura do Guia MTE.",
+      "Resultado técnico final da AEP para integração direta ao Inventário de Riscos do PGR. Cada linha representa um risco psicossocial reconhecido no recorte avaliado, com a nomenclatura do Guia MTE. " +
+        "Quando o domínio de maior percentual do GES não tem perigo correspondente no Guia (indicador complementar), o GES recebe também a linha do domínio de maior percentual com perigo identificado." +
+        (notaAmostraInsuficiente ? " " + notaAmostraInsuficiente : ""),
       lwPageW - margin * 2,
     );
     doc.text(introLines, margin, 84);
@@ -1345,35 +1389,38 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
 
       const ordem: NivelRisco[] = ["Crítico", "Alto", "Médio", "Baixo"];
       const planoBody: any[] = [];
+      // Linhas sem perigo identificado ("A avaliar") vão para o fim do plano:
+      // não têm prioridade definida e não devem aparecer acima das que têm.
+      const planoAvaliar: typeof planoBody = [];
       ordem.forEach((nivel) => {
         // Prioridade e prazo seguem o Nível de Risco PGR do Inventário
-        data.setores.forEach((s) => {
-          const fp = s.fatorPrincipal;
-          if (!fp || fp.n === 0) return;
-          const nivelPgr: NivelRisco = fp.risco.nivel;
-          if (nivelPgr !== nivel) return;
-          const mte = mteParaDim(fp.dim.id, nivelPgr);
-          const acoes = getRecomendacoes(fp.dim.id, fp.scorePct);
-          const acaoBase = acoes.length
-            ? acoes
-                .slice(0, 2)
-                .map((a) => "• " + a.titulo)
-                .join("\n")
-            : "Monitorar";
-          // Perigo ainda não identificado: o Inventário imprime "A avaliar" no
-          // nível de risco, então o plano não pode dar prazo e prioridade por
-          // esse nível (antes saía "Imediato / 1ª — Imediata" ao lado de uma
-          // linha que o próprio relatório diz não ter classificado).
-          const semPerigo = /perigo a identificar em campo/i.test(mte.perigo);
-          planoBody.push([
-            formatLabelGes(s.label),
-            mte.perigo,
-            acaoBase,
-            semPerigo ? "Após identificar o perigo em campo" : NIVEL_PRAZO[nivelPgr],
-            semPerigo ? "A avaliar" : NIVEL_PRIORIDADE[nivelPgr],
-          ]);
+        setoresDivulgaveis.forEach((s) => {
+          fatoresDoInventario(s).forEach((fp) => {
+            const nivelPgr: NivelRisco = fp.risco.nivel;
+            if (nivelPgr !== nivel) return;
+            const mte = mteParaDim(fp.dim.id, nivelPgr);
+            const acoes = getRecomendacoes(fp.dim.id, fp.scorePct);
+            const acaoBase = acoes.length
+              ? acoes
+                  .slice(0, 2)
+                  .map((a) => "• " + a.titulo)
+                  .join("\n")
+              : "Monitorar";
+            // Perigo ainda não identificado: o Inventário imprime "A avaliar" no
+            // nível de risco, então o plano não pode dar prazo e prioridade por
+            // esse nível (antes saía "Imediato / 1ª — Imediata" ao lado de uma
+            // linha que o próprio relatório diz não ter classificado).
+            const semPerigo = /perigo a identificar em campo/i.test(mte.perigo);
+            (semPerigo ? planoAvaliar : planoBody).push([
+              formatLabelGes(s.label),
+              mte.perigo,
+              acaoBase,
+              semPerigo ? "Após identificar o perigo em campo" : NIVEL_PRAZO[nivelPgr],
+              semPerigo ? "A avaliar" : NIVEL_PRIORIDADE[nivelPgr],
+            ]);
+          });
         });
-        if (data.setores.length === 0) {
+        if (setoresDivulgaveis.length === 0) {
           fatoresValidos
             .filter((f) => f.risco.nivel === nivel)
             .forEach((f) => {
@@ -1395,6 +1442,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
             });
         }
       });
+      planoBody.push(...planoAvaliar);
 
       // Cinco colunas. Saíram quatro que não informavam nada:
       //   Item        — numeração decorativa; o GES já identifica a linha

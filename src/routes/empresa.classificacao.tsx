@@ -16,6 +16,7 @@ import {
   classifyRisco,
   probFromScore,
 } from "@/lib/empresa-stats";
+import { MIN_RESPOSTAS_GES } from "@/lib/anonimato";
 import { severidadeDaDimensao, type Nivel } from "@/lib/risco-matriz";
 import { DIMENSIONS } from "@/lib/copsoq";
 
@@ -124,45 +125,53 @@ function ClassificacaoEmpresa() {
                     <h3 className="font-semibold">{s.setor}</h3>
                     <span className="text-xs text-muted-foreground">{s.n} resposta(s)</span>
                   </div>
-                  <div className="overflow-x-auto">
-                    <Table>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead>Dimensão</TableHead>
-                          <TableHead className="w-20 text-right">Score</TableHead>
-                          <TableHead>Risco (P×S)</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {s.porDim.map((d) => {
-                          const dim = DIMENSIONS.find((x) => x.id === d.dimId)!;
-                          const p = probFromScore(d.score);
-                          const sev = severidadeDaDimensao(d.dimId);
-                          const risco = classifyRisco(p, sev);
-                          return (
-                            <TableRow key={d.dimId}>
-                              <TableCell className="font-medium">{dim.title}</TableCell>
-                              <TableCell className="text-right font-mono">
-                                {d.n > 0 ? `${d.score}%` : "—"}
-                              </TableCell>
-                              <TableCell>
-                                {d.n > 0 ? (
-                                  <span
-                                    className="px-2 py-0.5 rounded-full text-xs font-bold text-white"
-                                    style={{ background: risco.color }}
-                                  >
-                                    {risco.nivel} — {risco.label}
-                                  </span>
-                                ) : (
-                                  <span className="text-xs text-muted-foreground">Sem dados</span>
-                                )}
-                              </TableCell>
-                            </TableRow>
-                          );
-                        })}
-                      </TableBody>
-                    </Table>
-                  </div>
+                  {s.amostraInsuficiente ? (
+                    <p className="text-sm text-muted-foreground rounded-md bg-secondary px-3 py-2">
+                      Amostra insuficiente (menos de {MIN_RESPOSTAS_GES} respostas). Para preservar
+                      o anonimato, o resultado deste setor não é exibido; as respostas entram só na
+                      classificação geral acima.
+                    </p>
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <Table>
+                        <TableHeader>
+                          <TableRow>
+                            <TableHead>Dimensão</TableHead>
+                            <TableHead className="w-20 text-right">Score</TableHead>
+                            <TableHead>Risco (P×S)</TableHead>
+                          </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                          {s.porDim.map((d) => {
+                            const dim = DIMENSIONS.find((x) => x.id === d.dimId)!;
+                            const p = probFromScore(d.score);
+                            const sev = severidadeDaDimensao(d.dimId);
+                            const risco = classifyRisco(p, sev);
+                            return (
+                              <TableRow key={d.dimId}>
+                                <TableCell className="font-medium">{dim.title}</TableCell>
+                                <TableCell className="text-right font-mono">
+                                  {d.n > 0 ? `${d.score}%` : "—"}
+                                </TableCell>
+                                <TableCell>
+                                  {d.n > 0 ? (
+                                    <span
+                                      className="px-2 py-0.5 rounded-full text-xs font-bold text-white"
+                                      style={{ background: risco.color }}
+                                    >
+                                      {risco.nivel} — {risco.label}
+                                    </span>
+                                  ) : (
+                                    <span className="text-xs text-muted-foreground">Sem dados</span>
+                                  )}
+                                </TableCell>
+                              </TableRow>
+                            );
+                          })}
+                        </TableBody>
+                      </Table>
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
