@@ -547,7 +547,11 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
     // de maior % que tem perigo identificado. Antes só o principal entrava, e um
     // GES inteiro podia ficar sem nenhum perigo classificado ("A avaliar").
     const semPerigoMte = (f: (typeof data.fatoresGerais)[number]) =>
-      /perigo a identificar em campo/i.test(mteParaDim(f.dim.id, f.risco.nivel).perigo);
+      /perigo de origem a confirmar em campo/i.test(mteParaDim(f.dim.id, f.risco.nivel).perigo);
+    // GES com poucas respostas: resultado avaliado normalmente, com anotação.
+    const rotuloGes = (st: (typeof data.setores)[number]) =>
+      formatLabelGes(st.label) +
+      (st.n < 3 ? `\n(${st.n} resposta${st.n === 1 ? "" : "s"} — amostra reduzida)` : "");
     const fatoresDoInventario = (st: (typeof data.setores)[number]) => {
       const fp = st.fatorPrincipal;
       if (!fp || fp.n === 0) return [];
@@ -1088,10 +1092,10 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
     // Quebra explícita antes de "validar em campo" para nunca cortar a palavra.
     const CONTROLE_PADRAO = "Controle não evidenciado no momento da avaliação —\nvalidar em campo.";
 
-    // Linha sem perigo identificado (Saúde e Bem-estar, domínio não mapeado):
-    // não se classifica o risco de um perigo que ainda não se nomeou. Imprimir
-    // "MODERADO" ao lado de "perigo a identificar em campo" seria classificar o
-    // que não foi identificado.
+    // Saúde e Bem-estar e domínios não mapeados agora são classificados (P × S)
+    // com o texto "perigo de origem a confirmar em campo" — a pedido do usuário,
+    // nenhuma linha fica sem avaliação. O ramo "A avaliar" abaixo só volta a
+    // valer se algum perigo vier com "perigo a identificar em campo".
     //
     // P e S ficam com travessão, não com "A avaliar": essas colunas têm 14pt,
     // largura de um dígito, e o texto quebrava letra a letra ("A / av / ali /
@@ -1201,7 +1205,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
           const controleTxt = textoControleParaLinha(s.setor, fp.dim.id);
           const semPerigo = perigoNaoIdentificado(mte);
           invBody.push([
-            formatLabelGes(s.label),
+            rotuloGes(s),
             funcoesTxt,
             protectWords(fp.dim.title),
             protectWords(mte.agente),
@@ -1262,7 +1266,8 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
     doc.setTextColor(80, 80, 80);
     const introLines = doc.splitTextToSize(
       "Resultado técnico final da AEP para integração direta ao Inventário de Riscos do PGR. Cada linha representa um risco psicossocial reconhecido no recorte avaliado, com a nomenclatura do Guia MTE. " +
-        "Quando o domínio de maior percentual do GES não tem perigo correspondente no Guia (indicador complementar), o GES recebe também a linha do domínio de maior percentual com perigo identificado.",
+        "Saúde e bem-estar é um indicador de efeitos à saúde: a linha é classificada pela matriz (P pelo percentual × S da dimensão) e o perigo de origem deve ser confirmado em campo; por isso o GES recebe também a linha do domínio de maior percentual com perigo do Guia. " +
+        'GES com menos de 3 respostas trazem a anotação "amostra reduzida": o resultado é avaliado normalmente, mas reflete a percepção de poucas pessoas e deve ser validado em campo.',
       lwPageW - margin * 2,
     );
     doc.text(introLines, margin, 84);
@@ -1388,7 +1393,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
             // linha que o próprio relatório diz não ter classificado).
             const semPerigo = /perigo a identificar em campo/i.test(mte.perigo);
             (semPerigo ? planoAvaliar : planoBody).push([
-              formatLabelGes(s.label),
+              rotuloGes(s),
               mte.perigo,
               acaoBase,
               semPerigo ? "Após identificar o perigo em campo" : NIVEL_PRAZO[nivelPgr],
