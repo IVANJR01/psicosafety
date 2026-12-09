@@ -16,8 +16,17 @@ export type Acao = {
     | "Imediato"
     | "Curto prazo (até 30 dias)"
     | "Médio prazo (até 90 dias)"
-    | "Longo prazo (até 180 dias)";
+    | "Longo prazo (até 180 dias)"
+    | typeof PRAZO_INVESTIGACAO_SAUDE;
 };
+
+/**
+ * Prazo da investigação do perigo de origem de Saúde e bem-estar. Não é a
+ * prioridade do risco (essa segue o P×S): a investigação precisa estar
+ * concluída quando o inventário for validado, qualquer que seja a faixa.
+ */
+export const PRAZO_INVESTIGACAO_SAUDE =
+  "Até a validação do inventário (devolutiva técnica)" as const;
 
 export type RecomendacaoDim = {
   dimId: string;
@@ -43,6 +52,15 @@ const canalConfidencial = (prazo: Acao["prazo"]): Acao => ({
 /** Nota impressa sob o plano do AEP: o detalhe das medidas não cabe na tabela. */
 export const NOTA_MEDIDAS_COLETIVAS =
   "As medidas partem de indicadores coletivos e anônimos. A validação em campo é feita por avaliação das condições de trabalho, observação das tarefas e escuta protegida, sem identificação ou exposição de respostas individuais; em GES com poucas respostas, a escuta abrange toda a equipe da atividade. O acolhimento é voluntário, por canal confidencial, e eventual encaminhamento ao PCMSO segue o fluxo regular de saúde ocupacional, sem vinculação automática aos resultados do questionário.";
+
+/** Medida de Saúde e bem-estar definida pelo responsável técnico. */
+export const investigarOrigemSaude: Acao = {
+  titulo:
+    "Investigar e confirmar em campo o perigo de origem; reclassificar a linha pelo perigo identificado",
+  detalhe:
+    "Entrevistas com a equipe e a liderança e observação das tarefas, sem identificar respondentes, para identificar o perigo de origem (sobrecarga, conflitos, assédio etc.), lançá-lo no inventário e reclassificar a linha. O indicador é coletivo e não é diagnóstico.",
+  prazo: PRAZO_INVESTIGACAO_SAUDE,
+};
 
 export const RECOMENDACOES: RecomendacaoDim[] = [
   {
@@ -241,25 +259,14 @@ export const RECOMENDACOES: RecomendacaoDim[] = [
   },
   {
     dimId: "saude",
+    // Indicador complementar: a primeira medida em qualquer faixa é confirmar
+    // o perigo de origem (Anexo II) e reclassificar a linha por ele. Antes,
+    // na faixa TOLERÁVEL, era "conversa de validação" em até 12 meses.
     acoes: {
-      baixo: [
-        {
-          titulo: "Conversa de validação com o GES",
-          detalhe:
-            "Ouvir a equipe para identificar se há fonte de desgaste no trabalho; registrar os temas sem identificar pessoas.",
-          prazo: "Longo prazo (até 180 dias)",
-        },
-      ],
-      moderado: [
-        {
-          titulo: "Roda de conversa sobre a origem do desgaste",
-          detalhe:
-            "Conversa com a equipe para identificar o que no trabalho gera desgaste; registrar os temas sem identificar pessoas.",
-          prazo: "Curto prazo (até 30 dias)",
-        },
-        canalConfidencial("Médio prazo (até 90 dias)"),
-      ],
+      baixo: [investigarOrigemSaude],
+      moderado: [investigarOrigemSaude, canalConfidencial("Médio prazo (até 90 dias)")],
       alto: [
+        investigarOrigemSaude,
         {
           titulo: "Programa de apoio ao empregado (PAE)",
           detalhe: "Canal confidencial de apoio psicológico, jurídico e financeiro.",
@@ -271,15 +278,7 @@ export const RECOMENDACOES: RecomendacaoDim[] = [
           prazo: "Curto prazo (até 30 dias)",
         },
       ],
-      critico: [
-        {
-          titulo: "Investigar em campo a origem do desgaste",
-          detalhe:
-            "Em até 30 dias, entrevistas com a equipe e a liderança para identificar o perigo de origem (sobrecarga, conflitos, assédio etc.) e lançá-lo no inventário. O indicador é coletivo e não é diagnóstico.",
-          prazo: "Curto prazo (até 30 dias)",
-        },
-        canalConfidencial("Imediato"),
-      ],
+      critico: [investigarOrigemSaude, canalConfidencial("Imediato")],
     },
   },
   {

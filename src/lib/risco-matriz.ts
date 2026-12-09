@@ -152,6 +152,22 @@ export function probFromScorePct(pct: number): Nivel {
   return 1;
 }
 
+/**
+ * Faixas de percentual → P, derivadas da própria `probFromScorePct` (varre
+ * 0–100), para o relatório nunca imprimir cortes diferentes dos calculados.
+ * O percentual do domínio é arredondado para inteiro antes da conversão.
+ */
+export function faixasProbabilidade(): { p: Nivel; min: number; max: number }[] {
+  const out: { p: Nivel; min: number; max: number }[] = [];
+  for (let pct = 0; pct <= 100; pct++) {
+    const p = probFromScorePct(pct);
+    const ult = out[out.length - 1];
+    if (ult && ult.p === p) ult.max = pct;
+    else out.push({ p, min: pct, max: pct });
+  }
+  return out;
+}
+
 export type FaixaPxS = "TRIVIAL" | "TOLERÁVEL" | "MODERADO" | "SUBSTANCIAL" | "INTOLERÁVEL";
 
 /**

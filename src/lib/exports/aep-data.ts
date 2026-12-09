@@ -711,6 +711,15 @@ export function dominiosNaoContemplados(
 export const MIN_RESPOSTAS_REPRESENTATIVAS = 3;
 
 /**
+ * Ressalva de amostra reduzida para o ranking executivo (seção 07): mesma
+ * regra do inventário (< 3 respostas). Vazio quando a amostra basta.
+ */
+export function notaAmostraReduzida(nRespostas: number): string {
+  if (nRespostas >= MIN_RESPOSTAS_REPRESENTATIVAS) return "";
+  return `${nRespostas} resposta${nRespostas === 1 ? "" : "s"} — resultado provisório`;
+}
+
+/**
  * Nível P×S como aparece no inventário. Com menos de 3 respostas a faixa
  * ganha a ressalva "provisório"; pontuação e faixa não mudam.
  */

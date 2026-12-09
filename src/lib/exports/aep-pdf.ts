@@ -8,7 +8,11 @@
 
 import { carregarJsPdf } from "@/lib/pdf-loader";
 import { toast } from "sonner";
-import { NOTA_MEDIDAS_COLETIVAS, getRecomendacoesPorFaixa } from "@/lib/recomendacoes";
+import {
+  NOTA_MEDIDAS_COLETIVAS,
+  PRAZO_INVESTIGACAO_SAUDE,
+  getRecomendacoesPorFaixa,
+} from "@/lib/recomendacoes";
 import { DIMENSIONS } from "@/lib/copsoq";
 import {
   type AepDataset,
@@ -27,8 +31,9 @@ import {
   NOTA_SEPARACAO_P_S,
   NOTA_DORT,
   NOTA_SAUDE_PROVISORIA,
+  notaAmostraReduzida,
 } from "./aep-data";
-import { ESCALA_SEVERIDADE, dimensaoCanonica } from "@/lib/risco-matriz";
+import { ESCALA_SEVERIDADE, dimensaoCanonica, faixasProbabilidade } from "@/lib/risco-matriz";
 
 async function urlToDataUrl(url: string): Promise<string> {
   const blob = await fetch(url).then((r) => r.blob());
@@ -864,7 +869,8 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
       body: setoresCriticos.length
         ? setoresCriticos.map((s, i) => [
             String(i + 1),
-            formatLabelGes(s.label),
+            formatLabelGes(s.label) +
+              (notaAmostraReduzida(s.n) ? `\n(${notaAmostraReduzida(s.n)})` : ""),
             s.fatorPrincipal?.dim.title ?? "—",
             s.fatorPrincipal ? `${Math.round(s.fatorPrincipal.scorePct)}%` : "—",
             (s.fatorPrincipal?.classifPsico ?? "—").toUpperCase(),
@@ -1069,6 +1075,22 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
       margin: { left: margin, right: margin },
     });
     y = (doc as any).lastAutoTable.finalY + 14;
+
+    // Conversão percentual → P gerada da função de cálculo (fonte única).
+    subTitle("Conversão do percentual de criticidade em Probabilidade (P)");
+    autoTable(doc, {
+      startY: y,
+      head: [["Percentual de criticidade do domínio", "Probabilidade"]],
+      body: faixasProbabilidade().map((f) => [`${f.min}–${f.max}%`, `P${f.p}`]),
+      headStyles: { fillColor: ACCENT, textColor: 255, fontSize: 9, halign: "center" },
+      styles: { fontSize: 9, cellPadding: 4, halign: "center" },
+      margin: { left: margin, right: margin },
+    });
+    y = (doc as any).lastAutoTable.finalY + 12;
+    paragraph(
+      "O percentual de cada domínio é arredondado para número inteiro antes da conversão.",
+      8.5,
+    );
 
     subTitle("Escala de Severidade (impacto à saúde ocupacional)");
     autoTable(doc, {
@@ -1459,7 +1481,9 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
                 ? "Após identificar o perigo em campo"
                 : trivial
                   ? "Próximo ciclo do PGR"
-                  : NIVEL_PRAZO[nivelPgr],
+                  : dimensaoCanonica(fp.dim.id) === "saude"
+                    ? PRAZO_INVESTIGACAO_SAUDE
+                    : NIVEL_PRAZO[nivelPgr],
               semPerigo ? "A avaliar" : trivial ? "Sem ação adicional" : NIVEL_PRIORIDADE[nivelPgr],
             ]);
           });
@@ -1480,7 +1504,9 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
                 data.empresaNome,
                 mte.perigo,
                 acaoTxt,
-                NIVEL_PRAZO[nivel],
+                dimensaoCanonica(f.dim.id) === "saude"
+                  ? PRAZO_INVESTIGACAO_SAUDE
+                  : NIVEL_PRAZO[nivel],
                 NIVEL_PRIORIDADE[nivel],
               ]);
             });
