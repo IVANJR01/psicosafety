@@ -62,18 +62,42 @@ export const SEVERIDADE_DIM: Record<string, Nivel> = {
 };
 
 /**
- * Severidade de uma dimensão desconhecida.
- *
- * O inventário atribui a domínio não mapeado a consequência "Transtorno
- * mental" (perigo a confirmar em campo); pela escala, nível 4. Usar outro
- * valor seria contradizer a consequência impressa na mesma linha.
+ * Domínio canônico de um slug do banco: o próprio slug quando está na
+ * tabela, senão por palavra-chave (o banco pode usar outro slug). `null` =
+ * domínio não mapeado. É a regra única: severidade (aqui) e perigo/consequência
+ * do inventário (`mteParaDim`) usam esta mesma função.
  */
-export const SEVERIDADE_PADRAO: Nivel = 4;
-
-/** Severidade da dimensão, com o default único aplicado. */
-export function severidadeDaDimensao(dimId: string): Nivel {
-  return SEVERIDADE_DIM[dimId] ?? SEVERIDADE_PADRAO;
+export function dimensaoCanonica(dimId: string): string | null {
+  if (SEVERIDADE_DIM[dimId] !== undefined) return dimId;
+  const key = (dimId || "").toLowerCase();
+  if (key.includes("saud") || key.includes("bem")) return "saude";
+  if (key.includes("segur")) return "seguranca";
+  if (key.includes("reconhec")) return "reconhecimento";
+  if (key.includes("justi")) return "justica";
+  if (key.includes("interface") || key.includes("vida")) return "interface";
+  if (key.includes("demand")) return "demandas";
+  if (key.includes("organiz") || key.includes("control") || key.includes("autonom"))
+    return "organizacao";
+  if (key.includes("rela") || key.includes("lideran") || key.includes("apoio")) return "relacoes";
+  if (key.includes("ofens") || key.includes("ass") || key.includes("viol")) return "ofensivos";
+  return null;
 }
+
+/**
+ * Severidade da dimensão, ou `null` para domínio não mapeado.
+ *
+ * Domínio não mapeado não tem perigo nem consequência identificados; dar a ele
+ * um S seria classificar pela matriz um risco que ninguém identificou. Fica
+ * "avaliação técnica pendente" até o responsável técnico enquadrá-lo
+ * (revisão técnica do PR #52 — antes recebia S padrão 3, depois 4).
+ */
+export function severidadeDaDimensao(dimId: string): Nivel | null {
+  const c = dimensaoCanonica(dimId);
+  return c ? SEVERIDADE_DIM[c] : null;
+}
+
+/** Rótulo de domínio sem classificação P×S (não mapeado). */
+export const AVALIACAO_PENDENTE = "AVALIAÇÃO PENDENTE" as const;
 
 // DIM_META saiu daqui. Era uma QUARTA tabela de domínio » agente » danos, e
 // a única que ninguém havia revisado contra o Guia MTE: trazia "Burnout",
@@ -132,7 +156,17 @@ const ESTILO_FAIXA: Record<FaixaPxS, { cls: string; soft: string }> = {
   },
 };
 
-export function classifyRisco(p: Nivel, s: Nivel) {
+const ESTILO_PENDENTE = {
+  cls: "bg-muted text-muted-foreground",
+  soft: "bg-muted text-muted-foreground border border-border",
+};
+
+/** P×S; sem severidade (domínio não mapeado) → avaliação pendente, nível 0. */
+export function classifyRisco(
+  p: Nivel,
+  s: Nivel | null,
+): { nivel: number; label: FaixaPxS | typeof AVALIACAO_PENDENTE; cls: string; soft: string } {
+  if (s === null) return { nivel: 0, label: AVALIACAO_PENDENTE, ...ESTILO_PENDENTE };
   const r = p * s;
   const label = faixaPxS(r);
   return { nivel: r, label, ...ESTILO_FAIXA[label] };
@@ -143,7 +177,7 @@ export type ApuLinha = {
   dim: (typeof DIMENSIONS)[number];
   score: number;
   prob: Nivel;
-  sev: Nivel;
+  sev: Nivel | null;
   risco: ReturnType<typeof classifyRisco>;
   n: number;
 };
@@ -156,5 +190,7 @@ export type LinhaSetor = {
     dimTitle: string;
     score: number;
     sev: import("./recomendacoes").Severidade;
+    /** Respostas válidas do domínio no setor (0 = sem dados, não 0%). */
+    nResp: number;
   }[];
 };

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DIMENSIONS } from "@/lib/copsoq";
-import { ESCALA_SEVERIDADE, SEVERIDADE_DIM, SEVERIDADE_PADRAO, faixaPxS } from "@/lib/risco-matriz";
+import { ESCALA_SEVERIDADE, SEVERIDADE_DIM, faixaPxS } from "@/lib/risco-matriz";
 import {
   NOTA_DORT,
   NOTA_SEPARACAO_P_S,
@@ -130,10 +130,12 @@ describe("3. fundamentação da severidade", () => {
     expect(saude.criterioRevisao).toMatch(/perigo de origem/i);
   });
 
-  it("domínio fora da tabela: S padrão igual ao nível da consequência que o inventário imprime", () => {
+  it("domínio não mapeado: avaliação técnica pendente, sem S nem consequência presumida", () => {
     const [l] = fundamentacaoSeveridade([{ id: "xyz", title: "Domínio novo" }]);
-    expect(l.severidade).toBe(SEVERIDADE_PADRAO);
-    expect(l.severidade).toBe(nivelDaConsequencia(l.consequencia));
+    expect(l.severidade).toBeNull();
+    expect(l.nivelEscala).toBe("Avaliação técnica pendente");
+    expect(l.consequencia).toBe("A identificar em campo");
+    expect(l.perigo).toMatch(/perigo a identificar em campo/);
     expect(l.justificativa).toMatch(/não mapeado/i);
   });
 
@@ -191,7 +193,8 @@ describe("3c. correspondência consequência potencial → nível da escala (Op�
   it("todo S do anexo é o nível da escala da consequência impressa na mesma linha", () => {
     for (const l of linhas) {
       expect(l.severidade, l.dominio).toBe(nivelDaConsequencia(l.consequencia));
-      expect(l.nivelEscala).toBe(`${l.severidade} — ${ESCALA_SEVERIDADE[l.severidade]}`);
+      expect(l.severidade).not.toBeNull();
+      expect(l.nivelEscala).toBe(`${l.severidade} — ${ESCALA_SEVERIDADE[l.severidade!]}`);
     }
   });
 

@@ -561,11 +561,14 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
     const fatoresDoInventario = (st: (typeof data.setores)[number]) => {
       const fp = st.fatorPrincipal;
       if (!fp || fp.n === 0) return [];
-      if (!semPerigoMte(fp)) return [fp];
+      // Domínios não mapeados entram sempre, como "avaliação técnica
+      // pendente" (sem P, S e nível): não podem sumir do inventário.
+      const pendentes = st.fatores.filter((f) => f.n > 0 && f.pendente && f !== fp);
+      if (!semPerigoMte(fp)) return [fp, ...pendentes];
       const alt = st.fatores
-        .filter((f) => f.n > 0 && f.dim.id !== fp.dim.id && !semPerigoMte(f))
+        .filter((f) => f.n > 0 && !f.pendente && f.dim.id !== fp.dim.id && !semPerigoMte(f))
         .sort((a, b) => b.scorePct - a.scorePct)[0];
-      return alt ? [fp, alt] : [fp];
+      return alt ? [fp, alt, ...pendentes] : [fp, ...pendentes];
     };
 
     // ============== 05. GES / SETORES / FUNÇÕES ==============
@@ -775,6 +778,17 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
         `Domínio de referência não contemplado no instrumento aplicado: ${data.dominiosNaoContemplados.join(", ")}. ` +
           "Esse fator não foi avaliado diretamente nesta coleta. Eventuais relações identificadas no inventário " +
           "decorrem de interpretação técnica de outros indicadores e devem ser validadas em campo.",
+        9,
+      );
+    }
+    const dominiosPendentes = data.fatoresGerais
+      .filter((f) => f.n > 0 && f.pendente)
+      .map((f) => f.dim.title);
+    if (dominiosPendentes.length) {
+      paragraph(
+        `Domínio(s) não mapeado(s) ao Guia MTE: ${dominiosPendentes.join(", ")}. O percentual foi medido, ` +
+          "mas perigo e consequência potencial ainda não foram identificados: avaliação técnica pendente, " +
+          "sem classificação P×S até a identificação em campo.",
         9,
       );
     }
@@ -1337,6 +1351,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
         8: { halign: "center", cellWidth: 14 },
         9: { halign: "center", cellWidth: 70, fontStyle: "bold" },
       },
+      rowPageBreak: "avoid",
       didParseCell: (h: any) => {
         colorirNivel(9)(h);
       },
@@ -1405,21 +1420,23 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
             if (nivelPgr !== nivel) return;
             const mte = mteParaDim(fp.dim.id, nivelPgr);
             // Medida pela mesma faixa P×S que define prazo e prioridade.
-            const trivial = fp.risco.nivel5 === "TRIVIAL";
-            const acoes = getRecomendacoesPorFaixa(fp.dim.id, fp.risco.nivel5);
-            const acaoBase = trivial
-              ? "• Manter as práticas atuais e reavaliar no próximo ciclo do PGR"
-              : acoes.length
-                ? acoes
-                    .slice(0, 2)
-                    .map((a) => "• " + a.titulo)
-                    .join("\n")
-                : "Monitorar";
             // Perigo ainda não identificado: o Inventário imprime "A avaliar" no
             // nível de risco, então o plano não pode dar prazo e prioridade por
             // esse nível (antes saía "Imediato / 1ª — Imediata" ao lado de uma
             // linha que o próprio relatório diz não ter classificado).
             const semPerigo = /perigo a identificar em campo/i.test(mte.perigo);
+            const trivial = !semPerigo && fp.risco.nivel5 === "TRIVIAL";
+            const acoes = getRecomendacoesPorFaixa(fp.dim.id, fp.risco.nivel5);
+            const acaoBase = semPerigo
+              ? "• Identificar em campo o perigo e a consequência potencial; classificar pela matriz P×S só depois"
+              : trivial
+                ? "• Manter as práticas atuais e reavaliar no próximo ciclo do PGR"
+                : acoes.length
+                  ? acoes
+                      .slice(0, 2)
+                      .map((a) => "• " + a.titulo)
+                      .join("\n")
+                  : "Monitorar";
             (semPerigo ? planoAvaliar : planoBody).push([
               rotuloGes(s),
               mte.perigo,
@@ -1435,7 +1452,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
         });
         if (data.setores.length === 0) {
           fatoresValidos
-            .filter((f) => f.risco.nivel === nivel)
+            .filter((f) => !f.pendente && f.risco.nivel === nivel)
             .forEach((f) => {
               const mte = mteParaDim(f.dim.id, f.risco.nivel);
               const acoes = getRecomendacoesPorFaixa(f.dim.id, f.risco.nivel5);
@@ -1455,6 +1472,18 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
             });
         }
       });
+      if (data.setores.length === 0)
+        fatoresValidos
+          .filter((f) => f.pendente)
+          .forEach((f) =>
+            planoAvaliar.push([
+              data.empresaNome,
+              mteParaDim(f.dim.id).perigo,
+              "• Identificar em campo o perigo e a consequência potencial; classificar pela matriz P×S só depois",
+              "Após identificar o perigo em campo",
+              "A avaliar",
+            ]),
+          );
       planoBody.push(...planoAvaliar);
 
       // Cinco colunas. Saíram quatro que não informavam nada:

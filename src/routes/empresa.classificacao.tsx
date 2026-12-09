@@ -16,6 +16,7 @@ import {
   classifyRisco,
   probFromScore,
   corTextoFaixa,
+  rotuloRisco,
 } from "@/lib/empresa-stats";
 import { severidadeDaDimensao, type Nivel } from "@/lib/risco-matriz";
 import { DIMENSIONS } from "@/lib/copsoq";
@@ -92,7 +93,7 @@ function ClassificacaoEmpresa() {
                       {a.n > 0 ? `${a.prob} — ${PROB_LABEL[a.prob]}` : "—"}
                     </TableCell>
                     <TableCell className="text-xs">
-                      {a.sev} — {SEV_LABEL[a.sev]}
+                      {a.sev === null ? "Não mapeado" : `${a.sev} — ${SEV_LABEL[a.sev]}`}
                     </TableCell>
                     <TableCell>
                       {a.n > 0 ? (
@@ -100,7 +101,7 @@ function ClassificacaoEmpresa() {
                           className="px-2 py-0.5 rounded-full text-xs font-bold"
                           style={{ background: a.risco.color, color: corTextoFaixa(a.risco.label) }}
                         >
-                          {a.risco.nivel} — {a.risco.label}
+                          {rotuloRisco(a.risco)}
                         </span>
                       ) : (
                         <span className="text-xs text-muted-foreground">Sem dados</span>
@@ -155,7 +156,7 @@ function ClassificacaoEmpresa() {
                                       color: corTextoFaixa(risco.label),
                                     }}
                                   >
-                                    {risco.nivel} — {risco.label}
+                                    {rotuloRisco(risco)}
                                   </span>
                                 ) : (
                                   <span className="text-xs text-muted-foreground">Sem dados</span>

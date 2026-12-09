@@ -1,3 +1,11 @@
+import {
+  AVALIACAO_PENDENTE,
+  classifyRisco,
+  dimensaoCanonica,
+  probFromScorePct,
+  severidadeDaDimensao,
+} from "./risco-matriz";
+
 // Banco de recomendações de medidas de controle por dimensão COPSOQ.
 // Aplicáveis ao plano de ação da NR-01 (gerenciamento de riscos psicossociais).
 
@@ -330,12 +338,6 @@ export function severidadeFromScore(score: number): Severidade {
   return "baixo";
 }
 
-export function getRecomendacoes(dimId: string, score: number): Acao[] {
-  const r = RECOMENDACOES.find((x) => x.dimId === dimId);
-  if (!r) return [];
-  return r.acoes[severidadeFromScore(score)];
-}
-
 /**
  * Medidas pela faixa P×S do inventário — a mesma que define prazo e
  * prioridade no plano. Antes as medidas vinham das faixas do percentual
@@ -348,7 +350,8 @@ export function getRecomendacoesPorFaixa(
   faixa: "TRIVIAL" | "TOLERÁVEL" | "MODERADO" | "SUBSTANCIAL" | "INTOLERÁVEL",
 ): Acao[] {
   if (faixa === "TRIVIAL") return [];
-  const r = RECOMENDACOES.find((x) => x.dimId === dimId);
+  const canonica = dimensaoCanonica(dimId);
+  const r = RECOMENDACOES.find((x) => x.dimId === canonica);
   if (!r) return [];
   const tier: Severidade =
     faixa === "TOLERÁVEL"
@@ -359,4 +362,18 @@ export function getRecomendacoesPorFaixa(
           ? "alto"
           : "critico";
   return r.acoes[tier];
+}
+
+/**
+ * Regra ÚNICA de seleção de medidas, para telas e relatórios: faixa P×S do
+ * domínio (P pelo percentual × S do domínio) → medidas daquela faixa. É a
+ * mesma do plano do AEP. A tela do admin escolhia pelo percentual (30/50/70)
+ * e podia sugerir medidas diferentes das do PDF para o mesmo GES.
+ * Domínio não mapeado: avaliação técnica pendente, sem medidas.
+ */
+export function medidasDoDominio(dimId: string, scorePct: number) {
+  const risco = classifyRisco(probFromScorePct(scorePct), severidadeDaDimensao(dimId));
+  const acoes =
+    risco.label === AVALIACAO_PENDENTE ? [] : getRecomendacoesPorFaixa(dimId, risco.label);
+  return { risco, acoes };
 }

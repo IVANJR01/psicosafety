@@ -88,8 +88,8 @@ export async function gerarPgrPdf(empresa: Empresa, respostas: Resposta[]) {
       a.dim.title,
       a.n > 0 ? `${a.score}%` : "—",
       a.n > 0 ? String(a.prob) : "—",
-      String(a.sev),
-      a.n > 0 ? String(a.risco.nivel) : "—",
+      a.sev === null ? "—" : String(a.sev),
+      a.n > 0 && a.sev !== null ? String(a.risco.nivel) : "—",
       a.n > 0 ? a.risco.label : "Sem dados",
     ]),
     headStyles: { fillColor: [15, 23, 42], textColor: 255 },
@@ -160,7 +160,8 @@ export async function gerarPgrPdf(empresa: Empresa, respostas: Resposta[]) {
   aggs.forEach((a) => {
     if (a.n === 0) return;
     let prazo = "Monitorar (até 1 ano)";
-    if (a.risco.label === "INTOLERÁVEL") prazo = "Ação imediata (até 30 dias)";
+    if (a.sev === null) prazo = "Após identificar o perigo em campo";
+    else if (a.risco.label === "INTOLERÁVEL") prazo = "Ação imediata (até 30 dias)";
     else if (a.risco.label === "SUBSTANCIAL") prazo = "Plano em até 90 dias";
     else if (a.risco.label === "MODERADO") prazo = "Plano em até 180 dias";
     acoes.push([a.dim.title, a.risco.label, prazo, "RH / SESMT"]);
