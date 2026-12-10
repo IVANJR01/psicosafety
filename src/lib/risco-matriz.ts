@@ -44,13 +44,11 @@ export const ESCALA_SEVERIDADE: Record<Nivel, string> = {
  * - ofensivos: S4 como referência. S5 só com consequência potencial mais
  *   grave identificada pelo responsável técnico, nunca por frequência ou
  *   confirmação de ocorrência.
- * - saude: indicador complementar, não perigo. S4 é o nível do desfecho que o
- *   indicador sinaliza, não diagnóstico; a linha direciona a investigação do
- *   perigo de origem.
+ * - saude: fora da tabela. É resultado descritivo do questionário, não
+ *   perigo do Guia MTE: não tem S nem P×S (ver DOMINIOS_DESCRITIVOS).
  */
 export const SEVERIDADE_DIM: Record<string, Nivel> = {
   ofensivos: 4,
-  saude: 4,
   demandas: 4,
   interface: 4,
   relacoes: 4,
@@ -131,7 +129,24 @@ export function dimensaoCanonica(dimId: string): string | null {
  */
 export function severidadeDaDimensao(dimId: string): Nivel | null {
   const c = dimensaoCanonica(dimId);
-  return c ? SEVERIDADE_DIM[c] : null;
+  return c ? (SEVERIDADE_DIM[c] ?? null) : null;
+}
+
+/**
+ * Domínios só DESCRITIVOS: resultado do questionário, nunca perigo
+ * ocupacional (decisão do responsável técnico — nomenclatura do Guia MTE).
+ * Não têm S, não geram linha de inventário nem de plano.
+ */
+const DOMINIOS_DESCRITIVOS = new Set(["saude"]);
+
+export function dominioDescritivo(dimId: string): boolean {
+  const c = dimensaoCanonica(dimId);
+  return c !== null && DOMINIOS_DESCRITIVOS.has(c);
+}
+
+/** Texto de domínio sem classificação P×S, conforme o motivo. */
+export function rotuloSemClassificacao(dimId: string): string {
+  return dominioDescritivo(dimId) ? "Indicador descritivo — sem P×S" : "Avaliação técnica pendente";
 }
 
 /** Rótulo de domínio sem classificação P×S (não mapeado). */
@@ -274,7 +289,7 @@ export function celulasApuracao(l: ApuLinha): {
       pct: `${l.score}%`,
       p: "—",
       s: "—",
-      nivel: "Avaliação técnica pendente",
+      nivel: rotuloSemClassificacao(l.dim.id),
       semRespostas: false,
       pendente: true,
     };

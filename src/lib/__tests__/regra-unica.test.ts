@@ -12,6 +12,7 @@ import {
 } from "@/lib/risco-matriz";
 import { classifyRisco as classifyRiscoTela } from "@/lib/empresa-stats";
 import {
+  MTE_MAPA,
   buildAepDataset,
   classificarRisco,
   mteParaDim,
@@ -44,7 +45,8 @@ describe("domínio não mapeado: sem classificação P×S automática", () => {
     expect(m.consequencia).toBe("A identificar em campo");
   });
 
-  it("perigo e severidade concordam sobre o que é domínio mapeado", () => {
+  it("perigo e severidade concordam: S só para domínio com perigo da relação do Guia", () => {
+    const nomes = new Set(MTE_MAPA.map((m) => m.perigo));
     for (const id of [
       "demandas",
       "demandas_trabalho",
@@ -53,8 +55,7 @@ describe("domínio não mapeado: sem classificação P×S automática", () => {
       "xyz",
       "abc",
     ]) {
-      const mapeado = !/perigo a identificar em campo/.test(mteParaDim(id).perigo);
-      expect(severidadeDaDimensao(id) !== null, id).toBe(mapeado);
+      expect(severidadeDaDimensao(id) !== null, id).toBe(nomes.has(mteParaDim(id).perigo));
     }
   });
 
@@ -91,7 +92,7 @@ describe("domínio não mapeado: sem classificação P×S automática", () => {
     expect(total).toBe(2); // organização: geral + setor; o pendente não conta
     expect(
       ds.fundamentacaoSeveridade.find((l) => l.dominio === "Domínio novo")?.severidade,
-    ).toBeNull();
+    ).toBeUndefined(); // domínio não mapeado não entra no Anexo II
   });
 });
 
@@ -104,7 +105,9 @@ describe("regra única de seleção de medidas (telas = AEP)", () => {
     for (const d of DIMENSIONS)
       for (let pct = 0; pct <= 100; pct += 5) {
         const tela = medidasDoDominio(d.id, pct);
-        const aep = classificarRisco(probabilidadeFromPct(pct), severidadeDaDimensao(d.id)!);
+        const sev = severidadeDaDimensao(d.id);
+        if (sev === null) continue; // Saúde e bem-estar: descritivo, sem P×S
+        const aep = classificarRisco(probabilidadeFromPct(pct), sev);
         expect(tela.risco.label, `${d.id} ${pct}%`).toBe(aep.nivel5);
         expect(tela.acoes, `${d.id} ${pct}%`).toEqual(getRecomendacoesPorFaixa(d.id, aep.nivel5));
       }

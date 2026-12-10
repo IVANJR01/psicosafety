@@ -1,6 +1,7 @@
 import { carregarJsPdf } from "@/lib/pdf-loader";
 import type { Empresa, Resposta } from "./storage";
 import { aggregateDimensions, aggregateBySetor, riscoDaDimensao } from "./empresa-stats";
+import { rotuloSemClassificacao } from "./risco-matriz";
 
 const hexParaRgb = (hex: string): [number, number, number] => [
   parseInt(hex.slice(1, 3), 16),
@@ -90,7 +91,7 @@ export async function gerarPgrPdf(empresa: Empresa, respostas: Resposta[]) {
       a.n > 0 ? String(a.prob) : "—",
       a.sev === null ? "—" : String(a.sev),
       a.n > 0 && a.sev !== null ? String(a.risco.nivel) : "—",
-      a.n > 0 ? a.risco.label : "Sem dados",
+      a.n === 0 ? "Sem dados" : a.sev === null ? rotuloSemClassificacao(a.dim.id) : a.risco.label,
     ]),
     headStyles: { fillColor: [15, 23, 42], textColor: 255 },
     didParseCell: (data) => {
@@ -158,10 +159,11 @@ export async function gerarPgrPdf(empresa: Empresa, respostas: Resposta[]) {
 
   const acoes: string[][] = [];
   aggs.forEach((a) => {
-    if (a.n === 0) return;
+    // Plano só para perigos enquadrados: Saúde e bem-estar (descritivo) e
+    // domínio não mapeado não geram linha.
+    if (a.n === 0 || a.sev === null) return;
     let prazo = "Monitorar (até 1 ano)";
-    if (a.sev === null) prazo = "Após identificar o perigo em campo";
-    else if (a.risco.label === "INTOLERÁVEL") prazo = "Ação imediata (até 30 dias)";
+    if (a.risco.label === "INTOLERÁVEL") prazo = "Ação imediata (até 30 dias)";
     else if (a.risco.label === "SUBSTANCIAL") prazo = "Plano em até 90 dias";
     else if (a.risco.label === "MODERADO") prazo = "Plano em até 180 dias";
     acoes.push([a.dim.title, a.risco.label, prazo, "RH / SESMT"]);
