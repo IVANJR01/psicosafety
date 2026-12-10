@@ -154,6 +154,33 @@ describe("Interface trabalho-indivíduo → sobrecarga só com itens corresponde
     expect("fator" in enquadramentoDaDimensao(outroCodigo)).toBe(true);
   });
 
+  it("código i2/i3 com outro conteúdo NÃO sustenta o enquadramento (vale o texto)", () => {
+    const reaproveitado: Dimension = {
+      ...dim("interface"),
+      questions: [
+        { ...dim("interface").questions[1], text: "Você está satisfeito com seu salário?" },
+        { ...dim("interface").questions[2], text: "Seu local de trabalho é limpo e organizado?" },
+      ],
+    };
+    expect(reaproveitado.questions.map((q) => q.id)).toEqual(["i2", "i3"]);
+    expect(itensInterfaceCorrespondentes(reaproveitado)).toEqual([]);
+    expect(enquadramentoDaDimensao(reaproveitado)).toEqual({ motivo: "sem_itens_correspondentes" });
+  });
+
+  it("o texto aprovado é reconhecido apesar de diferenças de caixa, acento e espaços", () => {
+    const variacao: Dimension = {
+      ...dim("interface"),
+      questions: [
+        {
+          ...dim("interface").questions[2],
+          id: "Q17",
+          text: "  VOCÊ SENTE QUE O TRABALHO EXIGE TEMPO QUE FARIA FALTA  PARA A VIDA PESSOAL? ",
+        },
+      ],
+    };
+    expect(itensInterfaceCorrespondentes(variacao)).toHaveLength(1);
+  });
+
   it("o enquadramento não depende do percentual: 0% ou 100%, a regra é a mesma", () => {
     for (const r of [1, 5]) {
       const dims = [dim("interface")];

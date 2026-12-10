@@ -656,7 +656,8 @@ export const MTE_POR_DIM: Record<string, MteFator[]> = {
 /**
  * Itens que sustentam o enquadramento de Interface trabalho-indivíduo em
  * "Excesso de demandas no trabalho (sobrecarga)": interferência do trabalho
- * na vida pessoal / invasão do tempo pessoal. No questionário padrão, i2 e i3.
+ * na vida pessoal / invasão do tempo pessoal, identificados pelo TEXTO
+ * aprovado (no questionário padrão, os itens i2 e i3).
  * O i1 ("Quão satisfeito você está com o seu trabalho…") mede satisfação
  * geral e NÃO sustenta o enquadramento. Instrumento próprio com outros itens:
  * acrescentar aqui o código ou o texto só depois de conferido pelo
@@ -681,13 +682,18 @@ const normTexto = (t: string) =>
     .replace(/\s+/g, " ")
     .trim();
 
-/** Itens do domínio que correspondem à interferência do trabalho na vida pessoal. */
+/**
+ * Itens do domínio que correspondem à interferência do trabalho na vida
+ * pessoal. Decide o TEXTO da pergunta, não o código: questionários próprios e
+ * versões editáveis podem reaproveitar "i2"/"i3" com outro conteúdo, e o
+ * código sozinho não comprova o que foi perguntado. O código serve só de
+ * referência ao questionário padrão.
+ */
 export function itensInterfaceCorrespondentes(dim: {
   questions: ReadonlyArray<{ id: string; text: string }>;
 }) {
   const textos = new Set(ITENS_INTERFACE_SOBRECARGA.map((i) => normTexto(i.texto)));
-  const codigos = new Set(ITENS_INTERFACE_SOBRECARGA.map((i) => i.codigo));
-  return dim.questions.filter((q) => codigos.has(q.id) || textos.has(normTexto(q.text)));
+  return dim.questions.filter((q) => textos.has(normTexto(q.text)));
 }
 
 export type MotivoSemEnquadramento = "descritivo" | "nao_mapeado" | "sem_itens_correspondentes";
