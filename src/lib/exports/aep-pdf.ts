@@ -8,11 +8,7 @@
 
 import { carregarJsPdf } from "@/lib/pdf-loader";
 import { toast } from "sonner";
-import {
-  NOTA_MEDIDAS_COLETIVAS,
-  PRAZO_INVESTIGACAO_SAUDE,
-  getRecomendacoesPorFaixa,
-} from "@/lib/recomendacoes";
+import { NOTA_MEDIDAS_COLETIVAS, getRecomendacoesPorFaixa } from "@/lib/recomendacoes";
 import { DIMENSIONS } from "@/lib/copsoq";
 import {
   type AepDataset,
@@ -1481,9 +1477,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
                 ? "Após identificar o perigo em campo"
                 : trivial
                   ? "Próximo ciclo do PGR"
-                  : dimensaoCanonica(fp.dim.id) === "saude"
-                    ? PRAZO_INVESTIGACAO_SAUDE
-                    : NIVEL_PRAZO[nivelPgr],
+                  : NIVEL_PRAZO[nivelPgr],
               semPerigo ? "A avaliar" : trivial ? "Sem ação adicional" : NIVEL_PRIORIDADE[nivelPgr],
             ]);
           });
@@ -1504,9 +1498,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
                 data.empresaNome,
                 mte.perigo,
                 acaoTxt,
-                dimensaoCanonica(f.dim.id) === "saude"
-                  ? PRAZO_INVESTIGACAO_SAUDE
-                  : NIVEL_PRAZO[nivel],
+                NIVEL_PRAZO[nivel],
                 NIVEL_PRIORIDADE[nivel],
               ]);
             });
