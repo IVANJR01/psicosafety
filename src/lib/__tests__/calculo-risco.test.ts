@@ -110,7 +110,8 @@ describe("matriz P×S", () => {
   it("distribFaixas só conta dimensões com respostas", () => {
     const aggs = aggregateDimensions([respostaCom("ofensivos", 1)]);
     const total = distribFaixas(aggs).reduce((s, f) => s + f.value, 0);
-    expect(total).toBe(aggs.filter((a) => a.n > 0).length);
+    // Saúde e bem-estar é descritivo (sem faixa P×S) e fica fora da contagem.
+    expect(total).toBe(aggs.filter((a) => a.n > 0 && a.sev !== null).length);
   });
 });
 

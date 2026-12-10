@@ -55,6 +55,8 @@ import {
   probFromScorePct,
   severidadeDaDimensao,
   AVALIACAO_PENDENTE,
+  dominioDescritivo,
+  rotuloSemClassificacao,
   celulasApuracao,
   linhaApuracao,
   type ApuLinha,
@@ -1551,7 +1553,7 @@ function PlanoTab({ linhas }: { linhas: LinhaSetor[] }) {
                                 className={`px-2 py-0.5 rounded-full font-medium ${d.risco.soft}`}
                               >
                                 {d.risco.label === AVALIACAO_PENDENTE
-                                  ? "Avaliação técnica pendente"
+                                  ? rotuloSemClassificacao(d.dimId)
                                   : `${d.risco.nivel} — ${d.risco.label}`}
                               </span>
                             </div>
@@ -1560,9 +1562,11 @@ function PlanoTab({ linhas }: { linhas: LinhaSetor[] }) {
                         <AccordionContent>
                           {acoes.length === 0 ? (
                             <p className="text-sm text-muted-foreground">
-                              {d.risco.label === AVALIACAO_PENDENTE
-                                ? "Domínio não mapeado: identificar em campo o perigo e a consequência potencial; classificar pela matriz P×S só depois."
-                                : "Sem ações específicas. Manter monitoramento periódico."}
+                              {d.risco.label !== AVALIACAO_PENDENTE
+                                ? "Sem ações específicas. Manter monitoramento periódico."
+                                : dominioDescritivo(d.dimId)
+                                  ? "Resultado descritivo do questionário, não perigo ocupacional: não gera medida própria. As medidas decorrem dos domínios enquadrados nos fatores do Guia MTE."
+                                  : "Domínio sem correspondência com os fatores de risco do Guia MTE: não gera medida."}
                             </p>
                           ) : (
                             <ul className="space-y-3">
