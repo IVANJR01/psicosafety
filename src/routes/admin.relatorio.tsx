@@ -50,10 +50,15 @@ import {
 import { dimensionRiskScoreOuNulo, riskLabel, type Dimension } from "@/lib/copsoq";
 import {
   AvisoVersaoQuestionario,
+  CelulaSemVersao,
   useEstruturasDasVersoes,
   useRespostasPorVersao,
 } from "@/components/VersaoQuestionario";
-import { exigirVersaoUnica, mensagemVersaoUnica } from "@/lib/versoes-respostas";
+import {
+  exigirVersaoUnica,
+  mensagemRecorteDaVersao,
+  recorteDaVersao,
+} from "@/lib/versoes-respostas";
 import { NOTA_MEDIDAS_COLETIVAS, medidasDoDominio, severidadeFromScore } from "@/lib/recomendacoes";
 import { toast } from "sonner";
 import {
@@ -685,6 +690,17 @@ function Relatorio() {
                   }
                 }
 
+                // Versão do questionário: só as respostas da versão selecionada
+                // entram no AEP, pontuadas com a estrutura dela. Respostas
+                // históricas (sem versão) e de outras versões ficam de fora e
+                // são contadas no relatório — não impedem o AEP da versão
+                // escolhida. Recorte só com históricas: nada é classificado.
+                etapa = "selecionar_versao_questionario";
+                const recorteVersao = recorteDaVersao(respostasParaDataset, pv.versaoId);
+                if (!recorteVersao.ok)
+                  throw new Error(mensagemRecorteDaVersao(recorteVersao, pv.nomeVersao));
+                respostasParaDataset = recorteVersao.respostas;
+
                 qtdGesCadastrados = gesCadFiltro.length;
                 console.log("[AEP-PDF] GES carregados:", qtdGesCadastrados);
                 if (gesCadFiltro.length === 0) {
@@ -720,18 +736,16 @@ function Relatorio() {
 
                 etapa = "montar_dataset";
                 console.log("[AEP-PDF] Dados da empresa carregados");
-                // Estrutura da versão em que as respostas foram dadas. O
-                // recorte precisa ser de UMA versão identificada: com versões
-                // misturadas, o mesmo código de pergunta teria significados
-                // diferentes; sem versão, não há como saber qual era.
-                etapa = "validar_versao_questionario";
-                const unica = exigirVersaoUnica(respostasParaDataset);
-                if (!unica.ok) throw new Error(mensagemVersaoUnica(unica, pv.nomeVersao));
+                // Estrutura da versão em que as respostas foram dadas.
                 const dimensoesDoRecorte = await (
                   await import("@/lib/copsoq")
-                ).dimensoesDaVersao(unica.versaoId);
+                ).dimensoesDaVersao(recorteVersao.versaoId);
                 const dataset = buildAepDataset({
                   dimensoes: dimensoesDoRecorte,
+                  versaoQuestionario: {
+                    nome: pv.nomeVersao(recorteVersao.versaoId),
+                    contagem: recorteVersao.contagem,
+                  },
                   empresa: empresaObj as any,
                   empresaNome: empresaNomeLog,
                   setorFiltro: setorLog,
@@ -1247,7 +1261,12 @@ function Relatorio() {
         </TabsContent>
 
         <TabsContent value="respostas">
-          <RespostasTab respostas={filtradas} dimensoes={dimensoes} colorMap={colorMap} />
+          <RespostasTab
+            respostas={filtradas}
+            historicas={pv.respostasSemVersao}
+            dimensoes={dimensoes}
+            colorMap={colorMap}
+          />
         </TabsContent>
 
         <TabsContent value="aep">
@@ -1297,7 +1316,13 @@ function Relatorio() {
                     // gerarPgrPdf é assíncrona (o jsPDF carrega no clique): sem o
                     // await, o aviso de sucesso saía antes do arquivo e um erro
                     // nunca chegava ao catch.
-                    await gerarPgrPdf(emp as any, filtradas, dimensoes, pv.nomeVersao(pv.versaoId));
+                    await gerarPgrPdf(
+                      emp as any,
+                      filtradas,
+                      dimensoes,
+                      pv.nomeVersao(pv.versaoId),
+                      pv.contagem,
+                    );
                     toast.success("Inventário PGR gerado.");
                   } catch (err) {
                     toast.error(
@@ -1461,10 +1486,13 @@ function Td({ children, className = "" }: { children: React.ReactNode; className
 
 function RespostasTab({
   respostas,
+  historicas,
   dimensoes,
   colorMap,
 }: {
   respostas: Resposta[];
+  /** Sem versão identificada: listadas, nunca pontuadas. */
+  historicas: Resposta[];
   dimensoes: Dimension[];
   colorMap: Record<string, string>;
 }) {
@@ -1513,7 +1541,15 @@ function RespostasTab({
                   })}
                 </TableRow>
               ))}
-              {respostas.length === 0 && (
+              {historicas.map((r) => (
+                <TableRow key={r.id}>
+                  <TableCell className="font-medium text-sm">{r.nomeEmpresa}</TableCell>
+                  <TableCell className="text-sm">{r.setor || "—"}</TableCell>
+                  <TableCell className="text-sm">{r.cargo || "—"}</TableCell>
+                  <CelulaSemVersao colSpan={Math.max(dimensoes.length, 1)} />
+                </TableRow>
+              ))}
+              {respostas.length === 0 && historicas.length === 0 && (
                 <TableRow>
                   <TableCell
                     colSpan={3 + dimensoes.length}

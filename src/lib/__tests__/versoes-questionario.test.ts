@@ -2,7 +2,13 @@ import { describe, expect, it } from "vitest";
 import { DIMENSIONS, dimensionRiskScoreOuNulo, type Dimension } from "@/lib/copsoq";
 import { aggregateBySetor, aggregateDimensions } from "@/lib/empresa-stats";
 import { AVALIACAO_PENDENTE } from "@/lib/risco-matriz";
+import { buildAepDataset } from "@/lib/exports/aep-data";
 import {
+  contarPorVersao,
+  descreverContagem,
+  mensagemRecorteDaVersao,
+  recorteDaVersao,
+  TEXTO_SEM_VERSAO,
   exigirVersaoUnica,
   grupoSelecionado,
   mensagemVersaoUnica,
@@ -46,7 +52,7 @@ const estruturaAntiga: Dimension[] = DIMENSIONS.map((d) => {
 function resposta(id: string, versaoId: string | null, criadoEm: string, setor = "Produção") {
   const answers: Record<string, number> = {};
   for (const d of DIMENSIONS) for (const q of d.questions) answers[q.id] = q.reverse ? 1 : 5;
-  return { id, setor, answers, criadoEm, versaoId } as unknown as Resposta;
+  return { id, setor, cargo: "Operador", answers, criadoEm, versaoId } as unknown as Resposta;
 }
 
 const antigas = [
@@ -151,6 +157,105 @@ describe("documentos exigem recorte de uma única versão identificada", () => {
   it("PGR em PDF recusa respostas sem versão", async () => {
     await expect(gerarPgrPdf(empresa, semVersao, estruturaAtual, "—")).rejects.toThrow(
       /versão do questionário identificada/,
+    );
+  });
+});
+
+describe("respostas históricas (sem versão): preservadas, nunca pontuadas", () => {
+  it("todas sem versão: nenhuma classificação e aviso de recuperar o questionário", () => {
+    const historicas = [semVersao[0], resposta("s2", null, "2024-02-01T10:00:00Z")];
+    const r = recorteDaVersao(historicas, null);
+    expect(r).toEqual({ ok: false, motivo: "somente_sem_versao", semVersao: 2 });
+    if (!r.ok) expect(mensagemRecorteDaVersao(r)).toMatch(/recuperar a estrutura do questionário/);
+    expect(contarPorVersao(historicas, null)).toEqual({
+      total: 2,
+      comVersao: 0,
+      semVersao: 2,
+      outrasVersoes: 0,
+      utilizadas: 0,
+    });
+    expect(grupoSelecionado(separarPorVersao(historicas), null)).toBeNull();
+  });
+
+  it("versionadas + sem versão: usa só as versionadas e conta as históricas", () => {
+    const r = recorteDaVersao([...atuais, ...semVersao], null);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.respostas.map((x) => x.id)).toEqual(["n1"]);
+    expect(r.contagem).toEqual({
+      total: 2,
+      comVersao: 1,
+      semVersao: 1,
+      outrasVersoes: 0,
+      utilizadas: 1,
+    });
+  });
+
+  it("duas versões no recorte: cada documento usa uma só, sem misturar", () => {
+    const padrao = recorteDaVersao(todas, null);
+    const antiga = recorteDaVersao(todas, V_ANTIGA);
+    expect(padrao.ok && padrao.versaoId).toBe(V_ATUAL);
+    expect(antiga.ok && antiga.respostas.every((x) => x.versaoId === V_ANTIGA)).toBe(true);
+    if (antiga.ok)
+      expect(antiga.contagem).toEqual({
+        total: 4,
+        comVersao: 3,
+        semVersao: 1,
+        outrasVersoes: 1,
+        utilizadas: 2,
+      });
+    expect(recorteDaVersao(atuais, V_ANTIGA)).toEqual({
+      ok: false,
+      motivo: "versao_nao_encontrada",
+      versaoId: V_ANTIGA,
+    });
+  });
+
+  it("AEP da versão selecionada: históricas excluídas da pontuação e informadas", () => {
+    const r = recorteDaVersao(todas, V_ANTIGA);
+    if (!r.ok) throw new Error("recorte deveria ser válido");
+    const dataset = buildAepDataset({
+      empresa: null,
+      empresaNome: "Empresa Fictícia",
+      setorFiltro: "",
+      campanhaNome: "",
+      responsavelTecnico: "",
+      respostas: r.respostas,
+      agruparPorGes: false,
+      dimensoes: estruturaAntiga,
+      versaoQuestionario: { nome: "Versão 2025 (fictícia)", contagem: r.contagem },
+    });
+    // Só as 2 respostas da versão antiga entram; a histórica e a da versão
+    // atual não são pontuadas, mas aparecem na contagem do relatório.
+    expect(dataset.totalRespostas).toBe(2);
+    expect(dataset.versaoQuestionario?.contagem.semVersao).toBe(1);
+    expect(dataset.versaoQuestionario?.contagem.outrasVersoes).toBe(1);
+    // E Interface segue a estrutura da versão antiga: sem enquadramento.
+    const itf = dataset.setores[0].fatores.find((f) => f.dim.id === "interface")!;
+    expect(itf.n).toBe(2);
+    expect(itf.semEnquadramento).toBe("sem_itens_correspondentes");
+    expect(descreverContagem(r.contagem, "Versão 2025")).toContain(
+      "1 sem versão identificada (histórica, não pontuada)",
+    );
+  });
+
+  it("preserva integralmente o histórico: nada é alterado, perdido ou duplicado", () => {
+    const antes = structuredClone(todas);
+    const sep = separarPorVersao(todas);
+    contarPorVersao(todas, V_ANTIGA);
+    recorteDaVersao(todas, V_ANTIGA);
+    exigirVersaoUnica(todas);
+    // Entrada intacta (inclusive versaoId nulo das históricas).
+    expect(todas).toEqual(antes);
+    expect(todas.find((r) => r.id === "s1")?.versaoId).toBeNull();
+    // Cada resposta aparece exatamente uma vez entre grupos e históricas.
+    const ids = [...sep.grupos.flatMap((g) => g.respostas), ...sep.semVersao].map((r) => r.id);
+    expect(ids.sort()).toEqual(todas.map((r) => r.id).sort());
+  });
+
+  it("rótulo padrão das respostas históricas", () => {
+    expect(TEXTO_SEM_VERSAO).toBe(
+      "Resposta histórica — versão do questionário não identificada — não pontuada.",
     );
   });
 });

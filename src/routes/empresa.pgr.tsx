@@ -109,7 +109,13 @@ function PgrPage() {
             size="lg"
             onClick={() =>
               empresa &&
-              gerarPgrPdf(empresa, respostas, pv.dimensoes, pv.nomeVersao(pv.versaoId)).catch((e) =>
+              gerarPgrPdf(
+                empresa,
+                respostas,
+                pv.dimensoes,
+                pv.nomeVersao(pv.versaoId),
+                pv.contagem,
+              ).catch((e) =>
                 toast.error(
                   `Não foi possível gerar o PDF: ${e instanceof Error ? e.message : String(e)}`,
                 ),
@@ -124,9 +130,11 @@ function PgrPage() {
                 ? "Sem respostas para gerar o PGR"
                 : "Baixar Relatório PGR (PDF)"}
           </Button>
-          {respostas.length === 0 && (
+          {respostas.length === 0 && !pv.carregando && (
             <p className="text-xs text-muted-foreground text-center mt-2">
-              Compartilhe o link do questionário com seus colaboradores para começar.
+              {pv.semVersao > 0 && pv.grupos.length === 0
+                ? "Há apenas respostas históricas, sem versão do questionário identificada. Elas não são pontuadas: para classificá-las é preciso recuperar a estrutura do questionário aplicado."
+                : "Compartilhe o link do questionário com seus colaboradores para começar."}
             </p>
           )}
         </CardContent>

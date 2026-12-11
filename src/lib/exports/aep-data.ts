@@ -3,6 +3,7 @@
 // (PDF / Word / Excel). Mantém toda a regra de negócio em um único lugar.
 // =====================================================================
 
+import type { ContagemVersoes } from "@/lib/versoes-respostas";
 import {
   DIMENSIONS,
   DOMINIOS_REFERENCIA,
@@ -980,6 +981,7 @@ export type AepDataset = {
   /** Data/hora em que o PDF foi gerado. Não confundir com `coleta`. */
   emitidoEm: string;
   totalRespostas: number;
+  versaoQuestionario?: { nome: string; contagem: ContagemVersoes };
   totalConvidados?: number; // para taxa de participação
   taxaParticipacao?: number; // 0-100
   // Totais de trabalhadores para o relatório técnico (anti-fiscalização)
@@ -1078,6 +1080,11 @@ export function buildAepDataset(opts: {
    * códigos de `answers` não encontram pergunta nenhuma e tudo zera.
    */
   dimensoes?: Dimension[];
+  /**
+   * Versão do questionário avaliada e contagem do recorte (respostas sem versão
+   * e de outras versões ficam fora da pontuação e são informadas no relatório).
+   */
+  versaoQuestionario?: { nome: string; contagem: ContagemVersoes };
 }): AepDataset {
   const respostas = opts.respostas;
   const agruparPorGes = opts.agruparPorGes ?? true;
@@ -1427,6 +1434,7 @@ export function buildAepDataset(opts: {
     responsavelTec: opts.responsavelTec,
     emitidoEm: new Date().toLocaleString("pt-BR"),
     totalRespostas: respostas.length,
+    versaoQuestionario: opts.versaoQuestionario,
     totalConvidados: opts.totalConvidados,
     taxaParticipacao: taxa,
     totaisTrabalhadores: {

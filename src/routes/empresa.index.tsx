@@ -92,7 +92,13 @@ function Dashboard() {
         <Button
           onClick={() =>
             empresa &&
-            gerarPgrPdf(empresa, respostas, dimensoes, pv.nomeVersao(pv.versaoId)).catch((e) =>
+            gerarPgrPdf(
+              empresa,
+              respostas,
+              dimensoes,
+              pv.nomeVersao(pv.versaoId),
+              pv.contagem,
+            ).catch((e) =>
               toast.error(
                 `Não foi possível gerar o PDF: ${e instanceof Error ? e.message : String(e)}`,
               ),

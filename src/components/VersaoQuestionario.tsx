@@ -7,7 +7,13 @@ import {
   type VersaoQuestionario,
 } from "@/lib/copsoq";
 import type { Resposta } from "@/lib/respostas";
-import { grupoSelecionado, separarPorVersao } from "@/lib/versoes-respostas";
+import {
+  contarPorVersao,
+  grupoSelecionado,
+  separarPorVersao,
+  TEXTO_SEM_VERSAO,
+  type ContagemVersoes,
+} from "@/lib/versoes-respostas";
 
 export type RespostasPorVersao = {
   /** Respostas da versão exibida — já pontuáveis com `dimensoes`. */
@@ -18,6 +24,12 @@ export type RespostasPorVersao = {
   setVersaoId: (id: string) => void;
   grupos: { versaoId: string; n: number; nome: string }[];
   semVersao: number;
+  /**
+   * Respostas históricas (sem versão identificada): ficam no histórico, mas
+   * não geram percentual, P, S, P×S, inventário nem plano.
+   */
+  respostasSemVersao: Resposta[];
+  contagem: ContagemVersoes;
   carregando: boolean;
   erro: string | null;
   nomeVersao: (id: string | null) => string;
@@ -73,6 +85,8 @@ export function useRespostasPorVersao(todas: Resposta[]): RespostasPorVersao {
       nome: nomeVersao(g.versaoId),
     })),
     semVersao: sep.semVersao.length,
+    respostasSemVersao: sep.semVersao,
+    contagem: contarPorVersao(todas, versaoId),
     carregando: !!versaoId && !pronta && !erro,
     erro,
     nomeVersao,
@@ -80,8 +94,8 @@ export function useRespostasPorVersao(todas: Resposta[]): RespostasPorVersao {
 }
 
 /**
- * Aviso e seletor de versão. Não aparece quando tudo é de uma única versão
- * identificada — o caso comum.
+ * Aviso, contagem e seletor de versão. Não aparece quando tudo é de uma única
+ * versão identificada — o caso comum, em que todas as respostas são usadas.
  */
 export function AvisoVersaoQuestionario({ pv }: { pv: RespostasPorVersao }) {
   if (pv.grupos.length <= 1 && pv.semVersao === 0 && !pv.erro) return null;
@@ -101,10 +115,28 @@ export function AvisoVersaoQuestionario({ pv }: { pv: RespostasPorVersao }) {
           )}
           {pv.semVersao > 0 && (
             <p>
-              {pv.semVersao} resposta(s) sem versão do questionário identificada não foram pontuadas
-              — sem a versão não é possível saber a que pergunta cada código se refere.
+              {pv.semVersao} resposta(s) histórica(s) sem versão do questionário identificada: ficam
+              no histórico, mas não são pontuadas — sem a versão não é possível saber a que pergunta
+              cada código se refere.{" "}
+              {pv.grupos.length === 0 &&
+                "Não há respostas com versão identificada para classificar."}
             </p>
           )}
+          <ul className="grid gap-x-6 gap-y-0.5 sm:grid-cols-2 tabular-nums">
+            <li>
+              Respostas existentes: <strong>{pv.contagem.total}</strong>
+            </li>
+            <li>
+              Com versão identificada: <strong>{pv.contagem.comVersao}</strong>
+            </li>
+            <li>
+              Sem versão identificada (não pontuadas): <strong>{pv.contagem.semVersao}</strong>
+            </li>
+            <li>
+              Utilizadas na classificação: <strong>{pv.contagem.utilizadas}</strong>
+              {pv.versaoId && <> ({pv.nomeVersao(pv.versaoId)})</>}
+            </li>
+          </ul>
           {pv.erro && <p>Não foi possível carregar a estrutura da versão: {pv.erro}</p>}
         </div>
       </div>
@@ -151,4 +183,13 @@ export function useEstruturasDasVersoes(respostas: Resposta[]): Map<string, Dime
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chave]);
   return mapa;
+}
+
+/** Linha de uma resposta histórica, no lugar dos escores. */
+export function CelulaSemVersao({ colSpan }: { colSpan: number }) {
+  return (
+    <td colSpan={colSpan} className="px-2 py-2 text-xs italic text-muted-foreground">
+      {TEXTO_SEM_VERSAO}
+    </td>
+  );
 }

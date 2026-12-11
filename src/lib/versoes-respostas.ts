@@ -67,6 +67,94 @@ export function grupoSelecionado(
   return sep.grupos.find((g) => g.versaoId === versaoEscolhida) ?? sep.grupos[0];
 }
 
+/** Rótulo das respostas anteriores ao versionamento, em telas e relatórios. */
+export const TEXTO_SEM_VERSAO =
+  "Resposta histórica — versão do questionário não identificada — não pontuada.";
+
+export type ContagemVersoes = {
+  /** Todas as respostas do recorte, pontuadas ou não. */
+  total: number;
+  comVersao: number;
+  semVersao: number;
+  /** Respostas de outras versões identificadas, fora da versão selecionada. */
+  outrasVersoes: number;
+  /** Efetivamente usadas na classificação (as da versão selecionada). */
+  utilizadas: number;
+};
+
+export function contarPorVersao(
+  respostas: Resposta[],
+  versaoSelecionada: string | null,
+): ContagemVersoes {
+  const sep = separarPorVersao(respostas);
+  const grupo = grupoSelecionado(sep, versaoSelecionada);
+  const comVersao = respostas.length - sep.semVersao.length;
+  const utilizadas = grupo?.respostas.length ?? 0;
+  return {
+    total: respostas.length,
+    comVersao,
+    semVersao: sep.semVersao.length,
+    outrasVersoes: comVersao - utilizadas,
+    utilizadas,
+  };
+}
+
+export type RecorteDaVersao =
+  | { ok: true; versaoId: string; respostas: Resposta[]; contagem: ContagemVersoes }
+  | { ok: false; motivo: "sem_respostas" }
+  | { ok: false; motivo: "somente_sem_versao"; semVersao: number }
+  | { ok: false; motivo: "versao_nao_encontrada"; versaoId: string };
+
+/**
+ * Recorte de UMA versão para documentos (AEP): as respostas da versão
+ * selecionada, com a contagem do que ficou de fora. Respostas sem versão e de
+ * outras versões não entram e não impedem o documento da versão escolhida.
+ * Sem versão selecionada, usa a mesma regra das telas (a mais recente).
+ */
+export function recorteDaVersao(
+  respostas: Resposta[],
+  versaoSelecionada: string | null,
+): RecorteDaVersao {
+  if (respostas.length === 0) return { ok: false, motivo: "sem_respostas" };
+  const sep = separarPorVersao(respostas);
+  if (sep.grupos.length === 0)
+    return { ok: false, motivo: "somente_sem_versao", semVersao: sep.semVersao.length };
+  const grupo = versaoSelecionada
+    ? sep.grupos.find((g) => g.versaoId === versaoSelecionada)
+    : sep.grupos[0];
+  if (!grupo) return { ok: false, motivo: "versao_nao_encontrada", versaoId: versaoSelecionada! };
+  return {
+    ok: true,
+    versaoId: grupo.versaoId,
+    respostas: grupo.respostas,
+    contagem: contarPorVersao(respostas, grupo.versaoId),
+  };
+}
+
+export function mensagemRecorteDaVersao(
+  r: Exclude<RecorteDaVersao, { ok: true }>,
+  nomeVersao: (id: string) => string = (id) => id,
+): string {
+  switch (r.motivo) {
+    case "sem_respostas":
+      return "Não há respostas no recorte.";
+    case "somente_sem_versao":
+      return `O recorte tem apenas ${r.semVersao} resposta(s) histórica(s), sem versão do questionário identificada. Elas não são pontuadas: para classificá-las é preciso recuperar a estrutura do questionário aplicado e associá-la, após conferência técnica, a uma versão legada.`;
+    case "versao_nao_encontrada":
+      return `Não há respostas da versão selecionada (${nomeVersao(r.versaoId)}) neste recorte.`;
+  }
+}
+
+/** Linha de transparência usada em telas e relatórios. */
+export function descreverContagem(c: ContagemVersoes, nomeVersao: string): string {
+  return (
+    `${c.total} resposta(s) existente(s) · ${c.comVersao} com versão identificada · ` +
+    `${c.semVersao} sem versão identificada (histórica, não pontuada)` +
+    (c.outrasVersoes > 0 ? ` · ${c.outrasVersoes} de outra(s) versão(ões), não somada(s)` : "") +
+    ` · ${c.utilizadas} utilizada(s) na classificação (${nomeVersao})`
+  );
+}
+
 export type RecorteVersaoUnica =
   | { ok: true; versaoId: string; respostas: Resposta[] }
   | { ok: false; motivo: "sem_respostas" }

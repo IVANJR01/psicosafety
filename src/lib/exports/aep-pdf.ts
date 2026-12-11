@@ -381,6 +381,25 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
       "Trabalhadores participantes / respondentes válidos",
       String(data.totalRespostas),
     ]);
+    // Versão do instrumento: só as respostas dela foram pontuadas. Quando o
+    // recorte tinha respostas históricas (sem versão) ou de outra versão, o
+    // relatório diz quantas ficaram fora da classificação.
+    const vq = data.versaoQuestionario;
+    if (vq) {
+      linhasEmpresa.push(["Versão do questionário avaliada", vq.nome]);
+      const c = vq.contagem;
+      if (c.semVersao > 0 || c.outrasVersoes > 0) {
+        linhasEmpresa.push([
+          "Respostas do recorte",
+          `${c.total} existentes; ${c.comVersao} com versão identificada; ` +
+            `${c.semVersao} sem versão identificada (respostas históricas — não pontuadas)` +
+            (c.outrasVersoes > 0
+              ? `; ${c.outrasVersoes} de outra(s) versão(ões), não somadas`
+              : "") +
+            `; ${c.utilizadas} utilizadas na classificação.`,
+        ]);
+      }
+    }
     if (!somenteAvaliados) {
       linhasEmpresa.push(["Trabalhadores abrangidos pelos GES avaliados", String(trabAbr)]);
       linhasEmpresa.push([`GES cadastrados no sistema (${totCad})`, gesCadStr]);

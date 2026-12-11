@@ -1,7 +1,7 @@
 import { carregarJsPdf } from "@/lib/pdf-loader";
 import type { Empresa, Resposta } from "./storage";
 import type { Dimension } from "./copsoq";
-import { exigirVersaoUnica, mensagemVersaoUnica } from "./versoes-respostas";
+import { exigirVersaoUnica, mensagemVersaoUnica, type ContagemVersoes } from "./versoes-respostas";
 import { aggregateDimensions, aggregateBySetor, riscoDaDimensao } from "./empresa-stats";
 import { rotuloSemClassificacao } from "./risco-matriz";
 
@@ -29,6 +29,8 @@ export async function gerarPgrPdf(
   respostas: Resposta[],
   dimensoes: Dimension[],
   nomeVersao: string,
+  /** Contagem do recorte, para informar as respostas não pontuadas. */
+  contagem?: ContagemVersoes,
 ) {
   const recorte = exigirVersaoUnica(respostas);
   if (!recorte.ok) throw new Error(mensagemVersaoUnica(recorte));
@@ -74,19 +76,37 @@ export async function gerarPgrPdf(
   doc.text(`Período da coleta: ${periodoColeta}`, 15, 91);
   doc.text(`Total de respondentes: ${respostas.length}`, 15, 97);
   doc.text(`Versão do questionário: ${nomeVersao}`, 15, 103);
+  // Respostas históricas (sem versão) e de outras versões: ficam fora da
+  // pontuação, e a capa diz quantas.
+  let yMetod = 110;
+  if (contagem && (contagem.semVersao > 0 || contagem.outrasVersoes > 0)) {
+    doc.setFontSize(8.5);
+    const nota = doc.splitTextToSize(
+      `Respostas existentes: ${contagem.total} · com versão identificada: ${contagem.comVersao} · ` +
+        `sem versão identificada (históricas, não pontuadas): ${contagem.semVersao}` +
+        (contagem.outrasVersoes > 0
+          ? ` · de outra(s) versão(ões), não somadas: ${contagem.outrasVersoes}`
+          : "") +
+        ` · utilizadas na classificação: ${contagem.utilizadas}.`,
+      pageW - 30,
+    );
+    doc.text(nota, 15, 109);
+    yMetod = 109 + nota.length * 4 + 3;
+    doc.setFontSize(10);
+  }
 
   doc.setFillColor(241, 245, 249);
-  doc.rect(15, 110, pageW - 30, 40, "F");
+  doc.rect(15, yMetod, pageW - 30, 40, "F");
   doc.setFontSize(10);
   doc.setFont("helvetica", "bold");
-  doc.text("Metodologia", 20, 118);
+  doc.text("Metodologia", 20, yMetod + 8);
   doc.setFont("helvetica", "normal");
   doc.setFontSize(9);
   const metod = doc.splitTextToSize(
     "Avaliação com questionário psicossocial próprio, estruturado sobre os domínios do COPSOQ III (Copenhagen Psychosocial Questionnaire) — não é a versão validada do instrumento —, com classificação de risco pela matriz Probabilidade × Severidade da NR-01 (item 1.5.4). A probabilidade é derivada da frequência observada (0–100%) e a severidade é a gravidade intrínseca do agravo à saúde por dimensão psicossocial.",
     pageW - 40,
   );
-  doc.text(metod, 20, 124);
+  doc.text(metod, 20, yMetod + 14);
 
   // RESUMO POR DIMENSÃO
   doc.addPage();
