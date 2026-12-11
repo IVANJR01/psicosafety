@@ -145,6 +145,34 @@ export function mensagemRecorteDaVersao(
   }
 }
 
+/**
+ * As quatro contagens, sempre — inclusive no caso comum de uma versão só, em
+ * que aparecem com zero respostas sem versão.
+ */
+export function quatroContagens(c: ContagemVersoes): { rotulo: string; valor: number }[] {
+  return [
+    { rotulo: "Respostas existentes", valor: c.total },
+    { rotulo: "Com versão identificada", valor: c.comVersao },
+    { rotulo: "Sem versão identificada (históricas, não pontuadas)", valor: c.semVersao },
+    { rotulo: "Utilizadas na classificação", valor: c.utilizadas },
+  ];
+}
+
+/** Há respostas fora da classificação (históricas ou de outra versão)? */
+export function haRespostasNaoUtilizadas(c: ContagemVersoes): boolean {
+  return c.semVersao > 0 || c.outrasVersoes > 0;
+}
+
+/** Texto das contagens nos relatórios (AEP e PGR). */
+export function textoContagemRelatorio(c: ContagemVersoes): string {
+  return (
+    `${c.total} existente(s); ${c.comVersao} com versão identificada; ` +
+    `${c.semVersao} sem versão identificada (respostas históricas — não pontuadas)` +
+    (c.outrasVersoes > 0 ? `; ${c.outrasVersoes} de outra(s) versão(ões), não somadas` : "") +
+    `; ${c.utilizadas} utilizada(s) na classificação.`
+  );
+}
+
 /** Linha de transparência usada em telas e relatórios. */
 export function descreverContagem(c: ContagemVersoes, nomeVersao: string): string {
   return (

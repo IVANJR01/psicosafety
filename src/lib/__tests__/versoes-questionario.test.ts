@@ -4,6 +4,9 @@ import { aggregateBySetor, aggregateDimensions } from "@/lib/empresa-stats";
 import { AVALIACAO_PENDENTE } from "@/lib/risco-matriz";
 import { buildAepDataset } from "@/lib/exports/aep-data";
 import {
+  haRespostasNaoUtilizadas,
+  quatroContagens,
+  textoContagemRelatorio,
   contarPorVersao,
   descreverContagem,
   mensagemRecorteDaVersao,
@@ -257,5 +260,43 @@ describe("respostas históricas (sem versão): preservadas, nunca pontuadas", ()
     expect(TEXTO_SEM_VERSAO).toBe(
       "Resposta histórica — versão do questionário não identificada — não pontuada.",
     );
+  });
+});
+
+describe("as quatro contagens aparecem sempre", () => {
+  it("uma versão só, sem históricas: quatro números, inclusive o zero, sem aviso", () => {
+    const c = contarPorVersao(antigas, null);
+    expect(quatroContagens(c)).toEqual([
+      { rotulo: "Respostas existentes", valor: 2 },
+      { rotulo: "Com versão identificada", valor: 2 },
+      { rotulo: "Sem versão identificada (históricas, não pontuadas)", valor: 0 },
+      { rotulo: "Utilizadas na classificação", valor: 2 },
+    ]);
+    expect(haRespostasNaoUtilizadas(c)).toBe(false);
+    const texto = textoContagemRelatorio(c);
+    expect(texto).toBe(
+      "2 existente(s); 2 com versão identificada; 0 sem versão identificada " +
+        "(respostas históricas — não pontuadas); 2 utilizada(s) na classificação.",
+    );
+  });
+
+  it("com históricas: mesmas quatro contagens e aviso de atenção", () => {
+    const c = contarPorVersao([...atuais, ...semVersao], null);
+    expect(quatroContagens(c).map((x) => x.valor)).toEqual([2, 1, 1, 1]);
+    expect(haRespostasNaoUtilizadas(c)).toBe(true);
+    expect(textoContagemRelatorio(c)).toContain("1 sem versão identificada");
+  });
+
+  it("com outra versão não somada: contagem extra e aviso de atenção", () => {
+    const c = contarPorVersao(todas, V_ANTIGA);
+    expect(quatroContagens(c).map((x) => x.valor)).toEqual([4, 3, 1, 2]);
+    expect(haRespostasNaoUtilizadas(c)).toBe(true);
+    expect(textoContagemRelatorio(c)).toContain("1 de outra(s) versão(ões), não somadas");
+  });
+
+  it("só uma versão: as regras de pontuação não mudam (todas utilizadas)", () => {
+    const r = recorteDaVersao(antigas, null);
+    expect(r.ok && r.respostas).toEqual(antigas);
+    expect(r.ok && r.contagem.utilizadas).toBe(antigas.length);
   });
 });

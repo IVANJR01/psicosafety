@@ -1,7 +1,12 @@
 import { carregarJsPdf } from "@/lib/pdf-loader";
 import type { Empresa, Resposta } from "./storage";
 import type { Dimension } from "./copsoq";
-import { exigirVersaoUnica, mensagemVersaoUnica, type ContagemVersoes } from "./versoes-respostas";
+import {
+  exigirVersaoUnica,
+  mensagemVersaoUnica,
+  textoContagemRelatorio,
+  type ContagemVersoes,
+} from "./versoes-respostas";
 import { aggregateDimensions, aggregateBySetor, riscoDaDimensao } from "./empresa-stats";
 import { rotuloSemClassificacao } from "./risco-matriz";
 
@@ -76,20 +81,13 @@ export async function gerarPgrPdf(
   doc.text(`Período da coleta: ${periodoColeta}`, 15, 91);
   doc.text(`Total de respondentes: ${respostas.length}`, 15, 97);
   doc.text(`Versão do questionário: ${nomeVersao}`, 15, 103);
-  // Respostas históricas (sem versão) e de outras versões: ficam fora da
-  // pontuação, e a capa diz quantas.
+  // As quatro contagens (existentes, com versão, sem versão e utilizadas)
+  // aparecem sempre, também com uma versão só: respostas históricas e de
+  // outras versões ficam fora da pontuação, e a capa diz quantas.
   let yMetod = 110;
-  if (contagem && (contagem.semVersao > 0 || contagem.outrasVersoes > 0)) {
+  if (contagem) {
     doc.setFontSize(8.5);
-    const nota = doc.splitTextToSize(
-      `Respostas existentes: ${contagem.total} · com versão identificada: ${contagem.comVersao} · ` +
-        `sem versão identificada (históricas, não pontuadas): ${contagem.semVersao}` +
-        (contagem.outrasVersoes > 0
-          ? ` · de outra(s) versão(ões), não somadas: ${contagem.outrasVersoes}`
-          : "") +
-        ` · utilizadas na classificação: ${contagem.utilizadas}.`,
-      pageW - 30,
-    );
+    const nota = doc.splitTextToSize(`Respostas: ${textoContagemRelatorio(contagem)}`, pageW - 30);
     doc.text(nota, 15, 109);
     yMetod = 109 + nota.length * 4 + 3;
     doc.setFontSize(10);

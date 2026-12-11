@@ -10,6 +10,8 @@ import type { Resposta } from "@/lib/respostas";
 import {
   contarPorVersao,
   grupoSelecionado,
+  haRespostasNaoUtilizadas,
+  quatroContagens,
   separarPorVersao,
   TEXTO_SEM_VERSAO,
   type ContagemVersoes,
@@ -94,18 +96,24 @@ export function useRespostasPorVersao(todas: Resposta[]): RespostasPorVersao {
 }
 
 /**
- * Aviso, contagem e seletor de versão. Não aparece quando tudo é de uma única
- * versão identificada — o caso comum, em que todas as respostas são usadas.
+ * Contagem das respostas (sempre visível quando há respostas) e, se for o
+ * caso, aviso e seletor de versão. As quatro contagens aparecem também no
+ * caso comum de uma versão só; o destaque de atenção fica só para quando há
+ * respostas fora da classificação (históricas ou de outra versão).
  */
 export function AvisoVersaoQuestionario({ pv }: { pv: RespostasPorVersao }) {
-  if (pv.grupos.length <= 1 && pv.semVersao === 0 && !pv.erro) return null;
+  if (pv.contagem.total === 0 && !pv.erro) return null;
+  const atencao = haRespostasNaoUtilizadas(pv.contagem) || !!pv.erro;
   return (
     <div
       role="status"
-      className="rounded-md border border-warning/50 bg-warning/10 p-3 text-sm space-y-2"
+      data-atencao={atencao ? "sim" : "nao"}
+      className={`rounded-md border p-3 text-sm space-y-2 ${
+        atencao ? "border-warning/50 bg-warning/10" : "bg-muted/40"
+      }`}
     >
       <div className="flex gap-2">
-        <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
+        {atencao && <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />}
         <div className="space-y-1">
           {pv.grupos.length > 1 && (
             <p>
@@ -123,19 +131,12 @@ export function AvisoVersaoQuestionario({ pv }: { pv: RespostasPorVersao }) {
             </p>
           )}
           <ul className="grid gap-x-6 gap-y-0.5 sm:grid-cols-2 tabular-nums">
-            <li>
-              Respostas existentes: <strong>{pv.contagem.total}</strong>
-            </li>
-            <li>
-              Com versão identificada: <strong>{pv.contagem.comVersao}</strong>
-            </li>
-            <li>
-              Sem versão identificada (não pontuadas): <strong>{pv.contagem.semVersao}</strong>
-            </li>
-            <li>
-              Utilizadas na classificação: <strong>{pv.contagem.utilizadas}</strong>
-              {pv.versaoId && <> ({pv.nomeVersao(pv.versaoId)})</>}
-            </li>
+            {quatroContagens(pv.contagem).map((c, i) => (
+              <li key={c.rotulo}>
+                {c.rotulo}: <strong>{c.valor}</strong>
+                {i === 3 && pv.versaoId && <> ({pv.nomeVersao(pv.versaoId)})</>}
+              </li>
+            ))}
           </ul>
           {pv.erro && <p>Não foi possível carregar a estrutura da versão: {pv.erro}</p>}
         </div>
