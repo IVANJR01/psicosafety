@@ -47,7 +47,13 @@ import {
   aplicarVigenciaReavaliacao,
   type CampanhaComEmpresa,
 } from "@/lib/campanhas";
-import { DIMENSIONS, dimensionRiskScoreOuNulo, riskLabel } from "@/lib/copsoq";
+import { dimensionRiskScoreOuNulo, riskLabel, type Dimension } from "@/lib/copsoq";
+import {
+  AvisoVersaoQuestionario,
+  useEstruturasDasVersoes,
+  useRespostasPorVersao,
+} from "@/components/VersaoQuestionario";
+import { exigirVersaoUnica, mensagemVersaoUnica } from "@/lib/versoes-respostas";
 import { NOTA_MEDIDAS_COLETIVAS, medidasDoDominio, severidadeFromScore } from "@/lib/recomendacoes";
 import { toast } from "sonner";
 import {
@@ -285,7 +291,7 @@ function Relatorio() {
     );
   }, [campanhas, campanhaSel]);
 
-  const filtradas = useMemo(() => {
+  const filtradasTodas = useMemo(() => {
     const base =
       hasEscopoSelecionado && campanhaObj
         ? montarRecorteReavaliacao(respostas, campanhaObj, gesMap).validas
@@ -310,6 +316,13 @@ function Relatorio() {
     childReavalIds,
   ]);
 
+  // Versões diferentes do questionário não entram na mesma apuração: as telas
+  // mostram só a versão selecionada, pontuada e enquadrada com a estrutura dela.
+  const pv = useRespostasPorVersao(filtradasTodas);
+  const filtradas = pv.respostas;
+  const dimensoes = pv.dimensoes;
+  const estruturas = useEstruturasDasVersoes(respostas);
+
   const setoresDisp = useMemo(() => {
     const set = new Set<string>();
     const source =
@@ -326,7 +339,7 @@ function Relatorio() {
   // Apuração GERAL — uma linha por dimensão (média do recorte)
   const apuracaoGeral = useMemo(
     () =>
-      DIMENSIONS.map((d) => {
+      dimensoes.map((d) => {
         const scores = filtradas
           .map((r) => dimensionRiskScoreOuNulo(d, r.answers))
           .filter((v): v is number => v !== null);
@@ -335,7 +348,7 @@ function Relatorio() {
           : 0;
         return linhaApuracao(d, score, scores.length);
       }),
-    [filtradas],
+    [filtradas, dimensoes],
   );
 
   // Apuração POR GES / SETORES
@@ -358,7 +371,7 @@ function Relatorio() {
     const out: LinhaSetor[] = [];
     buckets.forEach(({ arr, setores, ges }) => {
       const setor = formatSetorLabel([...setores].sort().join(" / "), ges);
-      const porDim = DIMENSIONS.map((d) => {
+      const porDim = dimensoes.map((d) => {
         const scores = arr
           .map((r) => dimensionRiskScoreOuNulo(d, r.answers))
           .filter((v): v is number => v !== null);
@@ -376,7 +389,7 @@ function Relatorio() {
       out.push({ setor, n: arr.length, porDim });
     });
     return out.sort((a, b) => a.setor.localeCompare(b.setor, "pt-BR", { numeric: true }));
-  }, [filtradas, gesMap]);
+  }, [filtradas, dimensoes, gesMap]);
 
   const empresaNome =
     empresaSel === ALL
@@ -435,10 +448,15 @@ function Relatorio() {
       escopo.length > 0
         ? escopo.map((s) => ({ nome: s.nome, ges: s.ges ?? null }))
         : [...currentBy.keys()].map((k) => ({ nome: k, ges: null }));
+    // Cada recorte (original e reavaliação) com a estrutura da própria versão;
+    // recorte com versão mista ou sem versão não é pontuado.
     const computeTop = (arr: Resposta[]): { title: string; score: number } | null => {
-      if (arr.length === 0) return null;
+      const unica = exigirVersaoUnica(arr);
+      if (!unica.ok) return null;
+      const dims = estruturas.get(unica.versaoId);
+      if (!dims) return null;
       let best: { title: string; score: number } | null = null;
-      DIMENSIONS.forEach((d) => {
+      dims.forEach((d) => {
         const scores = arr
           .map((r) => dimensionRiskScoreOuNulo(d, r.answers))
           .filter((v): v is number => v !== null);
@@ -477,7 +495,7 @@ function Relatorio() {
         nPrev: prev.length,
       };
     });
-  }, [isReaval, campanhaObj, parentCampanha, respostas, gesMap]);
+  }, [isReaval, campanhaObj, parentCampanha, respostas, gesMap, estruturas]);
 
   return (
     <div className="space-y-6 print:space-y-3">
@@ -510,7 +528,7 @@ function Relatorio() {
                 setor: setorLog,
                 campanha: campanhaLog,
               });
-              console.log("[AEP-PDF] Respostas encontradas:", filtradas.length);
+              console.log("[AEP-PDF] Respostas encontradas:", filtradasTodas.length);
 
               let etapa = "validacao_inicial";
               let qtdGesCadastrados = 0;
@@ -526,7 +544,7 @@ function Relatorio() {
                   empresaNome: empresaNomeLog,
                   campanha: campanhaLog,
                   setor: setorLog,
-                  qtdRespostas: filtradas.length,
+                  qtdRespostas: filtradasTodas.length,
                   qtdGesCadastrados,
                   qtdGesAvaliados,
                   qtdGesSemAvaliacao,
@@ -575,7 +593,7 @@ function Relatorio() {
                 if (!empresaObj) {
                   throw new Error("Empresa selecionada não encontrada no cadastro.");
                 }
-                if (filtradas.length === 0) {
+                if (filtradasTodas.length === 0) {
                   throw new Error(
                     "Não existem respostas no recorte atual. Ajuste os filtros e tente novamente.",
                   );
@@ -595,7 +613,7 @@ function Relatorio() {
                   Object.keys(gesAtual.gesMap).length > 0 ? gesAtual.gesMap : gesMap;
 
                 // === Campanha com escopo selecionado: restringir respostas e GES ===
-                let respostasParaDataset = filtradas;
+                let respostasParaDataset = filtradasTodas;
                 let recorteReavaliacaoExport: ReturnType<typeof montarRecorteReavaliacao> | null =
                   null;
                 if (hasEscopoSelecionado && campanhaObj) {
@@ -702,14 +720,16 @@ function Relatorio() {
 
                 etapa = "montar_dataset";
                 console.log("[AEP-PDF] Dados da empresa carregados");
-                // Estrutura da versão em que as respostas foram dadas:
-                // trocado o instrumento, os códigos de `answers` não existem
-                // na versão nova e o escore zera.
-                const versaoDoRecorte =
-                  respostasParaDataset.find((r) => r.versaoId)?.versaoId ?? null;
-                const dimensoesDoRecorte = versaoDoRecorte
-                  ? await (await import("@/lib/copsoq")).dimensoesDaVersao(versaoDoRecorte)
-                  : undefined;
+                // Estrutura da versão em que as respostas foram dadas. O
+                // recorte precisa ser de UMA versão identificada: com versões
+                // misturadas, o mesmo código de pergunta teria significados
+                // diferentes; sem versão, não há como saber qual era.
+                etapa = "validar_versao_questionario";
+                const unica = exigirVersaoUnica(respostasParaDataset);
+                if (!unica.ok) throw new Error(mensagemVersaoUnica(unica, pv.nomeVersao));
+                const dimensoesDoRecorte = await (
+                  await import("@/lib/copsoq")
+                ).dimensoesDaVersao(unica.versaoId);
                 const dataset = buildAepDataset({
                   dimensoes: dimensoesDoRecorte,
                   empresa: empresaObj as any,
@@ -807,7 +827,7 @@ function Relatorio() {
                 setGerandoPdf(false);
               }
             }}
-            disabled={filtradas.length === 0 || gerandoPdf}
+            disabled={filtradasTodas.length === 0 || gerandoPdf}
           >
             {gerandoPdf ? (
               <>
@@ -950,9 +970,12 @@ function Relatorio() {
           </div>
           <div className="flex items-end">
             <div className="text-xs text-muted-foreground">
-              <strong className="text-foreground tabular-nums">{filtradas.length}</strong>{" "}
-              resposta(s) no recorte • Empresa:{" "}
-              <strong className="text-foreground">{empresaNome}</strong>
+              <strong className="text-foreground tabular-nums">{filtradasTodas.length}</strong>{" "}
+              resposta(s) no recorte
+              {filtradas.length !== filtradasTodas.length && (
+                <> ({filtradas.length} pontuada(s) na versão exibida)</>
+              )}{" "}
+              • Empresa: <strong className="text-foreground">{empresaNome}</strong>
             </div>
           </div>
         </CardContent>
@@ -1058,6 +1081,8 @@ function Relatorio() {
       )}
 
       {/* Tabs: Apuração / Respostas / AEP Premium / Inventário PGR / Plano de ação */}
+      <AvisoVersaoQuestionario pv={pv} />
+
       <Tabs defaultValue="apuracao" className="space-y-4 print:hidden">
         <TabsList
           className={`grid grid-cols-2 ${isReaval ? "md:grid-cols-6" : "md:grid-cols-5"} w-full`}
@@ -1200,7 +1225,7 @@ function Relatorio() {
               <CardContent className="pt-6 space-y-6">
                 <h2 className="text-lg font-semibold tracking-tight">Apuração por GES / Setores</h2>
                 {apuracaoSetores.map((s) => {
-                  const linhasSetor = DIMENSIONS.map((d) => {
+                  const linhasSetor = dimensoes.map((d) => {
                     const pd = s.porDim.find((x) => x.dimId === d.id);
                     return linhaApuracao(d, pd?.score ?? 0, pd?.nResp ?? 0);
                   });
@@ -1222,7 +1247,7 @@ function Relatorio() {
         </TabsContent>
 
         <TabsContent value="respostas">
-          <RespostasTab respostas={filtradas} colorMap={colorMap} />
+          <RespostasTab respostas={filtradas} dimensoes={dimensoes} colorMap={colorMap} />
         </TabsContent>
 
         <TabsContent value="aep">
@@ -1272,7 +1297,7 @@ function Relatorio() {
                     // gerarPgrPdf é assíncrona (o jsPDF carrega no clique): sem o
                     // await, o aviso de sucesso saía antes do arquivo e um erro
                     // nunca chegava ao catch.
-                    await gerarPgrPdf(emp as any, filtradas);
+                    await gerarPgrPdf(emp as any, filtradas, dimensoes, pv.nomeVersao(pv.versaoId));
                     toast.success("Inventário PGR gerado.");
                   } catch (err) {
                     toast.error(
@@ -1297,7 +1322,7 @@ function Relatorio() {
             <ClipboardList className="h-5 w-5 text-primary" />
             <h2 className="text-lg font-semibold tracking-tight">Plano de ações</h2>
           </div>
-          <PlanoTab linhas={apuracaoSetores} />
+          <PlanoTab linhas={apuracaoSetores} dimensoes={dimensoes} />
         </TabsContent>
       </Tabs>
 
@@ -1311,7 +1336,7 @@ function Relatorio() {
         </p>
         <ApuracaoTabela titulo="GERAL" linhas={apuracaoGeral} />
         {apuracaoSetores.map((s) => {
-          const linhasSetor = DIMENSIONS.map((d) => {
+          const linhasSetor = dimensoes.map((d) => {
             const pd = s.porDim.find((x) => x.dimId === d.id);
             return linhaApuracao(d, pd?.score ?? 0, pd?.nResp ?? 0);
           });
@@ -1436,9 +1461,11 @@ function Td({ children, className = "" }: { children: React.ReactNode; className
 
 function RespostasTab({
   respostas,
+  dimensoes,
   colorMap,
 }: {
   respostas: Resposta[];
+  dimensoes: Dimension[];
   colorMap: Record<string, string>;
 }) {
   return (
@@ -1451,7 +1478,7 @@ function RespostasTab({
                 <TableHead>Empresa</TableHead>
                 <TableHead>Setor</TableHead>
                 <TableHead>Cargo</TableHead>
-                {DIMENSIONS.map((d) => (
+                {dimensoes.map((d) => (
                   <TableHead key={d.id} className="text-center text-xs">
                     {d.title.split(" ")[0]}
                   </TableHead>
@@ -1464,7 +1491,7 @@ function RespostasTab({
                   <TableCell className="font-medium text-sm">{r.nomeEmpresa}</TableCell>
                   <TableCell className="text-sm">{r.setor || "—"}</TableCell>
                   <TableCell className="text-sm">{r.cargo || "—"}</TableCell>
-                  {DIMENSIONS.map((d) => {
+                  {dimensoes.map((d) => {
                     const s = dimensionRiskScoreOuNulo(d, r.answers);
                     if (s === null)
                       return (
@@ -1489,7 +1516,7 @@ function RespostasTab({
               {respostas.length === 0 && (
                 <TableRow>
                   <TableCell
-                    colSpan={3 + DIMENSIONS.length}
+                    colSpan={3 + dimensoes.length}
                     className="text-center text-muted-foreground py-8"
                   >
                     Sem respostas no recorte selecionado.
@@ -1504,7 +1531,7 @@ function RespostasTab({
   );
 }
 
-function PlanoTab({ linhas }: { linhas: LinhaSetor[] }) {
+function PlanoTab({ linhas, dimensoes }: { linhas: LinhaSetor[]; dimensoes: Dimension[] }) {
   if (linhas.length === 0) {
     return (
       <Card>
@@ -1523,7 +1550,7 @@ function PlanoTab({ linhas }: { linhas: LinhaSetor[] }) {
         // domínio não mapeado aparece como avaliação técnica pendente.
         const dims = p.porDim
           .filter((d) => d.nResp > 0)
-          .map((d) => ({ ...d, ...medidasDoDominio(dimRef(d.dimId), d.score) }))
+          .map((d) => ({ ...d, ...medidasDoDominio(dimRef(d.dimId, dimensoes), d.score) }))
           .filter((d) => d.risco.label !== "TRIVIAL");
         return (
           <Card key={p.setor}>
@@ -1553,7 +1580,7 @@ function PlanoTab({ linhas }: { linhas: LinhaSetor[] }) {
                                 className={`px-2 py-0.5 rounded-full font-medium ${d.risco.soft}`}
                               >
                                 {d.risco.label === AVALIACAO_PENDENTE
-                                  ? rotuloSemClassificacao(dimRef(d.dimId))
+                                  ? rotuloSemClassificacao(dimRef(d.dimId, dimensoes))
                                   : `${d.risco.nivel} — ${d.risco.label}`}
                               </span>
                             </div>

@@ -83,16 +83,18 @@ describe("PGR e painéis: usam o questionário carregado (DIMENSIONS)", () => {
     return { setor: "X", answers } as unknown as Resposta;
   }
 
-  it("questionário carregado sem itens de interferência: Interface sai da classificação do PGR", () => {
-    (DIMENSIONS.find((d) => d.id === "interface") as Dimension).questions = soSatisfacao.questions;
-    const itf = aggregateDimensions([resposta()]).find((a) => a.dim.id === "interface")!;
+  it("versão sem itens de interferência: Interface sai da classificação do PGR", () => {
+    const versao = DIMENSIONS.map((d) => (d.id === "interface" ? soSatisfacao : d));
+    const itf = aggregateDimensions([resposta()], versao).find((a) => a.dim.id === "interface")!;
     expect(itf.n).toBe(1);
     expect(itf.sev).toBeNull();
     expect(itf.risco.label).toBe(AVALIACAO_PENDENTE);
   });
 
-  it("questionário padrão carregado: Interface classificada normalmente (S4)", () => {
-    const itf = aggregateDimensions([resposta()]).find((a) => a.dim.id === "interface")!;
+  it("versão padrão: Interface classificada normalmente (S4)", () => {
+    const itf = aggregateDimensions([resposta()], DIMENSIONS).find(
+      (a) => a.dim.id === "interface",
+    )!;
     expect(itf.sev).toBe(4);
     expect(itf.risco.label).toBe("INTOLERÁVEL");
   });

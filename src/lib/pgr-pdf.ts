@@ -1,5 +1,7 @@
 import { carregarJsPdf } from "@/lib/pdf-loader";
 import type { Empresa, Resposta } from "./storage";
+import type { Dimension } from "./copsoq";
+import { exigirVersaoUnica, mensagemVersaoUnica } from "./versoes-respostas";
 import { aggregateDimensions, aggregateBySetor, riscoDaDimensao } from "./empresa-stats";
 import { rotuloSemClassificacao } from "./risco-matriz";
 
@@ -17,7 +19,20 @@ const RISCO_COLOR: Record<string, [number, number, number]> = {
   INTOLERÁVEL: [220, 38, 38],
 };
 
-export async function gerarPgrPdf(empresa: Empresa, respostas: Resposta[]) {
+/**
+ * `respostas` precisam ser todas de UMA versão do questionário, e `dimensoes`
+ * é a estrutura dessa versão. O PDF recusa recorte com versão mista ou sem
+ * versão: pontuá-lo exigiria presumir a que pergunta cada código se referia.
+ */
+export async function gerarPgrPdf(
+  empresa: Empresa,
+  respostas: Resposta[],
+  dimensoes: Dimension[],
+  nomeVersao: string,
+) {
+  const recorte = exigirVersaoUnica(respostas);
+  if (!recorte.ok) throw new Error(mensagemVersaoUnica(recorte));
+  if (dimensoes.length === 0) throw new Error("Estrutura da versão do questionário não carregada.");
   const { jsPDF, autoTable } = await carregarJsPdf();
   const doc = new jsPDF({ unit: "mm", format: "a4" });
   const pageW = doc.internal.pageSize.getWidth();
@@ -58,6 +73,7 @@ export async function gerarPgrPdf(empresa: Empresa, respostas: Resposta[]) {
   doc.text(`Código da empresa: ${empresa.codigo}`, 15, 85);
   doc.text(`Período da coleta: ${periodoColeta}`, 15, 91);
   doc.text(`Total de respondentes: ${respostas.length}`, 15, 97);
+  doc.text(`Versão do questionário: ${nomeVersao}`, 15, 103);
 
   doc.setFillColor(241, 245, 249);
   doc.rect(15, 110, pageW - 30, 40, "F");
@@ -78,7 +94,7 @@ export async function gerarPgrPdf(empresa: Empresa, respostas: Resposta[]) {
   doc.setFont("helvetica", "bold");
   doc.text("1. Resumo por Dimensão Psicossocial", 15, 20);
 
-  const aggs = aggregateDimensions(respostas);
+  const aggs = aggregateDimensions(respostas, dimensoes);
   autoTable(doc, {
     startY: 26,
     // Saiu a coluna "Severidade" (faixa do percentual: Baixo/Moderado/Alto/
@@ -107,7 +123,7 @@ export async function gerarPgrPdf(empresa: Empresa, respostas: Resposta[]) {
   });
 
   // POR SETOR
-  const setores = aggregateBySetor(respostas);
+  const setores = aggregateBySetor(respostas, dimensoes);
   if (setores.length) {
     doc.addPage();
     doc.setFontSize(14);

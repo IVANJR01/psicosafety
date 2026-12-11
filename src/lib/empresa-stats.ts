@@ -1,4 +1,4 @@
-import { DIMENSIONS, dimensionRiskScoreOuNulo, type Dimension } from "./copsoq";
+import { dimensionRiskScoreOuNulo, type Dimension } from "./copsoq";
 import { severidadeFromScore, type Severidade } from "./recomendacoes";
 import {
   AVALIACAO_PENDENTE,
@@ -33,16 +33,19 @@ const COR_FAIXA: Record<ReturnType<typeof faixaPxS>, string> = {
 };
 
 /** Texto do selo de risco nas telas: "12 — MODERADO" ou a pendência. */
-/** Domínio do questionário carregado (com as perguntas) a partir do id. */
-export function dimRef(dim: string | DimRef): DimRef {
-  if (typeof dim !== "string") return dim;
-  return DIMENSIONS.find((d) => d.id === dim) ?? { id: dim, questions: [] };
+/**
+ * Domínio (com as perguntas) a partir do id, NA ESTRUTURA INFORMADA.
+ *
+ * A estrutura é obrigatória: é a da versão do questionário em que as respostas
+ * foram dadas (ver `versoes-respostas.ts`). Buscar no questionário carregado
+ * hoje enquadraria uma resposta antiga pela redação atual da pergunta.
+ */
+export function dimRef(id: string, dimensoes: readonly DimRef[]): DimRef {
+  return dimensoes.find((d) => d.id === id) ?? { id, questions: [] };
 }
 
-export function rotuloRisco(r: { nivel: number; label: string }, dim: string | DimRef): string {
-  return r.label === AVALIACAO_PENDENTE
-    ? rotuloSemClassificacao(dimRef(dim))
-    : `${r.nivel} — ${r.label}`;
+export function rotuloRisco(r: { nivel: number; label: string }, dim: DimRef): string {
+  return r.label === AVALIACAO_PENDENTE ? rotuloSemClassificacao(dim) : `${r.nivel} — ${r.label}`;
 }
 
 /** Cinza neutro: domínio não mapeado não tem faixa (avaliação pendente). */
@@ -69,8 +72,8 @@ export function classifyRisco(
  * usada também no painel e nos heatmaps para que o mesmo número não apareça
  * como "Alto" numa tela e "Tolerável" na outra.
  */
-export function riscoDaDimensao(dim: string | DimRef, scorePct: number) {
-  const r = classifyRisco(probFromScore(scorePct), severidadeEfetiva(dimRef(dim)));
+export function riscoDaDimensao(dim: DimRef, scorePct: number) {
+  const r = classifyRisco(probFromScore(scorePct), severidadeEfetiva(dim));
   return { ...r, texto: corTextoFaixa(r.label) };
 }
 
@@ -114,8 +117,12 @@ export type DimAgg = {
   n: number;
 };
 
-export function aggregateDimensions(respostas: Resposta[]): DimAgg[] {
-  return DIMENSIONS.map((d) => {
+/**
+ * `dimensoes` é a estrutura da versão em que TODAS as `respostas` foram dadas.
+ * Não misture versões: separe antes com `separarPorVersao`.
+ */
+export function aggregateDimensions(respostas: Resposta[], dimensoes: Dimension[]): DimAgg[] {
+  return dimensoes.map((d) => {
     const scores = respostas
       .map((r) => dimensionRiskScoreOuNulo(d, r.answers))
       .filter((v): v is number => v !== null);
@@ -142,7 +149,7 @@ export type SetorRow = {
   porDim: { dimId: string; dimTitle: string; score: number; n: number }[];
 };
 
-export function aggregateBySetor(respostas: Resposta[]): SetorRow[] {
+export function aggregateBySetor(respostas: Resposta[], dimensoes: Dimension[]): SetorRow[] {
   const buckets = new Map<string, Resposta[]>();
   respostas.forEach((r) => {
     const k = r.setor || "(sem setor)";
@@ -151,7 +158,7 @@ export function aggregateBySetor(respostas: Resposta[]): SetorRow[] {
   });
   const out: SetorRow[] = [];
   buckets.forEach((arr, setor) => {
-    const porDim = DIMENSIONS.map((d) => {
+    const porDim = dimensoes.map((d) => {
       const scores = arr
         .map((r) => dimensionRiskScoreOuNulo(d, r.answers))
         .filter((v): v is number => v !== null);

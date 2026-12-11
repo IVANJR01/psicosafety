@@ -14,9 +14,11 @@ import {
   aggregateBySetor,
   distribFaixas,
   riscoDaDimensao,
+  dimRef,
   FAIXAS_PXS,
 } from "@/lib/empresa-stats";
 import { gerarPgrPdf } from "@/lib/pgr-pdf";
+import { AvisoVersaoQuestionario, useRespostasPorVersao } from "@/components/VersaoQuestionario";
 import { toast } from "sonner";
 import {
   ResponsiveContainer,
@@ -41,18 +43,22 @@ export const Route = createFileRoute("/empresa/")({
 
 function Dashboard() {
   const [empresa, setEmpresa] = useState<Empresa | null>(null);
-  const [respostas, setRespostas] = useState<Resposta[]>([]);
+  const [todas, setTodas] = useState<Resposta[]>([]);
 
   useEffect(() => {
     (async () => {
       const e = await getCurrentEmpresa();
       setEmpresa(e);
-      if (e) setRespostas(await listRespostasEmpresa(e.id));
+      if (e) setTodas(await listRespostasEmpresa(e.id));
     })();
   }, []);
 
-  const dimAggs = useMemo(() => aggregateDimensions(respostas), [respostas]);
-  const setores = useMemo(() => aggregateBySetor(respostas), [respostas]);
+  // Respostas da versão exibida, pontuadas com a estrutura dela.
+  const pv = useRespostasPorVersao(todas);
+  const respostas = pv.respostas;
+  const dimensoes = pv.dimensoes;
+  const dimAggs = useMemo(() => aggregateDimensions(respostas, dimensoes), [respostas, dimensoes]);
+  const setores = useMemo(() => aggregateBySetor(respostas, dimensoes), [respostas, dimensoes]);
   // Escala única: matriz P×S, a mesma da página Classificação NR-01 e do plano
   // de ação do PGR. Antes o painel usava faixas do percentual (30/50/70) e a
   // mesma dimensão aparecia "Alto" aqui e "Tolerável" na Classificação.
@@ -86,7 +92,7 @@ function Dashboard() {
         <Button
           onClick={() =>
             empresa &&
-            gerarPgrPdf(empresa, respostas).catch((e) =>
+            gerarPgrPdf(empresa, respostas, dimensoes, pv.nomeVersao(pv.versaoId)).catch((e) =>
               toast.error(
                 `Não foi possível gerar o PDF: ${e instanceof Error ? e.message : String(e)}`,
               ),
@@ -97,6 +103,8 @@ function Dashboard() {
           <FileDown className="h-4 w-4 mr-2" /> Baixar PGR (PDF)
         </Button>
       </div>
+
+      <AvisoVersaoQuestionario pv={pv} />
 
       <div className="grid gap-3 grid-cols-2 lg:grid-cols-4">
         <KPI icon={<Users className="h-5 w-5" />} label="Respondentes" value={respostas.length} />
@@ -235,7 +243,7 @@ function Dashboard() {
                           <td key={d.dimId} className="p-1 text-center">
                             {d.n > 0 ? (
                               (() => {
-                                const r = riscoDaDimensao(d.dimId, d.score);
+                                const r = riscoDaDimensao(dimRef(d.dimId, dimensoes), d.score);
                                 return (
                                   <div
                                     className="rounded px-2 py-1.5 font-bold"
