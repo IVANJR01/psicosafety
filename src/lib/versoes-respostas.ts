@@ -158,7 +158,24 @@ export function quatroContagens(c: ContagemVersoes): { rotulo: string; valor: nu
   ];
 }
 
-/** Há respostas fora da classificação (históricas ou de outra versão)? */
+/**
+ * Contagem que a tela pode exibir: enquanto a estrutura da versão não está
+ * carregada (ou falhou ao carregar), nada foi classificado — "utilizadas"
+ * fica em 0 para não sugerir uma classificação concluída. As demais
+ * contagens não dependem da estrutura e seguem iguais.
+ */
+export function contagemComEstrutura(
+  c: ContagemVersoes,
+  estruturaPronta: boolean,
+): ContagemVersoes {
+  return estruturaPronta ? c : { ...c, utilizadas: 0 };
+}
+
+/**
+ * Há respostas fora da classificação (históricas ou de outra versão)? É o
+ * único critério do destaque de atenção — erro de carregamento é tratado à
+ * parte e não muda este resultado.
+ */
 export function haRespostasNaoUtilizadas(c: ContagemVersoes): boolean {
   return c.semVersao > 0 || c.outrasVersoes > 0;
 }

@@ -4,6 +4,7 @@ import { aggregateBySetor, aggregateDimensions } from "@/lib/empresa-stats";
 import { AVALIACAO_PENDENTE } from "@/lib/risco-matriz";
 import { buildAepDataset } from "@/lib/exports/aep-data";
 import {
+  contagemComEstrutura,
   haRespostasNaoUtilizadas,
   quatroContagens,
   textoContagemRelatorio,
@@ -298,5 +299,25 @@ describe("as quatro contagens aparecem sempre", () => {
     const r = recorteDaVersao(antigas, null);
     expect(r.ok && r.respostas).toEqual(antigas);
     expect(r.ok && r.contagem.utilizadas).toBe(antigas.length);
+  });
+});
+
+describe("estrutura da versão não carregada (ou com erro)", () => {
+  it("'utilizadas' fica em 0: nada foi classificado; o resto da contagem não muda", () => {
+    const c = contarPorVersao(antigas, null);
+    expect(contagemComEstrutura(c, false)).toEqual({ ...c, utilizadas: 0 });
+    expect(contagemComEstrutura(c, true)).toEqual(c);
+  });
+
+  it("erro de carregamento não aciona o destaque de atenção sem respostas excluídas", () => {
+    const c = contagemComEstrutura(contarPorVersao(antigas, null), false);
+    expect(haRespostasNaoUtilizadas(c)).toBe(false);
+  });
+
+  it("com respostas excluídas, o destaque continua mesmo durante o carregamento", () => {
+    const c = contagemComEstrutura(contarPorVersao([...antigas, ...semVersao], null), false);
+    expect(haRespostasNaoUtilizadas(c)).toBe(true);
+    expect(c.outrasVersoes).toBe(0);
+    expect(c.semVersao).toBe(1);
   });
 });

@@ -8,6 +8,7 @@ import {
 } from "@/lib/copsoq";
 import type { Resposta } from "@/lib/respostas";
 import {
+  contagemComEstrutura,
   contarPorVersao,
   grupoSelecionado,
   haRespostasNaoUtilizadas,
@@ -16,6 +17,14 @@ import {
   TEXTO_SEM_VERSAO,
   type ContagemVersoes,
 } from "@/lib/versoes-respostas";
+
+/** Erros do Supabase chegam como objetos com `message`, não como `Error`. */
+function mensagemDeErro(e: unknown): string {
+  if (e instanceof Error) return e.message;
+  if (e && typeof e === "object" && "message" in e && typeof e.message === "string")
+    return e.message;
+  return String(e);
+}
 
 export type RespostasPorVersao = {
   /** Respostas da versão exibida — já pontuáveis com `dimensoes`. */
@@ -31,7 +40,10 @@ export type RespostasPorVersao = {
    * não geram percentual, P, S, P×S, inventário nem plano.
    */
   respostasSemVersao: Resposta[];
+  /** Com "utilizadas" em 0 enquanto a estrutura não está pronta. */
   contagem: ContagemVersoes;
+  /** Estrutura da versão carregada: só então há classificação. */
+  estruturaPronta: boolean;
   carregando: boolean;
   erro: string | null;
   nomeVersao: (id: string | null) => string;
@@ -63,7 +75,7 @@ export function useRespostasPorVersao(todas: Resposta[]): RespostasPorVersao {
     setErro(null);
     dimensoesDaVersao(versaoId)
       .then((dims) => ativo && setEstrutura({ id: versaoId, dims }))
-      .catch((e) => ativo && setErro(e instanceof Error ? e.message : String(e)));
+      .catch((e) => ativo && setErro(mensagemDeErro(e)));
     return () => {
       ativo = false;
     };
@@ -88,7 +100,8 @@ export function useRespostasPorVersao(todas: Resposta[]): RespostasPorVersao {
     })),
     semVersao: sep.semVersao.length,
     respostasSemVersao: sep.semVersao,
-    contagem: contarPorVersao(todas, versaoId),
+    contagem: contagemComEstrutura(contarPorVersao(todas, versaoId), pronta),
+    estruturaPronta: pronta,
     carregando: !!versaoId && !pronta && !erro,
     erro,
     nomeVersao,
@@ -103,59 +116,81 @@ export function useRespostasPorVersao(todas: Resposta[]): RespostasPorVersao {
  */
 export function AvisoVersaoQuestionario({ pv }: { pv: RespostasPorVersao }) {
   if (pv.contagem.total === 0 && !pv.erro) return null;
-  const atencao = haRespostasNaoUtilizadas(pv.contagem) || !!pv.erro;
+  // Destaque de atenção: SÓ quando há respostas fora da classificação. Erro ao
+  // carregar a estrutura tem bloco próprio, abaixo.
+  const atencao = haRespostasNaoUtilizadas(pv.contagem);
+  const semClassificacao = !!pv.versaoId && !pv.estruturaPronta;
   return (
-    <div
-      role="status"
-      data-atencao={atencao ? "sim" : "nao"}
-      className={`rounded-md border p-3 text-sm space-y-2 ${
-        atencao ? "border-warning/50 bg-warning/10" : "bg-muted/40"
-      }`}
-    >
-      <div className="flex gap-2">
-        {atencao && <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />}
-        <div className="space-y-1">
-          {pv.grupos.length > 1 && (
-            <p>
-              As respostas foram dadas em {pv.grupos.length} versões do questionário. Versões
-              diferentes não são somadas: os resultados abaixo são só da versão selecionada.
-            </p>
-          )}
-          {pv.semVersao > 0 && (
-            <p>
-              {pv.semVersao} resposta(s) histórica(s) sem versão do questionário identificada: ficam
-              no histórico, mas não são pontuadas — sem a versão não é possível saber a que pergunta
-              cada código se refere.{" "}
-              {pv.grupos.length === 0 &&
-                "Não há respostas com versão identificada para classificar."}
-            </p>
-          )}
-          <ul className="grid gap-x-6 gap-y-0.5 sm:grid-cols-2 tabular-nums">
-            {quatroContagens(pv.contagem).map((c, i) => (
-              <li key={c.rotulo}>
-                {c.rotulo}: <strong>{c.valor}</strong>
-                {i === 3 && pv.versaoId && <> ({pv.nomeVersao(pv.versaoId)})</>}
-              </li>
-            ))}
-          </ul>
-          {pv.erro && <p>Não foi possível carregar a estrutura da versão: {pv.erro}</p>}
+    <div className="space-y-2">
+      <div
+        role="status"
+        data-atencao={atencao ? "sim" : "nao"}
+        className={`rounded-md border p-3 text-sm space-y-2 ${
+          atencao ? "border-warning/50 bg-warning/10" : "bg-muted/40"
+        }`}
+      >
+        <div className="flex gap-2">
+          {atencao && <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />}
+          <div className="space-y-1">
+            {pv.grupos.length > 1 && (
+              <p>
+                As respostas foram dadas em {pv.grupos.length} versões do questionário. Versões
+                diferentes não são somadas: os resultados abaixo são só da versão selecionada.
+              </p>
+            )}
+            {pv.semVersao > 0 && (
+              <p>
+                {pv.semVersao} resposta(s) histórica(s) sem versão do questionário identificada:
+                ficam no histórico, mas não são pontuadas — sem a versão não é possível saber a que
+                pergunta cada código se refere.{" "}
+                {pv.grupos.length === 0 &&
+                  "Não há respostas com versão identificada para classificar."}
+              </p>
+            )}
+            <ul className="grid gap-x-6 gap-y-0.5 sm:grid-cols-2 tabular-nums">
+              {quatroContagens(pv.contagem).map((c, i) => (
+                <li key={c.rotulo}>
+                  {c.rotulo}: <strong>{c.valor}</strong>
+                  {i === 3 && pv.versaoId && <> ({pv.nomeVersao(pv.versaoId)})</>}
+                  {i === 3 && semClassificacao && (
+                    <>
+                      {" "}
+                      —{" "}
+                      {pv.erro
+                        ? "estrutura da versão não carregada; nenhuma classificação calculada"
+                        : "carregando a estrutura da versão"}
+                    </>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
         </div>
+        {pv.grupos.length > 1 && (
+          <label className="flex flex-wrap items-center gap-2">
+            <span className="font-medium">Versão do questionário:</span>
+            <select
+              className="rounded-md border bg-background px-2 py-1"
+              value={pv.versaoId ?? ""}
+              onChange={(e) => pv.setVersaoId(e.target.value)}
+            >
+              {pv.grupos.map((g) => (
+                <option key={g.versaoId} value={g.versaoId}>
+                  {g.nome} — {g.n} resposta(s)
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
       </div>
-      {pv.grupos.length > 1 && (
-        <label className="flex flex-wrap items-center gap-2">
-          <span className="font-medium">Versão do questionário:</span>
-          <select
-            className="rounded-md border bg-background px-2 py-1"
-            value={pv.versaoId ?? ""}
-            onChange={(e) => pv.setVersaoId(e.target.value)}
-          >
-            {pv.grupos.map((g) => (
-              <option key={g.versaoId} value={g.versaoId}>
-                {g.nome} — {g.n} resposta(s)
-              </option>
-            ))}
-          </select>
-        </label>
+      {pv.erro && (
+        <div
+          role="alert"
+          className="rounded-md border border-destructive/50 bg-destructive/10 p-3 text-sm"
+        >
+          Não foi possível carregar a estrutura da versão do questionário: {pv.erro}. Sem a
+          estrutura, nenhuma resposta foi classificada.
+        </div>
       )}
     </div>
   );
