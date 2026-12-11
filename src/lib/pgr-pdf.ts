@@ -1,5 +1,12 @@
 import { carregarJsPdf } from "@/lib/pdf-loader";
 import type { Empresa, Resposta } from "./storage";
+import type { Dimension } from "./copsoq";
+import {
+  exigirVersaoUnica,
+  mensagemVersaoUnica,
+  textoContagemRelatorio,
+  type ContagemVersoes,
+} from "./versoes-respostas";
 import { aggregateDimensions, aggregateBySetor, riscoDaDimensao } from "./empresa-stats";
 import { rotuloSemClassificacao } from "./risco-matriz";
 
@@ -17,7 +24,22 @@ const RISCO_COLOR: Record<string, [number, number, number]> = {
   INTOLERÁVEL: [220, 38, 38],
 };
 
-export async function gerarPgrPdf(empresa: Empresa, respostas: Resposta[]) {
+/**
+ * `respostas` precisam ser todas de UMA versão do questionário, e `dimensoes`
+ * é a estrutura dessa versão. O PDF recusa recorte com versão mista ou sem
+ * versão: pontuá-lo exigiria presumir a que pergunta cada código se referia.
+ */
+export async function gerarPgrPdf(
+  empresa: Empresa,
+  respostas: Resposta[],
+  dimensoes: Dimension[],
+  nomeVersao: string,
+  /** Contagem do recorte, para informar as respostas não pontuadas. */
+  contagem?: ContagemVersoes,
+) {
+  const recorte = exigirVersaoUnica(respostas);
+  if (!recorte.ok) throw new Error(mensagemVersaoUnica(recorte));
+  if (dimensoes.length === 0) throw new Error("Estrutura da versão do questionário não carregada.");
   const { jsPDF, autoTable } = await carregarJsPdf();
   const doc = new jsPDF({ unit: "mm", format: "a4" });
   const pageW = doc.internal.pageSize.getWidth();
@@ -58,19 +80,31 @@ export async function gerarPgrPdf(empresa: Empresa, respostas: Resposta[]) {
   doc.text(`Código da empresa: ${empresa.codigo}`, 15, 85);
   doc.text(`Período da coleta: ${periodoColeta}`, 15, 91);
   doc.text(`Total de respondentes: ${respostas.length}`, 15, 97);
+  doc.text(`Versão do questionário: ${nomeVersao}`, 15, 103);
+  // As quatro contagens (existentes, com versão, sem versão e utilizadas)
+  // aparecem sempre, também com uma versão só: respostas históricas e de
+  // outras versões ficam fora da pontuação, e a capa diz quantas.
+  let yMetod = 110;
+  if (contagem) {
+    doc.setFontSize(8.5);
+    const nota = doc.splitTextToSize(`Respostas: ${textoContagemRelatorio(contagem)}`, pageW - 30);
+    doc.text(nota, 15, 109);
+    yMetod = 109 + nota.length * 4 + 3;
+    doc.setFontSize(10);
+  }
 
   doc.setFillColor(241, 245, 249);
-  doc.rect(15, 110, pageW - 30, 40, "F");
+  doc.rect(15, yMetod, pageW - 30, 40, "F");
   doc.setFontSize(10);
   doc.setFont("helvetica", "bold");
-  doc.text("Metodologia", 20, 118);
+  doc.text("Metodologia", 20, yMetod + 8);
   doc.setFont("helvetica", "normal");
   doc.setFontSize(9);
   const metod = doc.splitTextToSize(
     "Avaliação com questionário psicossocial próprio, estruturado sobre os domínios do COPSOQ III (Copenhagen Psychosocial Questionnaire) — não é a versão validada do instrumento —, com classificação de risco pela matriz Probabilidade × Severidade da NR-01 (item 1.5.4). A probabilidade é derivada da frequência observada (0–100%) e a severidade é a gravidade intrínseca do agravo à saúde por dimensão psicossocial.",
     pageW - 40,
   );
-  doc.text(metod, 20, 124);
+  doc.text(metod, 20, yMetod + 14);
 
   // RESUMO POR DIMENSÃO
   doc.addPage();
@@ -78,7 +112,7 @@ export async function gerarPgrPdf(empresa: Empresa, respostas: Resposta[]) {
   doc.setFont("helvetica", "bold");
   doc.text("1. Resumo por Dimensão Psicossocial", 15, 20);
 
-  const aggs = aggregateDimensions(respostas);
+  const aggs = aggregateDimensions(respostas, dimensoes);
   autoTable(doc, {
     startY: 26,
     // Saiu a coluna "Severidade" (faixa do percentual: Baixo/Moderado/Alto/
@@ -88,10 +122,10 @@ export async function gerarPgrPdf(empresa: Empresa, respostas: Resposta[]) {
     body: aggs.map((a) => [
       a.dim.title,
       a.n > 0 ? `${a.score}%` : "—",
-      a.n > 0 ? String(a.prob) : "—",
+      a.n > 0 && a.sev !== null ? String(a.prob) : "—",
       a.sev === null ? "—" : String(a.sev),
       a.n > 0 && a.sev !== null ? String(a.risco.nivel) : "—",
-      a.n === 0 ? "Sem dados" : a.sev === null ? rotuloSemClassificacao(a.dim.id) : a.risco.label,
+      a.n === 0 ? "Sem dados" : a.sev === null ? rotuloSemClassificacao(a.dim) : a.risco.label,
     ]),
     headStyles: { fillColor: [15, 23, 42], textColor: 255 },
     didParseCell: (data) => {
@@ -107,7 +141,7 @@ export async function gerarPgrPdf(empresa: Empresa, respostas: Resposta[]) {
   });
 
   // POR SETOR
-  const setores = aggregateBySetor(respostas);
+  const setores = aggregateBySetor(respostas, dimensoes);
   if (setores.length) {
     doc.addPage();
     doc.setFontSize(14);
@@ -132,7 +166,7 @@ export async function gerarPgrPdf(empresa: Empresa, respostas: Resposta[]) {
           const dim = aggs[data.column.index - 2]?.dim;
           if (!Number.isNaN(v) && dim) {
             // Mesma classificação P×S da tabela 1 e do plano de ação.
-            const r = riscoDaDimensao(dim.id, v);
+            const r = riscoDaDimensao(dim, v);
             data.cell.styles.fillColor = hexParaRgb(r.color);
             data.cell.styles.textColor = hexParaRgb(r.texto);
             data.cell.styles.fontStyle = "bold";

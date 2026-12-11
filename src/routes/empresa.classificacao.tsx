@@ -17,9 +17,10 @@ import {
   probFromScore,
   corTextoFaixa,
   rotuloRisco,
+  dimRef,
 } from "@/lib/empresa-stats";
-import { severidadeDaDimensao, type Nivel } from "@/lib/risco-matriz";
-import { DIMENSIONS } from "@/lib/copsoq";
+import { severidadeEfetiva, type Nivel } from "@/lib/risco-matriz";
+import { AvisoVersaoQuestionario, useRespostasPorVersao } from "@/components/VersaoQuestionario";
 
 export const Route = createFileRoute("/empresa/classificacao")({
   head: () => ({
@@ -47,17 +48,21 @@ const PROB_LABEL: Record<Nivel, string> = {
 };
 
 function ClassificacaoEmpresa() {
-  const [respostas, setRespostas] = useState<Resposta[]>([]);
+  const [todas, setTodas] = useState<Resposta[]>([]);
 
   useEffect(() => {
     (async () => {
       const e = await getCurrentEmpresa();
-      if (e) setRespostas(await listRespostasEmpresa(e.id));
+      if (e) setTodas(await listRespostasEmpresa(e.id));
     })();
   }, []);
 
-  const setores = useMemo(() => aggregateBySetor(respostas), [respostas]);
-  const aggGeral = useMemo(() => aggregateDimensions(respostas), [respostas]);
+  // Respostas da versão exibida, pontuadas e enquadradas com a estrutura dela.
+  const pv = useRespostasPorVersao(todas);
+  const respostas = pv.respostas;
+  const dimensoes = pv.dimensoes;
+  const setores = useMemo(() => aggregateBySetor(respostas, dimensoes), [respostas, dimensoes]);
+  const aggGeral = useMemo(() => aggregateDimensions(respostas, dimensoes), [respostas, dimensoes]);
 
   return (
     <div className="space-y-6">
@@ -67,6 +72,8 @@ function ClassificacaoEmpresa() {
           Matriz Probabilidade × Severidade conforme item 1.5.4 da NR-01.
         </p>
       </div>
+
+      <AvisoVersaoQuestionario pv={pv} />
 
       <Card>
         <CardContent className="pt-6">
@@ -90,7 +97,7 @@ function ClassificacaoEmpresa() {
                       {a.n > 0 ? `${a.score}%` : "—"}
                     </TableCell>
                     <TableCell className="text-xs">
-                      {a.n > 0 ? `${a.prob} — ${PROB_LABEL[a.prob]}` : "—"}
+                      {a.n > 0 && a.sev !== null ? `${a.prob} — ${PROB_LABEL[a.prob]}` : "—"}
                     </TableCell>
                     <TableCell className="text-xs">
                       {a.sev === null ? "—" : `${a.sev} — ${SEV_LABEL[a.sev]}`}
@@ -101,7 +108,7 @@ function ClassificacaoEmpresa() {
                           className="px-2 py-0.5 rounded-full text-xs font-bold"
                           style={{ background: a.risco.color, color: corTextoFaixa(a.risco.label) }}
                         >
-                          {rotuloRisco(a.risco, a.dim.id)}
+                          {rotuloRisco(a.risco, a.dim)}
                         </span>
                       ) : (
                         <span className="text-xs text-muted-foreground">Sem dados</span>
@@ -137,13 +144,13 @@ function ClassificacaoEmpresa() {
                       </TableHeader>
                       <TableBody>
                         {s.porDim.map((d) => {
-                          const dim = DIMENSIONS.find((x) => x.id === d.dimId)!;
+                          const dim = dimRef(d.dimId, dimensoes);
                           const p = probFromScore(d.score);
-                          const sev = severidadeDaDimensao(d.dimId);
+                          const sev = severidadeEfetiva(dim);
                           const risco = classifyRisco(p, sev);
                           return (
                             <TableRow key={d.dimId}>
-                              <TableCell className="font-medium">{dim.title}</TableCell>
+                              <TableCell className="font-medium">{d.dimTitle}</TableCell>
                               <TableCell className="text-right font-mono">
                                 {d.n > 0 ? `${d.score}%` : "—"}
                               </TableCell>
@@ -156,7 +163,7 @@ function ClassificacaoEmpresa() {
                                       color: corTextoFaixa(risco.label),
                                     }}
                                   >
-                                    {rotuloRisco(risco, d.dimId)}
+                                    {rotuloRisco(risco, dim)}
                                   </span>
                                 ) : (
                                   <span className="text-xs text-muted-foreground">Sem dados</span>

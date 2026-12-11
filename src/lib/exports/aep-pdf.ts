@@ -10,6 +10,7 @@ import { carregarJsPdf } from "@/lib/pdf-loader";
 import { toast } from "sonner";
 import { NOTA_MEDIDAS_COLETIVAS, getRecomendacoesPorFaixa } from "@/lib/recomendacoes";
 import { DIMENSIONS } from "@/lib/copsoq";
+import { textoContagemRelatorio } from "@/lib/versoes-respostas";
 import {
   type AepDataset,
   type LinhaFator,
@@ -381,6 +382,15 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
       "Trabalhadores participantes / respondentes válidos",
       String(data.totalRespostas),
     ]);
+    // Versão do instrumento: só as respostas dela foram pontuadas. O quadro
+    // traz sempre as quatro contagens (existentes, com versão, sem versão e
+    // utilizadas), inclusive quando tudo é de uma versão só.
+    const vq = data.versaoQuestionario;
+    if (vq) {
+      linhasEmpresa.push(["Versão do questionário avaliada", vq.nome]);
+      // As quatro contagens aparecem sempre, também com uma versão só.
+      linhasEmpresa.push(["Respostas do recorte", textoContagemRelatorio(vq.contagem)]);
+    }
     if (!somenteAvaliados) {
       linhasEmpresa.push(["Trabalhadores abrangidos pelos GES avaliados", String(trabAbr)]);
       linhasEmpresa.push([`GES cadastrados no sistema (${totCad})`, gesCadStr]);

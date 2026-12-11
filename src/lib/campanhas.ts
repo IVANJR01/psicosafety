@@ -1,5 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
-import { DIMENSIONS, dimensionRiskScore, loadDimensions, type Answers } from "@/lib/copsoq";
+import { dimensionRiskScore, dimensoesDaVersao, type Answers } from "@/lib/copsoq";
 
 export type CampaignType = "general" | "sector_reassessment" | "complementary";
 export type ScopeMode = "all_sectors" | "selected_sectors";
@@ -236,41 +236,53 @@ export type SetorAnalise = {
 };
 
 export async function analisarSetoresDaCampanha(campanhaId: string): Promise<SetorAnalise[]> {
-  await loadDimensions().catch(() => null);
   const { data, error } = await supabase
     .from("respostas")
-    .select("setor, answers")
+    .select("setor, answers, versao_id")
     .eq("campanha_id", campanhaId);
   if (error) throw error;
-  const bySetor = new Map<string, Answers[]>();
+  // Setor → versão → respostas. Cada versão é pontuada com a SUA estrutura (o
+  // mesmo código de pergunta pode ter outra redação em outra versão); resposta
+  // sem versão identificada não é pontuada.
+  const bySetor = new Map<string, Map<string, Answers[]>>();
   (data ?? []).forEach((r: any) => {
     const s = String(r.setor ?? "").trim();
-    if (!s) return;
-    const arr = bySetor.get(s) ?? [];
+    const v = r.versao_id ? String(r.versao_id) : "";
+    if (!s || !v) return;
+    const porVersao = bySetor.get(s) ?? new Map<string, Answers[]>();
+    const arr = porVersao.get(v) ?? [];
     arr.push(r.answers as Answers);
-    bySetor.set(s, arr);
+    porVersao.set(v, arr);
+    bySetor.set(s, porVersao);
   });
+  const versoes = [...new Set([...bySetor.values()].flatMap((m) => [...m.keys()]))];
+  const estruturas = new Map(
+    await Promise.all(versoes.map(async (v) => [v, await dimensoesDaVersao(v)] as const)),
+  );
   const out: SetorAnalise[] = [];
-  bySetor.forEach((answersList, setor) => {
-    // Média das respostas por questão -> maior score dimensional
-    const combined: Answers = {};
-    const counts: Record<string, number> = {};
-    answersList.forEach((a) => {
-      Object.entries(a || {}).forEach(([k, v]) => {
-        if (typeof v !== "number") return;
-        combined[k] = (combined[k] ?? 0) + v;
-        counts[k] = (counts[k] ?? 0) + 1;
+  bySetor.forEach((porVersao, setor) => {
+    let maxScore = 0;
+    let total = 0;
+    porVersao.forEach((answersList, versao) => {
+      total += answersList.length;
+      // Média das respostas por questão -> maior score dimensional
+      const combined: Answers = {};
+      const counts: Record<string, number> = {};
+      answersList.forEach((a) => {
+        Object.entries(a || {}).forEach(([k, v]) => {
+          if (typeof v !== "number") return;
+          combined[k] = (combined[k] ?? 0) + v;
+          counts[k] = (counts[k] ?? 0) + 1;
+        });
+      });
+      Object.keys(combined).forEach((k) => (combined[k] = combined[k] / (counts[k] || 1)));
+      (estruturas.get(versao) ?? []).forEach((d) => {
+        const s = dimensionRiskScore(d, combined);
+        if (s > maxScore) maxScore = s;
       });
     });
-    Object.keys(combined).forEach((k) => (combined[k] = combined[k] / (counts[k] || 1)));
-
-    let maxScore = 0;
-    DIMENSIONS.forEach((d) => {
-      const s = dimensionRiskScore(d, combined);
-      if (s > maxScore) maxScore = s;
-    });
     let label: SetorAnalise["label"] = "—";
-    if (answersList.length > 0) {
+    if (total > 0) {
       if (maxScore >= 70) label = "Crítico";
       else if (maxScore >= 50) label = "Alto";
       else if (maxScore >= 30) label = "Moderado";
@@ -278,7 +290,7 @@ export async function analisarSetoresDaCampanha(campanhaId: string): Promise<Set
     }
     out.push({
       setor,
-      respostas: answersList.length,
+      respostas: total,
       maxScore,
       label,
       critico: maxScore >= 50,

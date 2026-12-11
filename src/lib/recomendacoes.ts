@@ -3,7 +3,8 @@ import {
   classifyRisco,
   dimensaoCanonica,
   probFromScorePct,
-  severidadeDaDimensao,
+  severidadeEfetiva,
+  type DimRef,
 } from "./risco-matriz";
 
 // Banco de recomendações de medidas de controle por dimensão COPSOQ.
@@ -371,9 +372,9 @@ export function getRecomendacoesPorFaixa(
  * e podia sugerir medidas diferentes das do PDF para o mesmo GES.
  * Domínio não mapeado: avaliação técnica pendente, sem medidas.
  */
-export function medidasDoDominio(dimId: string, scorePct: number) {
-  const risco = classifyRisco(probFromScorePct(scorePct), severidadeDaDimensao(dimId));
+export function medidasDoDominio(dim: DimRef, scorePct: number) {
+  const risco = classifyRisco(probFromScorePct(scorePct), severidadeEfetiva(dim));
   const acoes =
-    risco.label === AVALIACAO_PENDENTE ? [] : getRecomendacoesPorFaixa(dimId, risco.label);
+    risco.label === AVALIACAO_PENDENTE ? [] : getRecomendacoesPorFaixa(dim.id, risco.label);
   return { risco, acoes };
 }
