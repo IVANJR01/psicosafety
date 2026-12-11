@@ -6,7 +6,8 @@ import {
   SEVERIDADE_DIM,
   faixaPxS,
   probFromScorePct,
-  severidadeDaDimensao,
+  severidadeEfetiva,
+  type DimRef,
   type Nivel,
 } from "./risco-matriz";
 import type { Resposta } from "./storage";
@@ -32,8 +33,16 @@ const COR_FAIXA: Record<ReturnType<typeof faixaPxS>, string> = {
 };
 
 /** Texto do selo de risco nas telas: "12 — MODERADO" ou a pendência. */
-export function rotuloRisco(r: { nivel: number; label: string }, dimId: string): string {
-  return r.label === AVALIACAO_PENDENTE ? rotuloSemClassificacao(dimId) : `${r.nivel} — ${r.label}`;
+/** Domínio do questionário carregado (com as perguntas) a partir do id. */
+export function dimRef(dim: string | DimRef): DimRef {
+  if (typeof dim !== "string") return dim;
+  return DIMENSIONS.find((d) => d.id === dim) ?? { id: dim, questions: [] };
+}
+
+export function rotuloRisco(r: { nivel: number; label: string }, dim: string | DimRef): string {
+  return r.label === AVALIACAO_PENDENTE
+    ? rotuloSemClassificacao(dimRef(dim))
+    : `${r.nivel} — ${r.label}`;
 }
 
 /** Cinza neutro: domínio não mapeado não tem faixa (avaliação pendente). */
@@ -60,8 +69,8 @@ export function classifyRisco(
  * usada também no painel e nos heatmaps para que o mesmo número não apareça
  * como "Alto" numa tela e "Tolerável" na outra.
  */
-export function riscoDaDimensao(dimId: string, scorePct: number) {
-  const r = classifyRisco(probFromScore(scorePct), severidadeDaDimensao(dimId));
+export function riscoDaDimensao(dim: string | DimRef, scorePct: number) {
+  const r = classifyRisco(probFromScore(scorePct), severidadeEfetiva(dimRef(dim)));
   return { ...r, texto: corTextoFaixa(r.label) };
 }
 
@@ -111,7 +120,7 @@ export function aggregateDimensions(respostas: Resposta[]): DimAgg[] {
       .map((r) => dimensionRiskScoreOuNulo(d, r.answers))
       .filter((v): v is number => v !== null);
     const score = scores.length ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length) : 0;
-    const sev = severidadeDaDimensao(d.id);
+    const sev = severidadeEfetiva(d);
     const prob = probFromScore(score);
     return {
       dim: d,

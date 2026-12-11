@@ -53,7 +53,6 @@ import { toast } from "sonner";
 import {
   classifyRisco,
   probFromScorePct,
-  severidadeDaDimensao,
   AVALIACAO_PENDENTE,
   dominioDescritivo,
   rotuloSemClassificacao,
@@ -68,10 +67,11 @@ import {
   formatSetorLabel,
   formatGes,
   validarSetorGes,
-  mteParaDim,
+  mteParaDimensao,
   MSG_RELATORIO_GES_BLOQUEADO,
   type GesMap,
 } from "@/lib/exports/aep-data";
+import { dimRef } from "@/lib/empresa-stats";
 import { carregarGesCadastradosDoModuloSetores } from "@/lib/exports/aep-ges-client";
 import { gerarRelatorioAEPpdf } from "@/lib/exports/aep-pdf";
 import { AEPErrorDialog, type AEPErrorInfo } from "@/components/admin/AEPErrorDialog";
@@ -1377,7 +1377,7 @@ function ApuracaoTabelaInner({ linhas }: { linhas: ApuLinha[] }) {
             // fora da listagem do Guia MTE ("Burnout", "doenças
             // psicossomáticas", "insônia", "ansiedade"), justamente o que a
             // coluna POSSÍVEIS DANOS não pode afirmar.
-            const meta = mteParaDim(l.dim.id);
+            const meta = mteParaDimensao(l.dim);
             const c = celulasApuracao(l);
             const pctCls = c.semRespostas
               ? "bg-muted text-muted-foreground"
@@ -1523,7 +1523,7 @@ function PlanoTab({ linhas }: { linhas: LinhaSetor[] }) {
         // domínio não mapeado aparece como avaliação técnica pendente.
         const dims = p.porDim
           .filter((d) => d.nResp > 0)
-          .map((d) => ({ ...d, ...medidasDoDominio(d.dimId, d.score) }))
+          .map((d) => ({ ...d, ...medidasDoDominio(dimRef(d.dimId), d.score) }))
           .filter((d) => d.risco.label !== "TRIVIAL");
         return (
           <Card key={p.setor}>
@@ -1553,7 +1553,7 @@ function PlanoTab({ linhas }: { linhas: LinhaSetor[] }) {
                                 className={`px-2 py-0.5 rounded-full font-medium ${d.risco.soft}`}
                               >
                                 {d.risco.label === AVALIACAO_PENDENTE
-                                  ? rotuloSemClassificacao(d.dimId)
+                                  ? rotuloSemClassificacao(dimRef(d.dimId))
                                   : `${d.risco.nivel} — ${d.risco.label}`}
                               </span>
                             </div>

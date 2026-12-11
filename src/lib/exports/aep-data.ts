@@ -13,6 +13,10 @@ import {
   ESCALA_SEVERIDADE,
   dimensaoCanonica,
   dominioDescritivo,
+  ITENS_INTERFACE_SOBRECARGA,
+  itensInterfaceCorrespondentes,
+  severidadeEfetiva,
+  type DimRef,
   probFromScorePct,
   severidadeDaDimensao,
   type Nivel,
@@ -653,48 +657,9 @@ export const MTE_POR_DIM: Record<string, MteFator[]> = {
   reconhecimento: [MTE_MAPA[3], MTE_MAPA[6]],
   justica: [MTE_MAPA[6]],
 };
-/**
- * Itens que sustentam o enquadramento de Interface trabalho-indivíduo em
- * "Excesso de demandas no trabalho (sobrecarga)": interferência do trabalho
- * na vida pessoal / invasão do tempo pessoal, identificados pelo TEXTO
- * aprovado (no questionário padrão, os itens i2 e i3).
- * O i1 ("Quão satisfeito você está com o seu trabalho…") mede satisfação
- * geral e NÃO sustenta o enquadramento. Instrumento próprio com outros itens:
- * acrescentar aqui o código ou o texto só depois de conferido pelo
- * responsável técnico.
- */
-export const ITENS_INTERFACE_SOBRECARGA: ReadonlyArray<{ codigo: string; texto: string }> = [
-  {
-    codigo: "i2",
-    texto: "Você sente que o trabalho consome energia que faria falta para a vida pessoal?",
-  },
-  {
-    codigo: "i3",
-    texto: "Você sente que o trabalho exige tempo que faria falta para a vida pessoal?",
-  },
-];
-
-const normTexto = (t: string) =>
-  (t || "")
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .replace(/\s+/g, " ")
-    .trim();
-
-/**
- * Itens do domínio que correspondem à interferência do trabalho na vida
- * pessoal. Decide o TEXTO da pergunta, não o código: questionários próprios e
- * versões editáveis podem reaproveitar "i2"/"i3" com outro conteúdo, e o
- * código sozinho não comprova o que foi perguntado. O código serve só de
- * referência ao questionário padrão.
- */
-export function itensInterfaceCorrespondentes(dim: {
-  questions: ReadonlyArray<{ id: string; text: string }>;
-}) {
-  const textos = new Set(ITENS_INTERFACE_SOBRECARGA.map((i) => normTexto(i.texto)));
-  return dim.questions.filter((q) => textos.has(normTexto(q.text)));
-}
+// Itens de Interface e a regra de classificação ficam em risco-matriz (regra
+// única de AEP, PGR e telas); re-exportados aqui para quem já importa daqui.
+export { ITENS_INTERFACE_SOBRECARGA, itensInterfaceCorrespondentes };
 
 export type MotivoSemEnquadramento = "descritivo" | "nao_mapeado" | "sem_itens_correspondentes";
 
@@ -713,6 +678,26 @@ export function enquadramentoDaDimensao(dim: {
   if (c === "interface" && itensInterfaceCorrespondentes(dim).length === 0)
     return { motivo: "sem_itens_correspondentes" };
   return { fator: arr[0] };
+}
+
+/**
+ * Agente / perigo / consequência para exibir um domínio do questionário
+ * aplicado nas telas: o fator enquadrado, ou "—" quando não há enquadramento
+ * (o motivo aparece no nível de risco).
+ */
+export function mteParaDimensao(dim: DimRef): MteFator {
+  const enq = enquadramentoDaDimensao(dim);
+  if ("fator" in enq) return enq.fator;
+  if (enq.motivo === "descritivo") return MTE_DESCRITIVO(dim.id);
+  return {
+    dominio: dim.id,
+    agente:
+      enq.motivo === "sem_itens_correspondentes"
+        ? "Instrumento sem itens de interferência do trabalho na vida pessoal"
+        : "Sem correspondência com os fatores do Guia MTE",
+    perigo: "—",
+    consequencia: "—",
+  };
 }
 
 /** Saúde e bem-estar nas telas: resultado descritivo, sem perigo. */
@@ -887,12 +872,12 @@ const JUSTIFICATIVA_PENDENTE = {
  * fonte do inventário, para as duas tabelas nunca divergirem.
  */
 export function fundamentacaoSeveridade(
-  dims: ReadonlyArray<{ id: string; title: string }>,
+  dims: ReadonlyArray<{ id: string; title: string; questions?: DimRef["questions"] }>,
 ): FundamentacaoSeveridade[] {
   // Só domínios enquadráveis em um dos 13 fatores: o anexo fundamenta a S de
   // perigos; Saúde e bem-estar e domínio não mapeado não são perigos.
   return dims
-    .filter((d) => severidadeDaDimensao(d.id) !== null)
+    .filter((d) => severidadeEfetiva({ id: d.id, questions: d.questions ?? [] }) !== null)
     .map((d) => {
       const mte = mteParaDim(d.id);
       const severidade = severidadeDaDimensao(d.id);

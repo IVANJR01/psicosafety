@@ -88,10 +88,10 @@ export async function gerarPgrPdf(empresa: Empresa, respostas: Resposta[]) {
     body: aggs.map((a) => [
       a.dim.title,
       a.n > 0 ? `${a.score}%` : "—",
-      a.n > 0 ? String(a.prob) : "—",
+      a.n > 0 && a.sev !== null ? String(a.prob) : "—",
       a.sev === null ? "—" : String(a.sev),
       a.n > 0 && a.sev !== null ? String(a.risco.nivel) : "—",
-      a.n === 0 ? "Sem dados" : a.sev === null ? rotuloSemClassificacao(a.dim.id) : a.risco.label,
+      a.n === 0 ? "Sem dados" : a.sev === null ? rotuloSemClassificacao(a.dim) : a.risco.label,
     ]),
     headStyles: { fillColor: [15, 23, 42], textColor: 255 },
     didParseCell: (data) => {
@@ -132,7 +132,7 @@ export async function gerarPgrPdf(empresa: Empresa, respostas: Resposta[]) {
           const dim = aggs[data.column.index - 2]?.dim;
           if (!Number.isNaN(v) && dim) {
             // Mesma classificação P×S da tabela 1 e do plano de ação.
-            const r = riscoDaDimensao(dim.id, v);
+            const r = riscoDaDimensao(dim, v);
             data.cell.styles.fillColor = hexParaRgb(r.color);
             data.cell.styles.textColor = hexParaRgb(r.texto);
             data.cell.styles.fontStyle = "bold";

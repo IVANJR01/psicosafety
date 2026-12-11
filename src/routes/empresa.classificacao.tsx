@@ -18,7 +18,7 @@ import {
   corTextoFaixa,
   rotuloRisco,
 } from "@/lib/empresa-stats";
-import { severidadeDaDimensao, type Nivel } from "@/lib/risco-matriz";
+import { severidadeEfetiva, type Nivel } from "@/lib/risco-matriz";
 import { DIMENSIONS } from "@/lib/copsoq";
 
 export const Route = createFileRoute("/empresa/classificacao")({
@@ -90,7 +90,7 @@ function ClassificacaoEmpresa() {
                       {a.n > 0 ? `${a.score}%` : "—"}
                     </TableCell>
                     <TableCell className="text-xs">
-                      {a.n > 0 ? `${a.prob} — ${PROB_LABEL[a.prob]}` : "—"}
+                      {a.n > 0 && a.sev !== null ? `${a.prob} — ${PROB_LABEL[a.prob]}` : "—"}
                     </TableCell>
                     <TableCell className="text-xs">
                       {a.sev === null ? "—" : `${a.sev} — ${SEV_LABEL[a.sev]}`}
@@ -139,7 +139,7 @@ function ClassificacaoEmpresa() {
                         {s.porDim.map((d) => {
                           const dim = DIMENSIONS.find((x) => x.id === d.dimId)!;
                           const p = probFromScore(d.score);
-                          const sev = severidadeDaDimensao(d.dimId);
+                          const sev = severidadeEfetiva(dim);
                           const risco = classifyRisco(p, sev);
                           return (
                             <TableRow key={d.dimId}>
@@ -156,7 +156,7 @@ function ClassificacaoEmpresa() {
                                       color: corTextoFaixa(risco.label),
                                     }}
                                   >
-                                    {rotuloRisco(risco, d.dimId)}
+                                    {rotuloRisco(risco, dim)}
                                   </span>
                                 ) : (
                                   <span className="text-xs text-muted-foreground">Sem dados</span>
