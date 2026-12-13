@@ -758,6 +758,85 @@ export function dominiosNaoContemplados(
 export const MIN_RESPOSTAS_REPRESENTATIVAS = 3;
 
 /**
+ * GES com menos de 3 respondentes: o resultado do grupo é atribuível à
+ * pessoa. O relatório não imprime percentual, P, S, faixa nem ranking desses
+ * GES e direciona para avaliação qualitativa em campo.
+ */
+export function gesAvaliacaoQualitativa(nRespostas: number): boolean {
+  return nRespostas < MIN_RESPOSTAS_REPRESENTATIVAS;
+}
+
+/**
+ * Até este tamanho, um subgrupo de função dentro de um GES permite
+ * identificação indireta em empresas pequenas (ex.: "Auxiliar (3)").
+ */
+export const MAX_FUNCAO_SUPRIMIDA = 3;
+
+export type ResultadoSupressaoFuncoes = {
+  /** Linhas prontas para exibição na coluna "Funções avaliadas" da Seção 05. */
+  linhasExibicao: string[];
+  /** Nomes de função seguros para exibição (sem identificar subgrupos <= 3). */
+  nomesVisiveis: string[];
+  /** Indica se houve supressão primária ou secundária de subgrupos. */
+  teveSupressao: boolean;
+};
+
+/**
+ * Aplica supressão primária (subgrupos com n <= 3) e supressão secundária
+ * complementar na apresentação das funções de um GES: quando existe ao menos
+ * um subgrupo pequeno (<= 3), ocultam-se nome/quantidade dos subgrupos
+ * pequenos e suprimem-se as contagens individuais das demais funções do GES
+ * para impedir reconstrução por diferença em relação ao total da linha.
+ */
+export function suprimirSubgruposFuncoes(funcoes: FuncaoAgg[]): ResultadoSupressaoFuncoes {
+  const mapa = new Map<string, number>();
+  funcoes.forEach((f) => {
+    const k = String(f.funcao ?? "")
+      .replace(/[,;\s]+$/g, "")
+      .trim();
+    if (!k) return;
+    mapa.set(k, (mapa.get(k) ?? 0) + f.n);
+  });
+  const dedup = Array.from(mapa, ([funcao, n]) => ({ funcao, n }));
+  if (dedup.length === 0) {
+    return { linhasExibicao: [], nomesVisiveis: [], teveSupressao: false };
+  }
+
+  const pequenas = dedup.filter((f) => f.n <= MAX_FUNCAO_SUPRIMIDA);
+  if (pequenas.length === 0) {
+    return {
+      linhasExibicao: dedup.map((f) => `${f.funcao} (${f.n})`),
+      nomesVisiveis: dedup.map((f) => f.funcao),
+      teveSupressao: false,
+    };
+  }
+
+  const maiores = dedup.filter((f) => f.n > MAX_FUNCAO_SUPRIMIDA);
+  if (maiores.length === 0) {
+    return {
+      linhasExibicao: ["Função(ões) omitida(s) por sigilo"],
+      nomesVisiveis: [],
+      teveSupressao: true,
+    };
+  }
+
+  const linhasExibicao = [
+    ...maiores.map((f) => `${f.funcao} (qtd. omitida por sigilo)`),
+    "Demais funções — omitidas por sigilo",
+  ];
+  return {
+    linhasExibicao,
+    nomesVisiveis: maiores.map((f) => f.funcao),
+    teveSupressao: true,
+  };
+}
+
+/** "P4 (67%)": P com o percentual de origem, para auditoria. */
+export function rotuloProbabilidade(prob: number, scorePct: number): string {
+  return `P${prob} (${Math.round(scorePct)}%)`;
+}
+
+/**
  * Ressalva de amostra reduzida para o ranking executivo (seção 07): mesma
  * regra do inventário (< 3 respostas). Vazio quando a amostra basta.
  */

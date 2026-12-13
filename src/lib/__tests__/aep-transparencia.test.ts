@@ -1,5 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { DIMENSIONS } from "@/lib/copsoq";
+import * as pdfLoader from "@/lib/pdf-loader";
+import { gerarRelatorioAEPpdf } from "@/lib/exports/aep-pdf";
 import { ESCALA_SEVERIDADE, SEVERIDADE_DIM, faixaPxS } from "@/lib/risco-matriz";
 import {
   NOTA_DORT,
@@ -8,8 +10,11 @@ import {
   buildAepDataset,
   dominiosNaoContemplados,
   fundamentacaoSeveridade,
+  gesAvaliacaoQualitativa,
+  suprimirSubgruposFuncoes,
   mteParaDim,
   rotuloNivelPxS,
+  rotuloProbabilidade,
 } from "@/lib/exports/aep-data";
 import type { Resposta } from "@/lib/storage";
 
@@ -230,5 +235,181 @@ describe("fator principal do GES em empate de P×S", () => {
     expect(org.risco.valor).toBe(itf.risco.valor);
     expect(itf.scorePct).toBeGreaterThan(org.scorePct);
     expect(ds.setores[0].fatorPrincipal!.dim.id).toBe("interface");
+  });
+});
+
+describe("revisão técnica dez/2026: auditoria de P, sigilo de GES < 3 e supressão de funções", () => {
+  it("rotuloProbabilidade exibe P com o percentual de origem (ex.: P4 (67%))", () => {
+    expect(rotuloProbabilidade(4, 67)).toBe("P4 (67%)");
+    expect(rotuloProbabilidade(1, 8.4)).toBe("P1 (8%)");
+  });
+
+  it("gesAvaliacaoQualitativa separa grupos com menos de 3 respostas", () => {
+    expect(gesAvaliacaoQualitativa(1)).toBe(true);
+    expect(gesAvaliacaoQualitativa(2)).toBe(true);
+    expect(gesAvaliacaoQualitativa(3)).toBe(false);
+    expect(gesAvaliacaoQualitativa(18)).toBe(false);
+  });
+
+  it("suprimirSubgruposFuncoes aplica supressão primária (<= 3) e secundária complementar", () => {
+    const comPequeno = suprimirSubgruposFuncoes([
+      { funcao: "Operador(a)", n: 15 },
+      { funcao: "Auxiliar", n: 3 },
+    ]);
+    expect(comPequeno.teveSupressao).toBe(true);
+    expect(comPequeno.nomesVisiveis).toEqual(["Operador(a)"]);
+    expect(comPequeno.linhasExibicao).toEqual([
+      "Operador(a) (qtd. omitida por sigilo)",
+      "Demais funções — omitidas por sigilo",
+    ]);
+    expect(comPequeno.linhasExibicao.join("\n")).not.toMatch(/Auxiliar|\(15\)|\(3\)/);
+
+    const semPequenos = suprimirSubgruposFuncoes([
+      { funcao: "Costureira", n: 10 },
+      { funcao: "Revisora", n: 8 },
+    ]);
+    expect(semPequenos.teveSupressao).toBe(false);
+    expect(semPequenos.linhasExibicao).toEqual(["Costureira (10)", "Revisora (8)"]);
+    expect(semPequenos.nomesVisiveis).toEqual(["Costureira", "Revisora"]);
+
+    // Função única com n > 3 mantém contagem; com 1, 2 ou 3 respostas oculta nome e quantidade
+    expect(suprimirSubgruposFuncoes([{ funcao: "Costureira", n: 18 }]).linhasExibicao).toEqual([
+      "Costureira (18)",
+    ]);
+    for (const n of [1, 2, 3]) {
+      const r = suprimirSubgruposFuncoes([{ funcao: "Auxiliar", n }]);
+      expect(r.teveSupressao).toBe(true);
+      expect(r.nomesVisiveis).toEqual([]);
+      expect(r.linhasExibicao).toEqual(["Função(ões) omitida(s) por sigilo"]);
+      expect(r.linhasExibicao.join("\n")).not.toMatch(new RegExp(`Auxiliar|\\(${n}\\)`));
+    }
+
+    // Duas funções suprimidas com 3 respostas cada (total reunido = 6 > 3)
+    const duasPequenasComMaior = suprimirSubgruposFuncoes([
+      { funcao: "Operador(a)", n: 15 },
+      { funcao: "Auxiliar", n: 3 },
+      { funcao: "Apoio", n: 3 },
+    ]);
+    expect(duasPequenasComMaior.linhasExibicao).toEqual([
+      "Operador(a) (qtd. omitida por sigilo)",
+      "Demais funções — omitidas por sigilo",
+    ]);
+    expect(duasPequenasComMaior.linhasExibicao.join("\n")).not.toMatch(/Auxiliar|Apoio|<= 3|até 3/);
+
+    const apenasDuasPequenas = suprimirSubgruposFuncoes([
+      { funcao: "Auxiliar", n: 3 },
+      { funcao: "Apoio", n: 3 },
+    ]);
+    expect(apenasDuasPequenas.nomesVisiveis).toEqual([]);
+    expect(apenasDuasPequenas.linhasExibicao).toEqual(["Função(ões) omitida(s) por sigilo"]);
+    expect(apenasDuasPequenas.linhasExibicao.join("\n")).not.toMatch(/Auxiliar|Apoio|<= 3|até 3/);
+
+    // Consolida nomes iguais antes de aplicar o limite
+    const consolidado = suprimirSubgruposFuncoes([
+      { funcao: "Costureira;", n: 2 },
+      { funcao: "Costureira", n: 2 },
+    ]);
+    expect(consolidado.teveSupressao).toBe(false);
+    expect(consolidado.linhasExibicao).toEqual(["Costureira (4)"]);
+  });
+
+  it("nome de função suprimida não reaparece em nenhuma seção ou campo do PDF", async () => {
+    const textosPdf: string[] = [];
+    const savedFiles: string[] = [];
+    const origCarregar = pdfLoader.carregarJsPdf;
+    const loaderSpy = vi.spyOn(pdfLoader, "carregarJsPdf").mockImplementation(async () => {
+      const { jsPDF: RealJsPDF, autoTable } = await origCarregar();
+      class SpyJsPDF extends RealJsPDF {
+        constructor(options?: ConstructorParameters<typeof RealJsPDF>[0]) {
+          super(options);
+          const origText = this.text.bind(this) as (...args: unknown[]) => SpyJsPDF;
+          this.text = ((text: string | string[], ...rest: unknown[]) => {
+            if (Array.isArray(text)) textosPdf.push(...text.map(String));
+            else textosPdf.push(String(text));
+            return origText(text, ...rest);
+          }) as unknown as SpyJsPDF["text"];
+          this.save = ((filename?: string) => {
+            savedFiles.push(filename ?? "");
+            return this;
+          }) as unknown as SpyJsPDF["save"];
+        }
+      }
+      return { jsPDF: SpyJsPDF as unknown as typeof RealJsPDF, autoTable };
+    });
+
+    try {
+      const respostasPdf = [
+        ...Array.from({ length: 15 }, (_, i) =>
+          resposta(semDemandas, 2, {
+            id: `op-${i}`,
+            setor: "Costura",
+            cargo: "OperadorPrincipal",
+          }),
+        ),
+        ...Array.from({ length: 3 }, (_, i) =>
+          resposta(semDemandas, 2, {
+            id: `sig-${i}`,
+            setor: "Costura",
+            cargo: "FuncaoSigilosaAlfa",
+          }),
+        ),
+        ...Array.from({ length: 3 }, (_, i) =>
+          resposta(semDemandas, 2, {
+            id: `uni-${i}`,
+            setor: "Triagem",
+            cargo: "FuncaoUnicaSigilosa",
+          }),
+        ),
+        ...Array.from({ length: 2 }, (_, i) =>
+          resposta(semDemandas, 2, {
+            id: `peq-${i}`,
+            setor: "Apoio",
+            cargo: "FuncaoPequenaGes",
+          }),
+        ),
+      ] as unknown as Resposta[];
+
+      const ds = buildAepDataset({
+        empresa: null,
+        empresaNome: "Teste Sigilo Funções",
+        setorFiltro: "",
+        campanhaNome: "",
+        responsavelTecnico: "",
+        respostas: respostasPdf,
+        gesPorSetor: {
+          "|COSTURA": "01",
+          "|TRIAGEM": "02",
+          "|APOIO": "03",
+        },
+        gesCadastrados: [
+          { codigoEmpresa: "", setor: "Costura", ges: "01" },
+          { codigoEmpresa: "", setor: "Triagem", ges: "02" },
+          { codigoEmpresa: "", setor: "Apoio", ges: "03" },
+        ],
+        agruparPorGes: true,
+        dimensoes: semDemandas,
+      });
+      await gerarRelatorioAEPpdf(ds, { throwOnError: true, incluirGraficos: false });
+
+      const conteudoCompleto = textosPdf.join("\n");
+      const conteudoNormalizado = conteudoCompleto.replace(/\s+/g, " ");
+      expect(conteudoCompleto).toContain("OperadorPrincipal");
+      expect(conteudoCompleto).not.toContain("FuncaoSigilosaAlfa");
+      expect(conteudoCompleto).not.toContain("FuncaoUnicaSigilosa");
+      expect(conteudoCompleto).not.toContain("FuncaoPequenaGes");
+      expect(conteudoCompleto).not.toMatch(/\(15\)|\(3\)/);
+      expect(conteudoNormalizado).toContain("Demais funções — omitidas por sigilo");
+      expect(conteudoNormalizado).toContain(
+        "Subgrupos de funções com até 3 respostas válidas individualmente",
+      );
+      expect(conteudoNormalizado).toContain("Controles existentes: verificação pendente em campo.");
+      expect(conteudoNormalizado).toContain("Faixa preliminar correspondente:");
+      expect(conteudoNormalizado).toContain(
+        "Probabilidade e severidade ocupacionais ainda não definidas.",
+      );
+      expect(savedFiles).toHaveLength(1);
+    } finally {
+      loaderSpy.mockRestore();
+    }
   });
 });
