@@ -396,8 +396,12 @@ describe("revisão técnica dez/2026: auditoria de P, sigilo de GES < 3 e supres
       expect(conteudoCompleto).toContain("OperadorPrincipal");
       expect(conteudoCompleto).not.toContain("FuncaoSigilosaAlfa");
       expect(conteudoCompleto).not.toContain("FuncaoUnicaSigilosa");
-      expect(conteudoCompleto).not.toContain("FuncaoPequenaGes");
-      expect(conteudoCompleto).not.toMatch(/\(15\)|\(3\)/);
+      expect(conteudoCompleto).toContain("FuncaoPequenaGes");
+      expect(conteudoNormalizado).toContain("Apoio");
+      expect(conteudoNormalizado).toContain("2 respostas — resultado provisório");
+      expect(conteudoCompleto).not.toContain("(15)");
+      expect(conteudoNormalizado).not.toContain("FuncaoSigilosaAlfa (3)");
+      expect(conteudoNormalizado).not.toContain("FuncaoUnicaSigilosa (3)");
       expect(conteudoNormalizado).toContain("Demais funções — omitidas por sigilo");
       expect(conteudoNormalizado).toContain(
         "Subgrupos de funções com até 3 respostas válidas individualmente",
