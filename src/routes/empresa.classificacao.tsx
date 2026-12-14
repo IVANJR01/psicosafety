@@ -20,6 +20,7 @@ import {
   dimRef,
 } from "@/lib/empresa-stats";
 import { severidadeEfetiva, type Nivel } from "@/lib/risco-matriz";
+import { gesAvaliacaoQualitativa } from "@/lib/exports/aep-data";
 import { AvisoVersaoQuestionario, useRespostasPorVersao } from "@/components/VersaoQuestionario";
 
 export const Route = createFileRoute("/empresa/classificacao")({
@@ -127,56 +128,70 @@ function ClassificacaoEmpresa() {
           <CardContent className="pt-6">
             <h2 className="font-semibold mb-3">Por GES / Setores</h2>
             <div className="space-y-6">
-              {setores.map((s) => (
-                <div key={s.setor}>
-                  <div className="flex items-baseline justify-between mb-2">
-                    <h3 className="font-semibold">{s.setor}</h3>
-                    <span className="text-xs text-muted-foreground">{s.n} resposta(s)</span>
+              {setores.map((s) =>
+                gesAvaliacaoQualitativa(s.n) ? (
+                  <div key={s.setor} className="rounded-lg border p-4 bg-muted/30">
+                    <div className="flex items-baseline justify-between mb-1">
+                      <h3 className="font-semibold">{s.setor}</h3>
+                      <span className="text-xs text-muted-foreground">&lt; 3 respostas (sigilo)</span>
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      Amostra com menos de 3 respostas válidas. Resultados quantitativos e
+                      classificação P×S suprimidos para preservar o sigilo individual; avaliar
+                      qualitativamente em campo.
+                    </p>
                   </div>
-                  <div className="overflow-x-auto">
-                    <Table>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead>Dimensão</TableHead>
-                          <TableHead className="w-20 text-right">Score</TableHead>
-                          <TableHead>Risco (P×S)</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {s.porDim.map((d) => {
-                          const dim = dimRef(d.dimId, dimensoes);
-                          const p = probFromScore(d.score);
-                          const sev = severidadeEfetiva(dim);
-                          const risco = classifyRisco(p, sev);
-                          return (
-                            <TableRow key={d.dimId}>
-                              <TableCell className="font-medium">{d.dimTitle}</TableCell>
-                              <TableCell className="text-right font-mono">
-                                {d.n > 0 ? `${d.score}%` : "—"}
-                              </TableCell>
-                              <TableCell>
-                                {d.n > 0 ? (
-                                  <span
-                                    className="px-2 py-0.5 rounded-full text-xs font-bold"
-                                    style={{
-                                      background: risco.color,
-                                      color: corTextoFaixa(risco.label),
-                                    }}
-                                  >
-                                    {rotuloRisco(risco, dim)}
-                                  </span>
-                                ) : (
-                                  <span className="text-xs text-muted-foreground">Sem dados</span>
-                                )}
-                              </TableCell>
-                            </TableRow>
-                          );
-                        })}
-                      </TableBody>
-                    </Table>
+                ) : (
+                  <div key={s.setor}>
+                    <div className="flex items-baseline justify-between mb-2">
+                      <h3 className="font-semibold">{s.setor}</h3>
+                      <span className="text-xs text-muted-foreground">{s.n} resposta(s)</span>
+                    </div>
+                    <div className="overflow-x-auto">
+                      <Table>
+                        <TableHeader>
+                          <TableRow>
+                            <TableHead>Dimensão</TableHead>
+                            <TableHead className="w-20 text-right">Score</TableHead>
+                            <TableHead>Risco (P×S)</TableHead>
+                          </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                          {s.porDim.map((d) => {
+                            const dim = dimRef(d.dimId, dimensoes);
+                            const p = probFromScore(d.score);
+                            const sev = severidadeEfetiva(dim);
+                            const risco = classifyRisco(p, sev);
+                            return (
+                              <TableRow key={d.dimId}>
+                                <TableCell className="font-medium">{d.dimTitle}</TableCell>
+                                <TableCell className="text-right font-mono">
+                                  {d.n > 0 ? `${d.score}%` : "—"}
+                                </TableCell>
+                                <TableCell>
+                                  {d.n > 0 ? (
+                                    <span
+                                      className="px-2 py-0.5 rounded-full text-xs font-bold"
+                                      style={{
+                                        background: risco.color,
+                                        color: corTextoFaixa(risco.label),
+                                      }}
+                                    >
+                                      {rotuloRisco(risco, dim)}
+                                    </span>
+                                  ) : (
+                                    <span className="text-xs text-muted-foreground">Sem dados</span>
+                                  )}
+                                </TableCell>
+                              </TableRow>
+                            );
+                          })}
+                        </TableBody>
+                      </Table>
+                    </div>
                   </div>
-                </div>
-              ))}
+                ),
+              )}
             </div>
           </CardContent>
         </Card>

@@ -17,6 +17,7 @@ import {
   dimRef,
   FAIXAS_PXS,
 } from "@/lib/empresa-stats";
+import { gesAvaliacaoQualitativa } from "@/lib/exports/aep-data";
 import { gerarPgrPdf } from "@/lib/pgr-pdf";
 import { AvisoVersaoQuestionario, useRespostasPorVersao } from "@/components/VersaoQuestionario";
 import { toast } from "sonner";
@@ -71,6 +72,9 @@ function Dashboard() {
     ? new Date(Math.max(...respostas.map((r) => new Date(r.criadoEm).getTime())))
     : null;
   const setoresCount = new Set(respostas.map((r) => r.setor || "(sem)")).size;
+  const temSetorSigilo = setores.some((s) => gesAvaliacaoQualitativa(s.n));
+  const temSetorColetivo = setores.some((s) => !gesAvaliacaoQualitativa(s.n));
+  const ocultarTotalRespondentes = temSetorSigilo && temSetorColetivo;
 
   const dimChartData = dimAggs.map((a) => ({
     name: a.dim.title.length > 18 ? a.dim.title.slice(0, 17) + "…" : a.dim.title,
@@ -113,7 +117,11 @@ function Dashboard() {
       <AvisoVersaoQuestionario pv={pv} />
 
       <div className="grid gap-3 grid-cols-2 lg:grid-cols-4">
-        <KPI icon={<Users className="h-5 w-5" />} label="Respondentes" value={respostas.length} />
+        <KPI
+          icon={<Users className="h-5 w-5" />}
+          label="Respondentes"
+          value={ocultarTotalRespondentes ? "Sigilo (< 3)" : respostas.length}
+        />
         <KPI
           icon={<FileText className="h-5 w-5" />}
           label="Setores avaliados"
@@ -241,37 +249,51 @@ function Dashboard() {
                     </tr>
                   </thead>
                   <tbody>
-                    {setores.map((s) => (
-                      <tr key={s.setor} className="border-b">
-                        <td className="p-2 font-medium">{s.setor}</td>
-                        <td className="p-2 text-center text-muted-foreground">{s.n}</td>
-                        {s.porDim.map((d) => (
-                          <td key={d.dimId} className="p-1 text-center">
-                            {d.n > 0 ? (
-                              (() => {
-                                const r = riscoDaDimensao(dimRef(d.dimId, dimensoes), d.score);
-                                return (
-                                  <div
-                                    className="rounded px-2 py-1.5 font-bold"
-                                    style={{ background: r.color, color: r.texto }}
-                                    title={`${d.dimTitle}: ${d.score}% — ${r.nivel} ${r.label}`}
-                                  >
-                                    {d.score}%
-                                  </div>
-                                );
-                              })()
-                            ) : (
-                              <div
-                                className="rounded px-2 py-1.5 bg-secondary text-muted-foreground"
-                                title={`${d.dimTitle}: sem dados`}
-                              >
-                                —
-                              </div>
-                            )}
+                    {setores.map((s) =>
+                      gesAvaliacaoQualitativa(s.n) ? (
+                        <tr key={s.setor} className="border-b bg-muted/20">
+                          <td className="p-2 font-medium">{s.setor}</td>
+                          <td className="p-2 text-center text-muted-foreground">&lt; 3</td>
+                          <td
+                            colSpan={dimAggs.length}
+                            className="p-2 text-center text-xs text-muted-foreground italic"
+                          >
+                            Avaliação qualitativa em campo (&lt; 3 respostas — resultados omitidos por
+                            sigilo)
                           </td>
-                        ))}
-                      </tr>
-                    ))}
+                        </tr>
+                      ) : (
+                        <tr key={s.setor} className="border-b">
+                          <td className="p-2 font-medium">{s.setor}</td>
+                          <td className="p-2 text-center text-muted-foreground">{s.n}</td>
+                          {s.porDim.map((d) => (
+                            <td key={d.dimId} className="p-1 text-center">
+                              {d.n > 0 ? (
+                                (() => {
+                                  const r = riscoDaDimensao(dimRef(d.dimId, dimensoes), d.score);
+                                  return (
+                                    <div
+                                      className="rounded px-2 py-1.5 font-bold"
+                                      style={{ background: r.color, color: r.texto }}
+                                      title={`${d.dimTitle}: ${d.score}% — ${r.nivel} ${r.label}`}
+                                    >
+                                      {d.score}%
+                                    </div>
+                                  );
+                                })()
+                              ) : (
+                                <div
+                                  className="rounded px-2 py-1.5 bg-secondary text-muted-foreground"
+                                  title={`${d.dimTitle}: sem dados`}
+                                >
+                                  —
+                                </div>
+                              )}
+                            </td>
+                          ))}
+                        </tr>
+                      ),
+                    )}
                   </tbody>
                 </table>
               </div>

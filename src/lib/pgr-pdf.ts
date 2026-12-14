@@ -8,6 +8,7 @@ import {
   type ContagemVersoes,
 } from "./versoes-respostas";
 import { aggregateDimensions, aggregateBySetor, riscoDaDimensao } from "./empresa-stats";
+import { gesAvaliacaoQualitativa } from "./exports/aep-data";
 import { rotuloSemClassificacao } from "./risco-matriz";
 
 const hexParaRgb = (hex: string): [number, number, number] => [
@@ -71,6 +72,11 @@ export async function gerarPgrPdf(
   doc.setFont("helvetica", "normal");
   doc.text("Conforme Portaria MTE nº 1.419/2024 e NR-17", 15, 45);
 
+  const setoresAll = aggregateBySetor(respostas, dimensoes);
+  const setoresSigilosos = setoresAll.filter((s) => gesAvaliacaoQualitativa(s.n));
+  const setoresVisiveis = setoresAll.filter((s) => !gesAvaliacaoQualitativa(s.n));
+  const ocultarTotalCapa = setoresSigilosos.length > 0 && setoresVisiveis.length > 0;
+
   doc.setTextColor(15, 23, 42);
   doc.setFontSize(13);
   doc.setFont("helvetica", "bold");
@@ -79,7 +85,11 @@ export async function gerarPgrPdf(
   doc.setFontSize(10);
   doc.text(`Código da empresa: ${empresa.codigo}`, 15, 85);
   doc.text(`Período da coleta: ${periodoColeta}`, 15, 91);
-  doc.text(`Total de respondentes: ${respostas.length}`, 15, 97);
+  doc.text(
+    `Total de respondentes: ${ocultarTotalCapa ? "Omitido por sigilo (setores < 3 respostas)" : respostas.length}`,
+    15,
+    97,
+  );
   doc.text(`Versão do questionário: ${nomeVersao}`, 15, 103);
   // As quatro contagens (existentes, com versão, sem versão e utilizadas)
   // aparecem sempre, também com uma versão só: respostas históricas e de
@@ -87,7 +97,10 @@ export async function gerarPgrPdf(
   let yMetod = 110;
   if (contagem) {
     doc.setFontSize(8.5);
-    const nota = doc.splitTextToSize(`Respostas: ${textoContagemRelatorio(contagem)}`, pageW - 30);
+    const txtContagem = ocultarTotalCapa
+      ? "Respostas: Recorte restrito à versão vigente (contagens totais suprimidas para impedir reconstrução de setores com < 3 respostas)."
+      : `Respostas: ${textoContagemRelatorio(contagem)}`;
+    const nota = doc.splitTextToSize(txtContagem, pageW - 30);
     doc.text(nota, 15, 109);
     yMetod = 109 + nota.length * 4 + 3;
     doc.setFontSize(10);
@@ -140,49 +153,64 @@ export async function gerarPgrPdf(
     },
   });
 
-  // POR SETOR
-  const setores = aggregateBySetor(respostas, dimensoes);
-  if (setores.length) {
+  // POR SETOR (omite setores com < 3 respostas para preservar sigilo individual)
+  if (setoresAll.length) {
     doc.addPage();
     doc.setFontSize(14);
     doc.setFont("helvetica", "bold");
     doc.text("2. Heatmap por GES / Setores", 15, 20);
 
-    const dimTitles = aggs.map((a) => a.dim.title);
-    autoTable(doc, {
-      startY: 26,
-      head: [["Setor", "n", ...dimTitles]],
-      body: setores.map((s) => [
-        s.setor,
-        String(s.n),
-        ...s.porDim.map((d) => (d.n > 0 ? `${d.score}%` : "—")),
-      ]),
-      headStyles: { fillColor: [15, 23, 42], textColor: 255, fontSize: 7 },
-      bodyStyles: { fontSize: 8 },
-      columnStyles: { 0: { cellWidth: 35, fontStyle: "bold" } },
-      didParseCell: (data) => {
-        if (data.section === "body" && data.column.index >= 2) {
-          const v = parseInt(String(data.cell.raw).replace("%", ""), 10);
-          const dim = aggs[data.column.index - 2]?.dim;
-          if (!Number.isNaN(v) && dim) {
-            // Mesma classificação P×S da tabela 1 e do plano de ação.
-            const r = riscoDaDimensao(dim, v);
-            data.cell.styles.fillColor = hexParaRgb(r.color);
-            data.cell.styles.textColor = hexParaRgb(r.texto);
-            data.cell.styles.fontStyle = "bold";
-            data.cell.styles.halign = "center";
+    let ySecaoSetor = 26;
+    if (setoresVisiveis.length > 0) {
+      const dimTitles = aggs.map((a) => a.dim.title);
+      autoTable(doc, {
+        startY: ySecaoSetor,
+        head: [["Setor", "n", ...dimTitles]],
+        body: setoresVisiveis.map((s) => [
+          s.setor,
+          String(s.n),
+          ...s.porDim.map((d) => (d.n > 0 ? `${d.score}%` : "—")),
+        ]),
+        headStyles: { fillColor: [15, 23, 42], textColor: 255, fontSize: 7 },
+        bodyStyles: { fontSize: 8 },
+        columnStyles: { 0: { cellWidth: 35, fontStyle: "bold" } },
+        didParseCell: (data) => {
+          if (data.section === "body" && data.column.index >= 2) {
+            const v = parseInt(String(data.cell.raw).replace("%", ""), 10);
+            const dim = aggs[data.column.index - 2]?.dim;
+            if (!Number.isNaN(v) && dim) {
+              // Mesma classificação P×S da tabela 1 e do plano de ação.
+              const r = riscoDaDimensao(dim, v);
+              data.cell.styles.fillColor = hexParaRgb(r.color);
+              data.cell.styles.textColor = hexParaRgb(r.texto);
+              data.cell.styles.fontStyle = "bold";
+              data.cell.styles.halign = "center";
+            }
           }
-        }
-      },
-    });
-    const yLeg = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 6;
-    doc.setFontSize(8);
-    doc.setFont("helvetica", "normal");
-    doc.text(
-      "Cores: classificação P×S (probabilidade pelo percentual × severidade da dimensão), a mesma da tabela 1.",
-      15,
-      yLeg,
-    );
+        },
+      });
+      const yLeg = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 6;
+      doc.setFontSize(8);
+      doc.setFont("helvetica", "normal");
+      doc.text(
+        "Cores: classificação P×S (probabilidade pelo percentual × severidade da dimensão), a mesma da tabela 1.",
+        15,
+        yLeg,
+      );
+      ySecaoSetor = yLeg + 7;
+    }
+
+    if (setoresSigilosos.length > 0) {
+      doc.setFontSize(8.5);
+      doc.setFont("helvetica", "bold");
+      doc.text("Setores / GES em avaliação qualitativa (< 3 respostas — sigilo)", 15, ySecaoSetor);
+      doc.setFont("helvetica", "normal");
+      const notaSigilo = doc.splitTextToSize(
+        `Os setores ${setoresSigilosos.map((s) => s.setor).join(", ")} possuem menos de 3 respostas válidas no recorte. Seus resultados quantitativos e contagens individuais foram suprimidos para impedir identificação dos participantes e devem ser avaliados qualitativamente em campo (observação da atividade e escuta protegida).`,
+        pageW - 30,
+      );
+      doc.text(notaSigilo, 15, ySecaoSetor + 5);
+    }
   }
 
   // PLANO DE AÇÃO

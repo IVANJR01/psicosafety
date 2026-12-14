@@ -387,19 +387,61 @@ export function dimensionsLoaded() {
 
 export type Answers = Record<string, number>;
 
+const normTextoCopsoq = (t: string) =>
+  (t || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
+
 /**
- * Risco (0–100) de UMA resposta numa dimensão, ou `null` quando a pessoa não
- * respondeu nenhuma pergunta dela.
- *
- * 0 é um resultado válido: quem marca a opção de menor risco em todas as
- * perguntas (ex.: "Nunca" para assédio) tem risco 0. Até aqui as médias
- * descartavam os zeros com `.filter((v) => v > 0)` para tirar quem não
- * respondeu, e com isso tiravam também quem respondeu "sem risco" — a média
- * passava a ser calculada só entre quem relatou algum problema. Use esta
- * função nas médias e descarte apenas `null`.
+ * Item de satisfação geral com o trabalho (ex.: i1): mede construto diferente
+ * da interferência trabalho-vida pessoal (i2/i3) e deve ficar fora da média
+ * principal de Interface trabalho-indivíduo quando houver itens de interferência.
  */
-export function dimensionRiskScoreOuNulo(dim: Dimension, answers: Answers): number | null {
-  const vals = dim.questions
+export function ehItemSatisfacaoGeral(q: Pick<Question, "id" | "text">): boolean {
+  const t = normTextoCopsoq(q.text);
+  return /satisfeit[oa].*trabalho/.test(t);
+}
+
+/**
+ * Item de prevenção/proteção institucional (ex.: of6 — canal seguro para relato):
+ * não mede ocorrência de comportamento ofensivo (of1–of5) e não deve diluir
+ * matematicamente relatos de assédio ou violência.
+ */
+export function ehItemCanalProtecao(q: Pick<Question, "id" | "text">): boolean {
+  const t = normTextoCopsoq(q.text);
+  return /canal\s+(seguro|de\s+denuncia|confidencial)/.test(t);
+}
+
+/**
+ * Perguntas efetivamente usadas no escore principal do domínio:
+ * - Em Interface, exclui satisfação geral (i1) quando há itens de interferência (i2/i3).
+ * - Em Comportamentos ofensivos, exclui canal seguro (of6) quando há itens de ocorrência.
+ */
+export function perguntasIndicadorPrincipal(
+  dim: Pick<Dimension, "id" | "questions"> & { title?: string },
+): Question[] {
+  const id = normTextoCopsoq(dim.id);
+  const title = normTextoCopsoq(dim.title ?? "");
+  if (id === "interface" || title.includes("interface")) {
+    const filtradas = dim.questions.filter((q) => !ehItemSatisfacaoGeral(q));
+    if (filtradas.length > 0) return filtradas;
+  }
+  if (id === "ofensivos" || title.includes("ofensiv")) {
+    const filtradas = dim.questions.filter((q) => !ehItemCanalProtecao(q));
+    if (filtradas.length > 0) return filtradas;
+  }
+  return [...dim.questions];
+}
+
+/** Média de risco (0–100) sobre um conjunto específico de perguntas, ou `null` sem resposta. */
+export function escorePerguntasOuNulo(
+  questions: ReadonlyArray<Pick<Question, "id" | "reverse">>,
+  answers: Answers,
+): number | null {
+  const vals = questions
     .map((q) => {
       const v = answers[q.id];
       if (!v) return null;
@@ -409,6 +451,75 @@ export function dimensionRiskScoreOuNulo(dim: Dimension, answers: Answers): numb
     .filter((x): x is number => x !== null);
   if (!vals.length) return null;
   return Math.round(vals.reduce((a, b) => a + b, 0) / vals.length);
+}
+
+export type IndicadorComplementarQuestionario = {
+  codigo: string;
+  titulo: string;
+  /** Percentual de criticidade (0–100) para satisfação ou favorabilidade (0–100) para canal seguro. */
+  percentual: number;
+  n: number;
+  tipo: "satisfacao" | "protecao";
+};
+
+/**
+ * Extrai indicadores descritivos separados do cálculo principal dos domínios
+ * (satisfação geral i1 e percepção de canal seguro of6).
+ */
+export function indicadoresComplementaresDoQuestionario(
+  dimensoes: ReadonlyArray<Dimension>,
+  respostas: ReadonlyArray<{ answers: Answers }>,
+): IndicadorComplementarQuestionario[] {
+  const out: IndicadorComplementarQuestionario[] = [];
+  const todas = dimensoes.flatMap((d) => d.questions);
+
+  const satQs = todas.filter((q) => ehItemSatisfacaoGeral(q));
+  if (satQs.length > 0) {
+    const scores = respostas
+      .map((r) => escorePerguntasOuNulo(satQs, r.answers))
+      .filter((x): x is number => x !== null);
+    if (scores.length > 0) {
+      out.push({
+        codigo: satQs.map((q) => q.id).join(", "),
+        titulo: "Satisfação geral no trabalho (separada de Interface)",
+        percentual: Math.round(scores.reduce((a, b) => a + b, 0) / scores.length),
+        n: scores.length,
+        tipo: "satisfacao",
+      });
+    }
+  }
+
+  const canalQs = todas.filter((q) => ehItemCanalProtecao(q));
+  if (canalQs.length > 0) {
+    const scoresRisco = respostas
+      .map((r) => escorePerguntasOuNulo(canalQs, r.answers))
+      .filter((x): x is number => x !== null);
+    if (scoresRisco.length > 0) {
+      const riscoMedio = scoresRisco.reduce((a, b) => a + b, 0) / scoresRisco.length;
+      out.push({
+        codigo: canalQs.map((q) => q.id).join(", "),
+        titulo: "Canal seguro para relato (indicador de proteção separado de ocorrências)",
+        percentual: Math.round(100 - riscoMedio),
+        n: scoresRisco.length,
+        tipo: "protecao",
+      });
+    }
+  }
+
+  return out;
+}
+
+/**
+ * Risco (0–100) de UMA resposta numa dimensão, ou `null` quando a pessoa não
+ * respondeu nenhuma pergunta dela.
+ *
+ * 0 é um resultado válido: quem marca a opção de menor risco em todas as
+ * perguntas (ex.: "Nunca" para assédio) tem risco 0. Descarta apenas `null`
+ * e utiliza `perguntasIndicadorPrincipal(dim)` para não misturar indicadores
+ * heterogêneos (i1 em Interface e of6 em Comportamentos ofensivos).
+ */
+export function dimensionRiskScoreOuNulo(dim: Dimension, answers: Answers): number | null {
+  return escorePerguntasOuNulo(perguntasIndicadorPrincipal(dim), answers);
 }
 
 /** Igual a `dimensionRiskScoreOuNulo`, com 0 no lugar de "não respondeu". Não use em médias. */

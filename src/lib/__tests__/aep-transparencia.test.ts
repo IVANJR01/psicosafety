@@ -1,7 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
-import { DIMENSIONS } from "@/lib/copsoq";
+import {
+  DIMENSIONS,
+  LIKERT_FREQ,
+  dimensionRiskScoreOuNulo,
+  indicadoresComplementaresDoQuestionario,
+  type Dimension,
+} from "@/lib/copsoq";
 import * as pdfLoader from "@/lib/pdf-loader";
 import { gerarRelatorioAEPpdf } from "@/lib/exports/aep-pdf";
+import { gerarPgrPdf } from "@/lib/pgr-pdf";
 import { ESCALA_SEVERIDADE, SEVERIDADE_DIM, faixaPxS } from "@/lib/risco-matriz";
 import {
   NOTA_DORT,
@@ -396,9 +403,11 @@ describe("revisão técnica dez/2026: auditoria de P, sigilo de GES < 3 e supres
       expect(conteudoCompleto).toContain("OperadorPrincipal");
       expect(conteudoCompleto).not.toContain("FuncaoSigilosaAlfa");
       expect(conteudoCompleto).not.toContain("FuncaoUnicaSigilosa");
-      expect(conteudoCompleto).toContain("FuncaoPequenaGes");
+      // GES Apoio (< 3 respostas) aparece somente em nota qualitativa, sem cargo individual ou contagem/escore
+      expect(conteudoCompleto).not.toContain("FuncaoPequenaGes");
       expect(conteudoNormalizado).toContain("Apoio");
-      expect(conteudoNormalizado).toContain("2 respostas — resultado provisório");
+      expect(conteudoNormalizado).not.toContain("2 respostas — resultado provisório");
+      expect(conteudoNormalizado).not.toContain("20 respondentes");
       expect(conteudoCompleto).not.toContain("(15)");
       expect(conteudoNormalizado).not.toContain("FuncaoSigilosaAlfa (3)");
       expect(conteudoNormalizado).not.toContain("FuncaoUnicaSigilosa (3)");
@@ -413,6 +422,125 @@ describe("revisão técnica dez/2026: auditoria de P, sigilo de GES < 3 e supres
       );
       expect(conteudoNormalizado).not.toContain("Data: ____");
       expect(savedFiles).toHaveLength(1);
+    } finally {
+      loaderSpy.mockRestore();
+    }
+  });
+
+  it("separa i1 (satisfação geral) de i2/i3 e of6 (canal seguro) de of1–of5", () => {
+    const dimInterface: Dimension = {
+      id: "interface",
+      title: "Interface trabalho-indivíduo",
+      description: "",
+      questions: [
+        {
+          id: "i1",
+          text: "Quão satisfeito você está com o seu trabalho de uma forma geral?",
+          scale: LIKERT_FREQ,
+          reverse: true,
+        },
+        {
+          id: "i2",
+          text: "Você sente que o trabalho consome energia que faria falta para a vida pessoal?",
+          scale: LIKERT_FREQ,
+        },
+        {
+          id: "i3",
+          text: "Você sente que o trabalho exige tempo que faria falta para a vida pessoal?",
+          scale: LIKERT_FREQ,
+        },
+      ],
+    };
+    const dimOfensivos: Dimension = {
+      id: "ofensivos",
+      title: "Comportamentos ofensivos",
+      description: "",
+      questions: [
+        { id: "of1", text: "Já sofreu humilhações no trabalho?", scale: LIKERT_FREQ },
+        { id: "of2", text: "Já presenciou assédio moral?", scale: LIKERT_FREQ },
+        {
+          id: "of6",
+          text: "A empresa possui canal seguro para relatar problemas?",
+          scale: LIKERT_FREQ,
+          reverse: true,
+        },
+      ],
+    };
+
+    // Caso 1: i1 ruim (valor 1 -> invertido = 100%) mas i2/i3 mínimos (valor 1 -> 0%) -> Interface principal = 0%
+    expect(dimensionRiskScoreOuNulo(dimInterface, { i1: 1, i2: 1, i3: 1 })).toBe(0);
+    // Caso 2: of1/of2 máximos (valor 5 -> 100%) com canal seguro ótimo (of6=5 -> invertido=0%) não dilui ocorrências
+    expect(dimensionRiskScoreOuNulo(dimOfensivos, { of1: 5, of2: 5, of6: 5 })).toBe(100);
+
+    const comp = indicadoresComplementaresDoQuestionario(
+      [dimInterface, dimOfensivos],
+      [
+        {
+          answers: { i1: 1, i2: 1, i3: 1, of1: 5, of2: 5, of6: 5 },
+        },
+      ],
+    );
+    expect(comp).toHaveLength(2);
+    expect(comp.find((c) => c.tipo === "satisfacao")).toMatchObject({
+      codigo: "i1",
+      percentual: 100,
+    });
+    expect(comp.find((c) => c.tipo === "protecao")).toMatchObject({
+      codigo: "of6",
+      percentual: 100,
+    });
+  });
+
+  it("gerarPgrPdf omite escores quantitativos de setores < 3 e total exato quando há mistura", async () => {
+    const textosPdf: string[] = [];
+    const origCarregar = pdfLoader.carregarJsPdf;
+    const loaderSpy = vi.spyOn(pdfLoader, "carregarJsPdf").mockImplementation(async () => {
+      const { jsPDF: RealJsPDF, autoTable } = await origCarregar();
+      class SpyJsPDF extends RealJsPDF {
+        constructor(options?: ConstructorParameters<typeof RealJsPDF>[0]) {
+          super(options);
+          const origText = this.text.bind(this) as (...args: unknown[]) => SpyJsPDF;
+          this.text = ((text: string | string[], ...rest: unknown[]) => {
+            if (Array.isArray(text)) textosPdf.push(...text.map(String));
+            else textosPdf.push(String(text));
+            return origText(text, ...rest);
+          }) as unknown as SpyJsPDF["text"];
+          this.save = (() => this) as unknown as SpyJsPDF["save"];
+        }
+      }
+      return { jsPDF: SpyJsPDF as unknown as typeof RealJsPDF, autoTable };
+    });
+
+    try {
+      const respostasPgr = [
+        ...Array.from({ length: 4 }, (_, i) =>
+          resposta(semDemandas, 1, {
+            id: `c-${i}`,
+            setor: "Costura",
+            cargo: "Costureira",
+            versaoId: "v1",
+          }),
+        ),
+        resposta(semDemandas, 5, {
+          id: "l-1",
+          setor: "Limpeza",
+          cargo: "Auxiliar",
+          versaoId: "v1",
+        }),
+      ];
+      await gerarPgrPdf(
+        { id: "e1", nome: "Empresa Teste", codigo: "EMP" } as never,
+        respostasPgr,
+        semDemandas,
+        "Interno v1 (teste)",
+      );
+      const textoNorm = textosPdf.join(" ").replace(/\s+/g, " ");
+      expect(textoNorm).toContain("Omitido por sigilo (setores < 3 respostas)");
+      expect(textoNorm).toContain("Limpeza");
+      expect(textoNorm).toContain("avaliação qualitativa");
+      // Limpeza teve score máximo (5 -> 100%); não deve aparecer 100% na tabela de setores
+      expect(textoNorm).not.toContain("Limpeza 1 100%");
+      expect(textoNorm).not.toContain("Total de respondentes: 5");
     } finally {
       loaderSpy.mockRestore();
     }

@@ -47,10 +47,9 @@ import {
   aplicarVigenciaReavaliacao,
   type CampanhaComEmpresa,
 } from "@/lib/campanhas";
-import { dimensionRiskScoreOuNulo, riskLabel, type Dimension } from "@/lib/copsoq";
+import { dimensionRiskScoreOuNulo, type Dimension } from "@/lib/copsoq";
 import {
   AvisoVersaoQuestionario,
-  CelulaSemVersao,
   useEstruturasDasVersoes,
   useRespostasPorVersao,
 } from "@/components/VersaoQuestionario";
@@ -74,6 +73,7 @@ import {
 } from "@/lib/risco-matriz";
 import {
   buildAepDataset,
+  gesAvaliacaoQualitativa,
   lookupGes,
   formatSetorLabel,
   formatGes,
@@ -96,13 +96,6 @@ export const Route = createFileRoute("/admin/relatorio")({
 });
 
 const ALL = "__all__";
-
-const colorMap: Record<string, string> = {
-  destructive: "bg-destructive/15 text-destructive",
-  warning: "bg-warning/20 text-warning-foreground",
-  primary: "bg-primary/15 text-primary",
-  success: "bg-success/15 text-success",
-};
 
 function normalizarEscopo(value: string | null | undefined) {
   return String(value ?? "")
@@ -395,6 +388,12 @@ function Relatorio() {
     });
     return out.sort((a, b) => a.setor.localeCompare(b.setor, "pt-BR", { numeric: true }));
   }, [filtradas, dimensoes, gesMap]);
+
+  const recorteSigiloInsuficiente =
+    setorSel !== ALL && filtradas.length > 0 && gesAvaliacaoQualitativa(filtradas.length);
+  const temSetorSigilo = apuracaoSetores.some((s) => gesAvaliacaoQualitativa(s.n));
+  const temSetorColetivo = apuracaoSetores.some((s) => !gesAvaliacaoQualitativa(s.n));
+  const ocultarTotalRecorte = temSetorSigilo && temSetorColetivo;
 
   const empresaNome =
     empresaSel === ALL
@@ -984,11 +983,23 @@ function Relatorio() {
           </div>
           <div className="flex items-end">
             <div className="text-xs text-muted-foreground">
-              <strong className="text-foreground tabular-nums">{filtradasTodas.length}</strong>{" "}
-              resposta(s) no recorte
-              {filtradas.length !== filtradasTodas.length && (
-                <> ({filtradas.length} pontuada(s) na versão exibida)</>
-              )}{" "}
+              <strong className="text-foreground tabular-nums">
+                {recorteSigiloInsuficiente
+                  ? "< 3"
+                  : ocultarTotalRecorte
+                    ? "Sigilo ativo"
+                    : filtradasTodas.length}
+              </strong>{" "}
+              {recorteSigiloInsuficiente
+                ? "respostas no setor (resultado quantitativo protegido por sigilo)"
+                : ocultarTotalRecorte
+                  ? "(totais exatos omitidos para proteger setores < 3 respostas)"
+                  : "resposta(s) no recorte"}
+              {!recorteSigiloInsuficiente &&
+                !ocultarTotalRecorte &&
+                filtradas.length !== filtradasTodas.length && (
+                  <> ({filtradas.length} pontuada(s) na versão exibida)</>
+                )}{" "}
               • Empresa: <strong className="text-foreground">{empresaNome}</strong>
             </div>
           </div>
@@ -1029,8 +1040,18 @@ function Relatorio() {
               </div>
             )}
             <div className="text-xs text-muted-foreground">
-              <strong className="text-foreground tabular-nums">{filtradas.length}</strong>{" "}
-              resposta(s) válidas neste recorte.
+              <strong className="text-foreground tabular-nums">
+                {recorteSigiloInsuficiente
+                  ? "< 3"
+                  : ocultarTotalRecorte
+                    ? "Sigilo ativo"
+                    : filtradas.length}
+              </strong>{" "}
+              {recorteSigiloInsuficiente
+                ? "respostas neste setor (sigilo)."
+                : ocultarTotalRecorte
+                  ? "no recorte (totais exatos protegidos para setores < 3 respostas)."
+                  : "resposta(s) válidas neste recorte."}
             </div>
           </CardContent>
         </Card>
@@ -1233,12 +1254,46 @@ function Relatorio() {
         )}
 
         <TabsContent value="apuracao" className="space-y-6">
-          <ApuracaoTabela titulo="GERAL" linhas={apuracaoGeral} />
+          {recorteSigiloInsuficiente ? (
+            <Card className="border-amber-200 bg-amber-50/40">
+              <CardContent className="pt-6 text-sm space-y-1">
+                <p className="font-semibold text-amber-900">
+                  Recorte protegido por sigilo (&lt; 3 respostas)
+                </p>
+                <p className="text-xs text-amber-900/80">
+                  O setor selecionado possui menos de 3 respostas válidas. Os percentuais e escores
+                  quantitativos foram suprimidos para impedir identificação individual; encaminhar
+                  para avaliação qualitativa em campo.
+                </p>
+              </CardContent>
+            </Card>
+          ) : (
+            <ApuracaoTabela titulo="GERAL" linhas={apuracaoGeral} />
+          )}
           {apuracaoSetores.length > 0 && (
             <Card>
               <CardContent className="pt-6 space-y-6">
                 <h2 className="text-lg font-semibold tracking-tight">Apuração por GES / Setores</h2>
                 {apuracaoSetores.map((s) => {
+                  if (gesAvaliacaoQualitativa(s.n)) {
+                    return (
+                      <div key={s.setor} className="rounded-lg border p-4 bg-muted/30">
+                        <div className="flex items-baseline justify-between mb-1">
+                          <h3 className="font-bold text-primary uppercase tracking-wide text-sm">
+                            {s.setor}
+                          </h3>
+                          <span className="text-xs text-muted-foreground">
+                            &lt; 3 respostas (sigilo)
+                          </span>
+                        </div>
+                        <p className="text-xs text-muted-foreground">
+                          Amostra com menos de 3 respostas válidas. Resultados quantitativos
+                          suprimidos para preservar o sigilo individual; avaliar qualitativamente em
+                          campo (observação da atividade e escuta protegida).
+                        </p>
+                      </div>
+                    );
+                  }
                   const linhasSetor = dimensoes.map((d) => {
                     const pd = s.porDim.find((x) => x.dimId === d.id);
                     return linhaApuracao(d, pd?.score ?? 0, pd?.nResp ?? 0);
@@ -1262,10 +1317,10 @@ function Relatorio() {
 
         <TabsContent value="respostas">
           <RespostasTab
-            respostas={filtradas}
-            historicas={pv.respostasSemVersao}
+            setores={apuracaoSetores}
+            historicasCount={pv.respostasSemVersao.length}
             dimensoes={dimensoes}
-            colorMap={colorMap}
+            recorteSigiloInsuficiente={recorteSigiloInsuficiente}
           />
         </TabsContent>
 
@@ -1284,7 +1339,13 @@ function Relatorio() {
                 </li>
                 <li>
                   Respostas no recorte:{" "}
-                  <strong className="text-foreground tabular-nums">{filtradas.length}</strong>
+                  <strong className="text-foreground tabular-nums">
+                    {recorteSigiloInsuficiente
+                      ? "< 3 (sigilo)"
+                      : ocultarTotalRecorte
+                        ? "Sigilo ativo"
+                        : filtradas.length}
+                  </strong>
                 </li>
                 <li>
                   GES avaliados (recorte):{" "}
@@ -1357,10 +1418,34 @@ function Relatorio() {
         <p className="text-sm">
           Empresa: <strong>{empresaNome}</strong> • Setor:{" "}
           <strong>{setorSel === ALL ? "Todos" : setorSel}</strong> • Respostas:{" "}
-          <strong>{filtradas.length}</strong>
+          <strong>
+            {recorteSigiloInsuficiente
+              ? "< 3 (sigilo)"
+              : ocultarTotalRecorte
+                ? "Sigilo ativo"
+                : filtradas.length}
+          </strong>
         </p>
-        <ApuracaoTabela titulo="GERAL" linhas={apuracaoGeral} />
+        {recorteSigiloInsuficiente ? (
+          <p className="text-sm">
+            Setor com menos de 3 respostas válidas: resultados quantitativos suprimidos por
+            sigilo; encaminhar para avaliação qualitativa em campo.
+          </p>
+        ) : (
+          <ApuracaoTabela titulo="GERAL" linhas={apuracaoGeral} />
+        )}
         {apuracaoSetores.map((s) => {
+          if (gesAvaliacaoQualitativa(s.n)) {
+            return (
+              <div key={s.setor} className="mt-4">
+                <h3 className="font-bold text-primary uppercase tracking-wide text-sm">{s.setor}</h3>
+                <p className="text-xs text-muted-foreground">
+                  &lt; 3 respostas válidas — resultados quantitativos suprimidos por sigilo
+                  (avaliação qualitativa em campo).
+                </p>
+              </div>
+            );
+          }
           const linhasSetor = dimensoes.map((d) => {
             const pd = s.porDim.find((x) => x.dimId === d.id);
             return linhaApuracao(d, pd?.score ?? 0, pd?.nResp ?? 0);
@@ -1485,85 +1570,119 @@ function Td({ children, className = "" }: { children: React.ReactNode; className
 }
 
 function RespostasTab({
-  respostas,
-  historicas,
+  setores,
+  historicasCount,
   dimensoes,
-  colorMap,
+  recorteSigiloInsuficiente,
 }: {
-  respostas: Resposta[];
-  /** Sem versão identificada: listadas, nunca pontuadas. */
-  historicas: Resposta[];
+  setores: LinhaSetor[];
+  /** Sem versão identificada: nunca pontuadas individualmente. */
+  historicasCount: number;
   dimensoes: Dimension[];
-  colorMap: Record<string, string>;
+  recorteSigiloInsuficiente: boolean;
 }) {
+  if (recorteSigiloInsuficiente) {
+    return (
+      <Card className="border-amber-200 bg-amber-50/40">
+        <CardContent className="pt-6 text-sm space-y-1">
+          <p className="font-semibold text-amber-900">
+            Visualização bloqueada por sigilo (&lt; 3 respostas)
+          </p>
+          <p className="text-xs text-amber-900/80">
+            O recorte filtrado isola menos de 3 respondentes. Registros individuais e filtros
+            granulares permanecem bloqueados para impedir identificação indireta dos trabalhadores.
+          </p>
+        </CardContent>
+      </Card>
+    );
+  }
+
+  const setoresColetivos = setores.filter((s) => !gesAvaliacaoQualitativa(s.n));
+  const setoresQualitativos = setores.filter((s) => gesAvaliacaoQualitativa(s.n));
+
   return (
-    <Card>
-      <CardContent className="pt-6">
-        <div className="overflow-x-auto">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Empresa</TableHead>
-                <TableHead>Setor</TableHead>
-                <TableHead>Cargo</TableHead>
-                {dimensoes.map((d) => (
-                  <TableHead key={d.id} className="text-center text-xs">
-                    {d.title.split(" ")[0]}
-                  </TableHead>
-                ))}
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {respostas.map((r) => (
-                <TableRow key={r.id}>
-                  <TableCell className="font-medium text-sm">{r.nomeEmpresa}</TableCell>
-                  <TableCell className="text-sm">{r.setor || "—"}</TableCell>
-                  <TableCell className="text-sm">{r.cargo || "—"}</TableCell>
-                  {dimensoes.map((d) => {
-                    const s = dimensionRiskScoreOuNulo(d, r.answers);
-                    if (s === null)
+    <div className="space-y-4">
+      <Card>
+        <CardContent className="pt-6 space-y-3">
+          <p className="text-xs text-muted-foreground">
+            Exibição agregada por GES/Setor com pelo menos 3 respostas válidas. Registros
+            individuais e subgrupos por cargo não são listados linha a linha para preservar o
+            anonimato.
+          </p>
+          <div className="overflow-x-auto">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>GES / Setor</TableHead>
+                  <TableHead className="text-center">Respostas</TableHead>
+                  {dimensoes.map((d) => (
+                    <TableHead key={d.id} className="text-center text-xs">
+                      {d.title.split(" ")[0]}
+                    </TableHead>
+                  ))}
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {setoresColetivos.map((s) => (
+                  <TableRow key={s.setor}>
+                    <TableCell className="font-medium text-sm">{s.setor}</TableCell>
+                    <TableCell className="text-center text-xs font-mono">{s.n}</TableCell>
+                    {dimensoes.map((d) => {
+                      const pd = s.porDim.find((x) => x.dimId === d.id);
+                      if (!pd || pd.nResp === 0) {
+                        return (
+                          <TableCell key={d.id} className="text-center text-muted-foreground">
+                            —
+                          </TableCell>
+                        );
+                      }
                       return (
-                        <TableCell key={d.id} className="text-center text-muted-foreground">
-                          —
+                        <TableCell key={d.id} className="text-center font-mono text-xs">
+                          {pd.score}%
                         </TableCell>
                       );
-                    const { color, label } = riskLabel(s);
-                    return (
-                      <TableCell key={d.id} className="text-center">
-                        <span
-                          className={`inline-flex items-center px-1.5 py-0.5 rounded text-xs ${colorMap[color]}`}
-                          title={label}
-                        >
-                          {s}
-                        </span>
-                      </TableCell>
-                    );
-                  })}
-                </TableRow>
-              ))}
-              {historicas.map((r) => (
-                <TableRow key={r.id}>
-                  <TableCell className="font-medium text-sm">{r.nomeEmpresa}</TableCell>
-                  <TableCell className="text-sm">{r.setor || "—"}</TableCell>
-                  <TableCell className="text-sm">{r.cargo || "—"}</TableCell>
-                  <CelulaSemVersao colSpan={Math.max(dimensoes.length, 1)} />
-                </TableRow>
-              ))}
-              {respostas.length === 0 && historicas.length === 0 && (
-                <TableRow>
-                  <TableCell
-                    colSpan={3 + dimensoes.length}
-                    className="text-center text-muted-foreground py-8"
-                  >
-                    Sem respostas no recorte selecionado.
-                  </TableCell>
-                </TableRow>
-              )}
-            </TableBody>
-          </Table>
-        </div>
-      </CardContent>
-    </Card>
+                    })}
+                  </TableRow>
+                ))}
+                {setoresColetivos.length === 0 && (
+                  <TableRow>
+                    <TableCell
+                      colSpan={2 + dimensoes.length}
+                      className="text-center text-muted-foreground py-8"
+                    >
+                      {setores.length === 0 && historicasCount === 0
+                        ? "Sem respostas no recorte selecionado."
+                        : "Nenhum GES atingiu o mínimo de 3 respostas no recorte selecionado."}
+                    </TableCell>
+                  </TableRow>
+                )}
+              </TableBody>
+            </Table>
+          </div>
+        </CardContent>
+      </Card>
+
+      {setoresQualitativos.length > 0 && (
+        <Card className="border-amber-200 bg-amber-50/40">
+          <CardContent className="pt-6 text-sm space-y-1">
+            <p className="font-semibold text-amber-900">
+              Setores protegidos em avaliação qualitativa (&lt; 3 respostas)
+            </p>
+            <p className="text-xs text-amber-900/80">
+              <strong>Setores:</strong> {setoresQualitativos.map((s) => s.setor).join(", ")}.
+              Percentuais e funções individuais omitidos para evitar identificação.
+            </p>
+          </CardContent>
+        </Card>
+      )}
+
+      {historicasCount > 0 && (
+        <p className="text-xs text-muted-foreground">
+          Existem registros históricos sem versão do questionário vinculada no recorte; eles não
+          entram na pontuação quantitativa.
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -1581,6 +1700,24 @@ function PlanoTab({ linhas, dimensoes }: { linhas: LinhaSetor[]; dimensoes: Dime
     <div className="space-y-4">
       <p className="text-xs text-muted-foreground">{NOTA_MEDIDAS_COLETIVAS}</p>
       {linhas.map((p) => {
+        if (gesAvaliacaoQualitativa(p.n)) {
+          return (
+            <Card key={p.setor} className="border-amber-200 bg-amber-50/40">
+              <CardContent className="pt-6 space-y-1">
+                <div className="flex items-center justify-between flex-wrap gap-2">
+                  <h2 className="text-lg font-semibold">{p.setor}</h2>
+                  <span className="text-xs text-muted-foreground">&lt; 3 respostas (sigilo)</span>
+                </div>
+                <p className="text-xs text-amber-900/80">
+                  Amostra com menos de 3 respostas válidas. Recomendações organizacionais específicas
+                  e classificação quantitativa P×S suprimidas para evitar atribuição de percepção
+                  individual ao setor e preservar o sigilo; realizar avaliação qualitativa em campo
+                  (observação da atividade e escuta protegida).
+                </p>
+              </CardContent>
+            </Card>
+          );
+        }
         // Mesma regra do AEP: medidas pela faixa P×S (P pelo percentual × S do
         // domínio). TRIVIAL não recebe medida; domínio sem resposta fica fora;
         // domínio não mapeado aparece como avaliação técnica pendente.

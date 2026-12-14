@@ -355,9 +355,35 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
     const gesCadStr = data.gesCadastrados.length
       ? data.gesCadastrados.map((g) => `• ${g.label}`).join("\n")
       : "—";
-    const gesAvaStr = data.gesAvaliados.length
-      ? data.gesAvaliados.map((g) => `• ${g.label}`).join("\n")
-      : "—";
+    const gesRepFormatados = new Set(
+      data.setores
+        .filter((s) => !gesAvaliacaoQualitativa(s.n))
+        .map((s) =>
+          (s.ges
+            ? `GES ${String(s.ges).replace(/^ges\s*/i, "").trim().padStart(2, "0")}`
+            : s.label
+          ).toUpperCase(),
+        ),
+    );
+    const gesAvaVisiveis = data.gesAvaliados.filter((g) =>
+      gesRepFormatados.has(g.gesFormatado.toUpperCase()),
+    );
+    const gesPequenosNomes = data.setores
+      .filter((s) => gesAvaliacaoQualitativa(s.n))
+      .map((s) => formatLabelGes(s.label).replace(/\n/g, " "));
+    const temGesSigiloP2 = gesPequenosNomes.length > 0 || data.gesAvaliados.length > gesAvaVisiveis.length;
+    const gesAvaStr = gesAvaVisiveis.length
+      ? [
+          ...gesAvaVisiveis.map((g) => `• ${g.label}`),
+          ...(gesPequenosNomes.length > 0
+            ? [
+                `• Em avaliação qualitativa (< 3 resp. — resultados individuais omitidos por sigilo): ${gesPequenosNomes.join("; ")}`,
+              ]
+            : []),
+        ].join("\n")
+      : gesPequenosNomes.length > 0
+        ? `• Em avaliação qualitativa (< 3 resp. — resultados individuais omitidos por sigilo): ${gesPequenosNomes.join("; ")}`
+        : "—";
     const gesSemStr = data.gesSemAvaliacao.length
       ? data.gesSemAvaliacao.map((g) => `• ${g.label}`).join("\n")
       : "Nenhum — todos os GES cadastrados foram avaliados";
@@ -395,18 +421,30 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
     }
     linhasEmpresa.push([
       "Trabalhadores participantes / respondentes válidos",
-      String(data.totalRespostas),
+      temGesSigiloP2
+        ? "Omitido para preservação do sigilo de grupos < 3 resp."
+        : String(data.totalRespostas),
     ]);
     const vq = data.versaoQuestionario;
     if (vq) {
       linhasEmpresa.push(["Versão do questionário avaliada", vq.nome]);
-      linhasEmpresa.push(["Respostas do recorte", textoContagemRelatorio(vq.contagem)]);
+      linhasEmpresa.push([
+        "Respostas do recorte",
+        temGesSigiloP2
+          ? "Totais omitidos para preservação do sigilo de grupos < 3 resp."
+          : textoContagemRelatorio(vq.contagem),
+      ]);
     }
     if (!somenteAvaliados) {
       linhasEmpresa.push(["Trabalhadores abrangidos pelos GES avaliados", String(trabAbr)]);
       linhasEmpresa.push([`GES cadastrados no sistema (${totCad})`, gesCadStr]);
     }
-    linhasEmpresa.push([`GES avaliados neste relatório (${totAva})`, gesAvaStr]);
+    linhasEmpresa.push([
+      temGesSigiloP2
+        ? `GES com amostra representativa (${gesAvaVisiveis.length})`
+        : `GES avaliados neste relatório (${totAva})`,
+      gesAvaStr,
+    ]);
     if (!somenteAvaliados) {
       linhasEmpresa.push([`GES sem avaliação neste ciclo (${totSem})`, gesSemStr]);
     }
@@ -580,45 +618,24 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
       return [fp, ...pendentes];
     };
 
-    const funcoesParaExibicaoSetor = (s: (typeof data.setores)[number]) => {
-      if (!gesAvaliacaoQualitativa(s.n)) return suprimirSubgruposFuncoes(s.funcoes);
-      const mapa = new Map<string, number>();
-      s.funcoes.forEach((f) => {
-        const k = String(f.funcao ?? "")
-          .replace(/[,;\s]+$/g, "")
-          .trim();
-        if (!k) return;
-        mapa.set(k, (mapa.get(k) ?? 0) + f.n);
-      });
-      const dedup = Array.from(mapa, ([funcao, n]) => ({ funcao, n }));
-      return {
-        linhasExibicao: dedup.map((f) => `${f.funcao} (${f.n})`),
-        nomesVisiveis: dedup.map((f) => f.funcao),
-        teveSupressao: false,
-      };
-    };
-
     // ============== 05. GES / SETORES / FUNÇÕES ==============
     sectionTitle("Caracterização dos GES / Setores / Funções Avaliadas");
     paragraph(
-      "Identificação dos Grupos de Exposição Similar (GES) avaliados, suas funções, número de " +
-        "trabalhadores e a representatividade na amostra. Esta seção é apenas de caracterização — " +
-        "a análise de risco psicossocial é apresentada nas seções 06 a 09.",
+      "Identificação dos Grupos de Exposição Similar (GES) com amostra representativa (>= 3 respostas), suas funções, número de " +
+        "trabalhadores e a representatividade na amostra. Grupos com menos de 3 respostas não têm função ou quantidade individual divulgada para evitar identificação dos respondentes.",
     );
 
     if (data.setores.length === 0) {
       paragraph("Nenhum GES / Setores identificado no recorte selecionado.");
     } else {
-      const temSetoresPequenos = data.setores.some((s) => gesAvaliacaoQualitativa(s.n));
+      const setoresRepresentativos = data.setores.filter((s) => !gesAvaliacaoQualitativa(s.n));
+      const setoresPequenos = data.setores.filter((s) => gesAvaliacaoQualitativa(s.n));
       let teveSupressaoSubgrupo = false;
-      const gheBody: any[] = data.setores.map((s) => {
-        const sup = funcoesParaExibicaoSetor(s);
+      const gheBody: any[] = setoresRepresentativos.map((s) => {
+        const sup = suprimirSubgruposFuncoes(s.funcoes);
         if (sup.teveSupressao) teveSupressaoSubgrupo = true;
-        const rotulo = gesAvaliacaoQualitativa(s.n)
-          ? `${formatLabelGes(s.label)}\n(${notaAmostraReduzida(s.n)})`
-          : formatLabelGes(s.label);
         return [
-          rotulo,
+          formatLabelGes(s.label),
           sup.linhasExibicao.join("\n") || "—",
           String(s.n),
           String(s.n),
@@ -650,11 +667,14 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
         y = (doc as any).lastAutoTable.finalY + 14;
       }
 
+      const listaPequenos = setoresPequenos
+        .map((s) => formatLabelGes(s.label).replace(/\n/g, " "))
+        .join("; ");
       paragraph(
         'Observação: a coluna "Nº Trab." refere-se ao total de trabalhadores existentes no GES/Setor conforme cadastro da empresa e ' +
           '"Resp. válidas" indica quantos participaram efetivamente da avaliação.' +
-          (temSetoresPequenos
-            ? " Grupos/setores com menos de 3 respostas válidas são mantidos no relatório para cobertura integral dos setores avaliados, com indicação de resultado preliminar de amostra reduzida para verificação das condições e medidas de controle em campo."
+          (setoresPequenos.length > 0
+            ? ` Grupos/setores em avaliação qualitativa (< 3 respostas — funções, quantidades individuais e escores omitidos por sigilo): ${listaPequenos}.`
             : "") +
           (teveSupressaoSubgrupo
             ? " Subgrupos de funções com até 3 respostas válidas individualmente dentro de GES maiores recebem supressão primária e secundária das contagens individuais para impedir reconstrução por diferença."
@@ -819,6 +839,20 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
         9,
       );
     }
+    const compInds = data.indicadoresComplementares ?? [];
+    compInds.forEach((ind) => {
+      if (ind.tipo === "satisfacao") {
+        paragraph(
+          `Indicador complementar separado — ${ind.titulo} (${ind.codigo}): ${ind.percentual}% de criticidade coletiva (não misturado ao cálculo de interferência trabalho-vida pessoal de Interface).`,
+          9,
+        );
+      } else {
+        paragraph(
+          `Indicador complementar separado — ${ind.titulo} (${ind.codigo}): ${ind.percentual}% de percepção favorável (não dilui eventuais ocorrências de of1–of5).`,
+          9,
+        );
+      }
+    });
     const dominiosPendentes = data.fatoresGerais
       .filter((f) => f.n > 0 && f.semEnquadramento === "nao_mapeado")
       .map((f) => f.dim.title);
@@ -855,6 +889,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
     const classifRank: Record<string, number> = { CRÍTICO: 4, ALTO: 3, MÉDIO: 2, BAIXO: 1 };
     const setoresCriticos = [...data.setores]
       .filter((s) => {
+        if (gesAvaliacaoQualitativa(s.n)) return false;
         const c = (s.fatorPrincipal?.classifPsico ?? "").toUpperCase();
         return c && c !== "BAIXO";
       })
@@ -905,9 +940,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
         head: [["#", "GES / Setores", "Domínio crítico", "%", "Classif.\nPsicoss."]],
         body: setoresCriticos.map((s, i) => [
           String(i + 1),
-          gesAvaliacaoQualitativa(s.n)
-            ? `${formatLabelGes(s.label)}\n(${notaAmostraReduzida(s.n)})`
-            : formatLabelGes(s.label),
+          formatLabelGes(s.label),
           s.fatorPrincipal?.dim.title ?? "—",
           s.fatorPrincipal ? `${Math.round(s.fatorPrincipal.scorePct)}%` : "—",
           (s.fatorPrincipal?.classifPsico ?? "—").toUpperCase(),
@@ -942,15 +975,15 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
       y = (doc as any).lastAutoTable.finalY + 14;
     } else {
       paragraph(
-        data.setores.length > 0
-          ? "Nenhum GES avaliado apresentou classificação acima de BAIXO no questionário."
-          : "Nenhum GES avaliado no recorte selecionado.",
+        data.setores.some((s) => !gesAvaliacaoQualitativa(s.n))
+          ? "Nenhum GES com amostra representativa (3 ou mais respostas) apresentou classificação acima de BAIXO."
+          : "Nenhum GES com amostra representativa (3 ou mais respostas) para ranking quantitativo.",
       );
     }
 
     if (temGesQualitativo) {
       paragraph(
-        "Nota sobre amostra reduzida (< 3 respostas): GES com menos de 3 respondentes exibem o resultado preliminar apurado pelo questionário anônimo, devendo suas condições reais de trabalho e a eficácia das medidas de controle ser confirmadas em campo (NR-01 / Guia MTE).",
+        "Nota sobre confidencialidade e grupos reduzidos: GES com menos de 3 respondentes não compõem o ranking quantitativo acima, pois o resultado seria atribuível ao indivíduo. Para esses grupos, a avaliação deve ser conduzida de forma qualitativa (observação das condições reais de trabalho, análise da atividade e diálogo protegido com os trabalhadores).",
         9,
       );
     }
@@ -1276,36 +1309,37 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
       return `${body} — controle informado pela empresa; pendente de validação em campo.`;
     };
 
-    // Linhas por GES/Função — todos os setores avaliados entram para cobertura integral ao PGR
-    const temGruposPequenosInv = data.setores.some((s) => gesAvaliacaoQualitativa(s.n));
+    // Linhas por GES/Função — apenas GES com amostra representativa (>= 3 resp.)
+    const setoresPequenosInv = data.setores.filter((s) => gesAvaliacaoQualitativa(s.n));
+    const temGruposPequenosInv = setoresPequenosInv.length > 0;
     if (data.setores.length > 0) {
-      data.setores.forEach((s) => {
-        const supInv = funcoesParaExibicaoSetor(s);
-        const funcoesTxt = supInv.nomesVisiveis.join(", ");
-        const ressalva = gesAvaliacaoQualitativa(s.n) ? `\n(${notaAmostraReduzida(s.n)})` : "";
-        const gesAtivTxt = (funcoesTxt ? `${rotuloGes(s)}\n${funcoesTxt}` : rotuloGes(s)) + ressalva;
+      data.setores
+        .filter((s) => !gesAvaliacaoQualitativa(s.n))
+        .forEach((s) => {
+          const supInv = suprimirSubgruposFuncoes(s.funcoes);
+          const funcoesTxt = supInv.nomesVisiveis.join(", ");
+          const gesAtivTxt = funcoesTxt ? `${rotuloGes(s)}\n${funcoesTxt}` : rotuloGes(s);
 
-        fatoresDoInventario(s).forEach((fp) => {
-          const mte =
-            fp.semEnquadramento === "nao_mapeado"
-              ? mteParaDim(fp.dim.id, fp.risco.nivel)
-              : mteParaDimensao(fp.dim);
-          const controleTxt = textoControleParaLinha(s.setor, fp.dim.id);
-          const semPerigo = perigoNaoIdentificado(mte);
-          const avalTxt = semPerigo
-            ? A_AVALIAR
-            : textoAvaliacaoPreliminar(fp.prob, fp.scorePct) +
-              (gesAvaliacaoQualitativa(s.n) ? `\n${notaAmostraReduzida(s.n)}.` : "");
-          invBody.push([
-            gesAtivTxt,
-            protectWords(mte.perigo),
-            protectWords(mte.agente),
-            protectWords(mte.consequencia),
-            protectWords(controleTxt),
-            avalTxt,
-          ]);
+          fatoresDoInventario(s).forEach((fp) => {
+            const mte =
+              fp.semEnquadramento === "nao_mapeado"
+                ? mteParaDim(fp.dim.id, fp.risco.nivel)
+                : mteParaDimensao(fp.dim);
+            const controleTxt = textoControleParaLinha(s.setor, fp.dim.id);
+            const semPerigo = perigoNaoIdentificado(mte);
+            const avalTxt = semPerigo
+              ? A_AVALIAR
+              : textoAvaliacaoPreliminar(fp.prob, fp.scorePct);
+            invBody.push([
+              gesAtivTxt,
+              protectWords(mte.perigo),
+              protectWords(mte.agente),
+              protectWords(mte.consequencia),
+              protectWords(controleTxt),
+              avalTxt,
+            ]);
+          });
         });
-      });
     }
 
     // Linhas consolidadas — APENAS quando não há dados por GES / Setores no recorte.
@@ -1357,7 +1391,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
     doc.setFontSize(9);
     doc.setTextColor(80, 80, 80);
     const introLines = doc.splitTextToSize(
-      "Síntese dos indícios do questionário vinculados ao catálogo do Guia MTE para verificação em campo. Todos os setores avaliados estão contemplados; os apontamentos abaixo não constituem perigo confirmado nem classificação definitiva: P, S e a eficácia das medidas de controle dependem da verificação das condições reais em campo (NR-01 / Manual MTE 2026). Saúde e bem-estar e domínios sem enquadramento permanecem na seção 06.",
+      "Síntese dos indícios do questionário vinculados ao catálogo do Guia MTE para verificação em campo (apenas GES com amostra representativa >= 3 respostas). Os apontamentos abaixo não constituem perigo confirmado nem classificação definitiva: P, S e a eficácia das medidas de controle dependem da verificação das condições reais em campo (NR-01 / Manual MTE 2026). Saúde e bem-estar, indicadores separados e grupos com < 3 respostas não geram classificação quantitativa individual.",
       lwPageW - margin * 2,
     );
     doc.text(introLines, margin, 84);
@@ -1404,8 +1438,11 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
       doc.setFont("helvetica", "normal");
       doc.setFontSize(8.5);
       doc.setTextColor(70, 70, 70);
+      const listaPeqInv = setoresPequenosInv
+        .map((s) => formatLabelGes(s.label).replace(/\n/g, " "))
+        .join("; ");
       const notaPeqLines = doc.splitTextToSize(
-        "Nota sobre grupos com amostra reduzida (< 3 respostas): os setores com menos de 3 respondentes permanecem listados nesta seção com base na coleta anônima realizada, devendo ter seus achados confirmados pela análise da atividade e verificação das medidas de controle em campo.",
+        `Avaliação qualitativa em campo (< 3 respostas — resultados individuais e funções omitidos por sigilo e representatividade): ${listaPeqInv}. Verificar exigências reais da atividade, controles existentes e eventuais perigos em campo para registro no PGR definitivo.`,
         lwPageW - margin * 2,
       );
       doc.text(notaPeqLines, margin, notaInvY);
@@ -1467,6 +1504,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
       ordem.forEach((nivel) => {
         // Prioridade e prazo seguem o Nível de Risco PGR do Inventário
         data.setores.forEach((s) => {
+          if (gesAvaliacaoQualitativa(s.n)) return;
           fatoresDoInventario(s).forEach((fp) => {
             const nivelPgr: NivelRisco = fp.risco.nivel;
             if (nivelPgr !== nivel) return;
@@ -1486,11 +1524,8 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
                       .map((a) => "• " + a.titulo)
                       .join("\n")
                   : "• Verificar condições de trabalho e controles em campo";
-            const gesCol = gesAvaliacaoQualitativa(s.n)
-              ? `${rotuloGes(s)}\n(${notaAmostraReduzida(s.n)})`
-              : rotuloGes(s);
             (semPerigo ? planoAvaliar : planoBody).push([
-              gesCol,
+              rotuloGes(s),
               mte.perigo,
               acaoBase,
               semPerigo
@@ -1576,8 +1611,12 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
       });
       y = (doc as any).lastAutoTable.finalY + 12;
       if (temGruposPequenosPlano) {
+        const listaPeqPlano = data.setores
+          .filter((s) => gesAvaliacaoQualitativa(s.n))
+          .map((s) => formatLabelGes(s.label).replace(/\n/g, " "))
+          .join("; ");
         callout(
-          "Observação sobre amostra reduzida (< 3 respostas): todos os setores avaliados estão contemplados na tabela acima a partir da coleta anônima. Nos setores com menos de 3 respondentes, confirmar presencialmente as exigências reais da atividade, a eficácia das medidas de controle existentes e a escuta protegida da equipe antes da consolidação definitiva no PGR.",
+          `Providência geral — avaliação qualitativa em campo (grupos com menos de 3 respostas: ${listaPeqPlano}): realizar observação das condições reais de trabalho, análise da atividade, verificação das medidas de controle existentes e escuta protegida com as equipes, sem atribuição de escore individual do questionário nem criação de agrupamento fictício.`,
           ACCENT,
         );
       }
@@ -1624,8 +1663,11 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
       );
     } else if (somenteAvaliados) {
       callout(
-        `A empresa ${data.empresaNome} teve ${data.totalRespostas} respostas válidas distribuídas em ${totalAva} GES avaliados neste ciclo. ` +
-          `A presente AEP contempla todos os GES participantes e subsidia o Inventário de Riscos do PGR e o Plano de Ação após validação das medidas de controle em campo.`,
+        temGesSigiloP2
+          ? `A empresa ${data.empresaNome} concluiu a coleta psicossocial deste ciclo (${gesAvaVisiveis.length} grupo(s) com amostra representativa e ${gesPequenosNomes.length} grupo(s) direcionado(s) para avaliação qualitativa em campo; totais omitidos por sigilo individual). ` +
+              `A presente AEP subsidia o Inventário de Riscos do PGR e o Plano de Ação após validação ocupacional em campo.`
+          : `A empresa ${data.empresaNome} teve ${data.totalRespostas} respostas válidas distribuídas em ${totalAva} GES avaliados neste ciclo. ` +
+              `A presente AEP contempla todos os GES participantes e subsidia o Inventário de Riscos do PGR e o Plano de Ação após validação das medidas de controle em campo.`,
         NIVEL_COR[nivelGeral],
       );
       paragraph(

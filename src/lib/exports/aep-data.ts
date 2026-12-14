@@ -8,7 +8,9 @@ import {
   DIMENSIONS,
   DOMINIOS_REFERENCIA,
   dimensionRiskScoreOuNulo,
+  indicadoresComplementaresDoQuestionario,
   type Dimension,
+  type IndicadorComplementarQuestionario,
 } from "@/lib/copsoq";
 import {
   ESCALA_SEVERIDADE,
@@ -1069,6 +1071,8 @@ export type AepDataset = {
     abrangidos?: number; // total nos GES avaliados
   };
   fatoresGerais: LinhaFator[];
+  /** Indicadores descritivos separados de Interface (i1) e Ofensivos (of6). */
+  indicadoresComplementares?: IndicadorComplementarQuestionario[];
   /** Domínios de referência que o instrumento aplicado não contém. */
   dominiosNaoContemplados: string[];
   /** Severidade adotada por domínio do instrumento, com justificativa. */
@@ -1522,6 +1526,7 @@ export function buildAepDataset(opts: {
     },
     rascunho: opts.rascunho ?? false,
     fatoresGerais,
+    indicadoresComplementares: indicadoresComplementaresDoQuestionario(dims, respostas),
     dominiosNaoContemplados: dominiosNaoContemplados(dims),
     fundamentacaoSeveridade: fundamentacaoSeveridade(dims),
     setores,
