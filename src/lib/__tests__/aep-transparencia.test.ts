@@ -411,6 +411,7 @@ describe("revisão técnica dez/2026: auditoria de P, sigilo de GES < 3 e supres
       expect(conteudoNormalizado).toContain(
         "Probabilidade e severidade ocupacionais ainda não definidas.",
       );
+      expect(conteudoNormalizado).not.toContain("Data: ____");
       expect(savedFiles).toHaveLength(1);
     } finally {
       loaderSpy.mockRestore();

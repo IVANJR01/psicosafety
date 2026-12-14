@@ -1678,9 +1678,6 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
         .trim()
         .replace(/Segurnça/gi, "Segurança")
         .replace(/Seguranca/g, "Segurança");
-      // Data só quando o responsável a definiu; sem ela, campo em branco para
-      // preencher na assinatura (antes: a data de hoje, mudando a cada export).
-      const dataE = rt?.dataEmissao?.trim() || "";
       const e2 = data.empresa;
       const razaoEmp = String(
         (e2 as any)?.razao_social ?? e2?.nome ?? data.empresaNome ?? "",
@@ -1734,16 +1731,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
       ly2 += 14;
       doc.text("Empresa — ciência e recebimento", cx2, ly2, { align: "center" });
 
-      const dataY = Math.max(ly1 + 24, ly2 + 24);
-      doc.text(
-        dataE ? `Data de emissão: ${dataE}` : "Data: ____/____/________",
-        pageW / 2,
-        dataY,
-        {
-          align: "center",
-        },
-      );
-      y = dataY + 14;
+      y = Math.max(ly1, ly2) + 18;
     }
 
     // ============== 12. ANEXOS ==============
