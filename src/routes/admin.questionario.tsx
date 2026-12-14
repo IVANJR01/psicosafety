@@ -14,9 +14,14 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
-import { Plus, Trash2, Save, Loader2, ClipboardList, ChevronDown, ChevronUp } from "lucide-react";
+import { Plus, Trash2, Save, Loader2, ClipboardList, ChevronDown, ChevronUp, Download, FileText } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { loadDimensions } from "@/lib/copsoq";
+import {
+  baixarCsvQuestionario,
+  gerarPdfQuestionario,
+  type VersaoExport,
+} from "@/lib/exports/questionario-export";
 import { toast } from "sonner";
 import { ConfirmDialog } from "@/components/admin/ConfirmDialog";
 import { PageHeader } from "@/components/admin/PageHeader";
@@ -35,6 +40,7 @@ type Dim = {
   descricao: string;
   ordem: number;
   ativo: boolean;
+  versao_id?: string | null;
 };
 type Perg = {
   id: string;
@@ -52,6 +58,8 @@ function QuestionarioAdmin() {
   const [dims, setDims] = useState<Dim[]>([]);
   const [pergs, setPergs] = useState<Perg[]>([]);
   const [opcs, setOpcs] = useState<Opc[]>([]);
+  const [versoes, setVersoes] = useState<VersaoExport[]>([]);
+  const [exportandoPdf, setExportandoPdf] = useState(false);
   const [loading, setLoading] = useState(true);
   const [savingId, setSavingId] = useState<string | null>(null);
   const [openDim, setOpenDim] = useState<Record<string, boolean>>({});
@@ -63,10 +71,11 @@ function QuestionarioAdmin() {
 
   const reload = async () => {
     setLoading(true);
-    const [d, p, o] = await Promise.all([
+    const [d, p, o, v] = await Promise.all([
       supabase.from("questionario_dimensoes").select("*").order("ordem"),
       supabase.from("questionario_perguntas").select("*").order("ordem"),
       supabase.from("questionario_opcoes").select("*").order("ordem"),
+      supabase.from("questionario_versoes").select("id,codigo,nome,vigente").order("created_at"),
     ]);
     if (d.error || p.error || o.error) {
       toast.error("Erro ao carregar questionário");
@@ -74,6 +83,7 @@ function QuestionarioAdmin() {
       setDims(d.data as Dim[]);
       setPergs(p.data as Perg[]);
       setOpcs(o.data as Opc[]);
+      setVersoes((v.data ?? []) as VersaoExport[]);
     }
     setLoading(false);
   };
@@ -195,6 +205,23 @@ function QuestionarioAdmin() {
     await loadDimensions(true);
   };
 
+  const exportarCsv = () => {
+    baixarCsvQuestionario(dims, pergs, opcs, versoes);
+    toast.success("CSV das perguntas exportado");
+  };
+
+  const exportarPdf = async () => {
+    setExportandoPdf(true);
+    try {
+      await gerarPdfQuestionario(dims, pergs, opcs, versoes);
+      toast.success("PDF das perguntas exportado");
+    } catch (err: any) {
+      toast.error("Erro ao exportar PDF: " + (err?.message ?? String(err)));
+    } finally {
+      setExportandoPdf(false);
+    }
+  };
+
   if (loading) {
     return (
       <div className="flex items-center gap-2 text-muted-foreground py-12 justify-center">
@@ -220,9 +247,26 @@ function QuestionarioAdmin() {
           </>
         }
         actions={
-          <Button onClick={addDim}>
-            <Plus className="h-4 w-4 mr-1" /> Nova dimensão
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="outline" onClick={exportarCsv} disabled={pergs.length === 0}>
+              <Download className="h-4 w-4 mr-1" /> Exportar CSV
+            </Button>
+            <Button
+              variant="outline"
+              onClick={exportarPdf}
+              disabled={pergs.length === 0 || exportandoPdf}
+            >
+              {exportandoPdf ? (
+                <Loader2 className="h-4 w-4 mr-1 animate-spin" />
+              ) : (
+                <FileText className="h-4 w-4 mr-1" />
+              )}
+              Exportar PDF
+            </Button>
+            <Button onClick={addDim}>
+              <Plus className="h-4 w-4 mr-1" /> Nova dimensão
+            </Button>
+          </div>
         }
       />
 
