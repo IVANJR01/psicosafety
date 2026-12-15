@@ -78,7 +78,7 @@ const GRANULARIDADE_LABEL: Record<Granularidade, string> = {
 };
 
 function Comparativo() {
-  const { dados } = usePainelAdminDados();
+  const { dados, carregando, erro: erroPainel, recarregar: recarregarPainel } = usePainelAdminDados();
   const empresas: Empresa[] = dados?.empresas ?? [];
   const respostas = dados?.respostas ?? [];
   const resumos = dados?.resumos ?? [];
@@ -287,6 +287,27 @@ function Comparativo() {
           </Button>
         }
       />
+
+      {carregando && !dados && (
+        <Card>
+          <CardContent className="pt-6 text-sm text-muted-foreground">
+            Carregando comparativo...
+          </CardContent>
+        </Card>
+      )}
+
+      {erroPainel && !dados && (
+        <Card className="border-destructive/40 bg-destructive/5">
+          <CardContent className="pt-6 space-y-3">
+            <p className="text-sm font-medium text-destructive">
+              Não foi possível carregar o comparativo: {erroPainel}
+            </p>
+            <Button size="sm" variant="outline" onClick={() => void recarregarPainel()}>
+              Tentar novamente
+            </Button>
+          </CardContent>
+        </Card>
+      )}
 
       {/* Filtro de campanha */}
       <Card>

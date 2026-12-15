@@ -68,7 +68,7 @@ export const Route = createFileRoute("/admin/")({
 const ALL = "__all__";
 
 function Dashboard() {
-  const { dados } = usePainelAdminDados();
+  const { dados, carregando, erro: erroPainel, recarregar: recarregarPainel } = usePainelAdminDados();
   const respostas = dados?.respostas ?? [];
   const empresas = dados?.empresas ?? [];
   const campanhas = dados?.campanhas ?? [];
@@ -300,6 +300,27 @@ function Dashboard() {
       />
 
       <AvisoVersaoQuestionario pv={pv} />
+
+      {carregando && !dados && (
+        <Card>
+          <CardContent className="pt-6 text-sm text-muted-foreground">
+            Carregando painel administrativo...
+          </CardContent>
+        </Card>
+      )}
+
+      {erroPainel && !dados && (
+        <Card className="border-destructive/40 bg-destructive/5">
+          <CardContent className="pt-6 space-y-3">
+            <p className="text-sm font-medium text-destructive">
+              Não foi possível carregar o painel: {erroPainel}
+            </p>
+            <Button size="sm" variant="outline" onClick={() => void recarregarPainel()}>
+              Tentar novamente
+            </Button>
+          </CardContent>
+        </Card>
+      )}
 
       {/* Filtros: os três recortes juntos, numa barra só */}
       <Card>

@@ -201,7 +201,7 @@ function datasetDentroDoEscopoReavaliacao(
 }
 
 function Relatorio() {
-  const { dados, recarregar: recarregarPainel } = usePainelAdminDados();
+  const { dados, carregando, erro: erroPainel, recarregar: recarregarPainel } = usePainelAdminDados();
   const respostas = dados?.respostas ?? [];
   const empresas = dados?.empresas ?? [];
   const campanhas = dados?.campanhas ?? [];
@@ -985,6 +985,27 @@ function Relatorio() {
           toast.success("Saneamento aplicado. Clique em Exportar AEP Premium para revalidar.");
         }}
       />
+
+      {carregando && !dados && (
+        <Card className="print:hidden">
+          <CardContent className="pt-6 text-sm text-muted-foreground">
+            Carregando dados e relatórios...
+          </CardContent>
+        </Card>
+      )}
+
+      {erroPainel && !dados && (
+        <Card className="border-destructive/40 bg-destructive/5 print:hidden">
+          <CardContent className="pt-6 space-y-3">
+            <p className="text-sm font-medium text-destructive">
+              Não foi possível carregar os dados dos relatórios: {erroPainel}
+            </p>
+            <Button size="sm" variant="outline" onClick={() => void recarregarPainel()}>
+              Tentar novamente
+            </Button>
+          </CardContent>
+        </Card>
+      )}
 
       {modoAgregado && (
         <Card className="border-amber-200 bg-amber-50/40 print:hidden">
