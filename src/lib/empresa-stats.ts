@@ -2,12 +2,16 @@ import { dimensionRiskScoreOuNulo, type Dimension } from "./copsoq";
 import { severidadeFromScore, type Severidade } from "./recomendacoes";
 import {
   AVALIACAO_PENDENTE,
+  NOTA_TRIAGEM_PRELIMINAR,
+  FAIXAS_CRITICIDADE,
+  criticidadeFromScorePct,
   rotuloSemClassificacao,
   SEVERIDADE_DIM,
   faixaPxS,
   probFromScorePct,
   severidadeEfetiva,
   type DimRef,
+  type FaixaCriticidade,
   type Nivel,
 } from "./risco-matriz";
 import type { Resposta } from "./storage";
@@ -15,8 +19,20 @@ import type { Resposta } from "./storage";
 // `Nivel` e `SEVERIDADE_DIM` eram redefinidos aqui — cópia idêntica da de
 // `risco-matriz.ts`. Re-exportados para não quebrar quem já importa deste
 // módulo; a definição passa a ser uma só.
-export { SEVERIDADE_DIM, type Nivel };
+export {
+  SEVERIDADE_DIM,
+  FAIXAS_CRITICIDADE,
+  NOTA_TRIAGEM_PRELIMINAR,
+  criticidadeFromScorePct,
+  type FaixaCriticidade,
+  type Nivel,
+};
 
+/**
+ * Faixa preliminar correspondente (P1–P5) a partir do percentual do questionário.
+ * ATENÇÃO: critério interno de triagem; NÃO representa a probabilidade ocupacional (P)
+ * definitiva exigida pela NR-01 (item 1.5.4) sem avaliação das exigências reais e controles.
+ */
 export function probFromScore(score: number): Nivel {
   return probFromScorePct(score);
 }
@@ -66,15 +82,37 @@ export function classifyRisco(
 }
 
 /**
- * Classificação P×S de UMA dimensão a partir do percentual (de um setor, de um
- * grupo ou da empresa toda): probabilidade pelo percentual × severidade da
- * dimensão. É a escala da página Classificação NR-01 e do plano de ação do PGR,
- * usada também no painel e nos heatmaps para que o mesmo número não apareça
- * como "Alto" numa tela e "Tolerável" na outra.
+ * Simulação preliminar da matriz P×S a partir do percentual (uso restrito a testes
+ * de consistência matemática). Para exibição em painéis e PGR enquanto a avaliação
+ * ocupacional está pendente, utilizar `triagemDaDimensao`.
  */
 export function riscoDaDimensao(dim: DimRef, scorePct: number) {
   const r = classifyRisco(probFromScore(scorePct), severidadeEfetiva(dim));
   return { ...r, texto: corTextoFaixa(r.label) };
+}
+
+/**
+ * Resultado de TRIAGEM PSICOSSOCIAL do questionário, separado da avaliação ocupacional P×S.
+ * - `criticidade`: faixa do questionário (BAIXO 0–49%, MÉDIO 50–79%, ALTO 80–100%).
+ * - `probPreliminar`: faixa preliminar de triagem (P1–P5), condicionada à validação de controles/exigências em campo.
+ * - `sevReferencia`: severidade de referência metodológica (`S`), condicionada à confirmação do perigo em campo.
+ * - `avaliacaoOcupacionalConfirmada`: `false` até validação ocupacional em campo.
+ */
+export function triagemDaDimensao(dim: DimRef, scorePct: number) {
+  const criticidade = criticidadeFromScorePct(scorePct);
+  const probPreliminar = probFromScore(scorePct);
+  const sevReferencia = severidadeEfetiva(dim);
+  const status =
+    sevReferencia === null
+      ? rotuloSemClassificacao(dim)
+      : `Triagem ${criticidade.label} — P×S pendente em campo`;
+  return {
+    ...criticidade,
+    probPreliminar,
+    sevReferencia,
+    avaliacaoOcupacionalConfirmada: false as const,
+    status,
+  };
 }
 
 /**
@@ -107,12 +145,34 @@ export function distribFaixas(aggs: DimAgg[]) {
   }));
 }
 
+/** Quantas dimensões (com respostas) caem em cada faixa de triagem psicossocial. */
+export function distribCriticidade(aggs: DimAgg[]) {
+  return FAIXAS_CRITICIDADE.map((f) => ({
+    name: `${f.label} (${f.faixa})`,
+    label: f.label,
+    value: aggs.filter((a) => a.n > 0 && a.criticidade.label === f.label).length,
+    color: f.color,
+  }));
+}
+
 export type DimAgg = {
   dim: Dimension;
+  /** Criticidade psicossocial consolidada do questionário (0–100%). */
   score: number;
+  /** Faixa de triagem psicossocial do questionário (BAIXO / MÉDIO / ALTO). */
+  criticidade: ReturnType<typeof criticidadeFromScorePct>;
+  /** Faixa preliminar P1–P5 (triagem do questionário, não é P ocupacional definitivo). */
+  probPreliminar: Nivel;
+  /** Severidade de referência metodológica (condicionada à confirmação do perigo em campo). */
+  sevReferencia: Nivel | null;
+  /** Indica explicitamente que P×S ocupacional não foi confirmado apenas pelo questionário. */
+  classificacaoOcupacionalConfirmada: false;
   severidade: Severidade;
+  /** @deprecated Simulação preliminar da matriz; não apresentar como P×S definitivo do PGR. */
   prob: Nivel;
+  /** @deprecated Alias de `sevReferencia`. */
   sev: Nivel | null;
+  /** @deprecated Simulação preliminar P×S; não apresentar como P×S definitivo do PGR. */
   risco: ReturnType<typeof classifyRisco>;
   n: number;
 };
@@ -132,6 +192,10 @@ export function aggregateDimensions(respostas: Resposta[], dimensoes: Dimension[
     return {
       dim: d,
       score,
+      criticidade: criticidadeFromScorePct(score),
+      probPreliminar: prob,
+      sevReferencia: sev,
+      classificacaoOcupacionalConfirmada: false,
       severidade: severidadeFromScore(score),
       prob,
       sev,

@@ -8,8 +8,23 @@ import {
 } from "@/lib/copsoq";
 import * as pdfLoader from "@/lib/pdf-loader";
 import { gerarRelatorioAEPpdf } from "@/lib/exports/aep-pdf";
-import { gerarPgrPdf } from "@/lib/pgr-pdf";
+import { gerarPgrPdf, gerarPgrPdfGerencial } from "@/lib/pgr-pdf";
+import {
+  autorizarConsultaEmpresa,
+  montarResumoGerencialEmpresa,
+} from "@/lib/empresa-resumo-server";
+import {
+  autorizarExclusaoRespostaExcepcional,
+  montarPayloadPainelAdmin,
+} from "@/lib/admin-respostas-server";
 import { ESCALA_SEVERIDADE, SEVERIDADE_DIM, faixaPxS } from "@/lib/risco-matriz";
+import {
+  aggregateDimensions,
+  criticidadeFromScorePct,
+  distribCriticidade,
+  triagemDaDimensao,
+} from "@/lib/empresa-stats";
+import { isPerfilTecnicoSst } from "@/lib/auth";
 import {
   NOTA_DORT,
   NOTA_SEPARACAO_P_S,
@@ -403,9 +418,13 @@ describe("revisão técnica dez/2026: auditoria de P, sigilo de GES < 3 e supres
       expect(conteudoCompleto).toContain("OperadorPrincipal");
       expect(conteudoCompleto).not.toContain("FuncaoSigilosaAlfa");
       expect(conteudoCompleto).not.toContain("FuncaoUnicaSigilosa");
-      // GES Apoio (< 3 respostas) aparece somente em nota qualitativa, sem cargo individual ou contagem/escore
+      // GES Apoio (< 3 respostas) aparece nas tabelas (Caracterização, Subsídios PGR e Recomendações) em modo qualitativo, sem cargo individual ou contagem/escore
       expect(conteudoCompleto).not.toContain("FuncaoPequenaGes");
       expect(conteudoNormalizado).toContain("Apoio");
+      expect(conteudoNormalizado).toContain(
+        "Funções omitidas por sigilo (< 3 resp.) — avaliação qualitativa",
+      );
+      expect(conteudoNormalizado).toContain("Avaliação qualitativa em campo (< 3 resp.)");
       expect(conteudoNormalizado).not.toContain("2 respostas — resultado provisório");
       expect(conteudoNormalizado).not.toContain("20 respondentes");
       expect(conteudoCompleto).not.toContain("(15)");
@@ -467,31 +486,61 @@ describe("revisão técnica dez/2026: auditoria de P, sigilo de GES < 3 e supres
       ],
     };
 
-    // Caso 1: i1 ruim (valor 1 -> invertido = 100%) mas i2/i3 mínimos (valor 1 -> 0%) -> Interface principal = 0%
+    // Caso 1: i1 = 1 (Muito insatisfeito -> 100% criticidade de insatisfação) mas i2/i3 mínimos (1 -> 0%)
     expect(dimensionRiskScoreOuNulo(dimInterface, { i1: 1, i2: 1, i3: 1 })).toBe(0);
     // Caso 2: of1/of2 máximos (valor 5 -> 100%) com canal seguro ótimo (of6=5 -> invertido=0%) não dilui ocorrências
     expect(dimensionRiskScoreOuNulo(dimOfensivos, { of1: 5, of2: 5, of6: 5 })).toBe(100);
 
-    const comp = indicadoresComplementaresDoQuestionario(
+    const compRuim = indicadoresComplementaresDoQuestionario(
       [dimInterface, dimOfensivos],
-      [
-        {
-          answers: { i1: 1, i2: 1, i3: 1, of1: 5, of2: 5, of6: 5 },
-        },
-      ],
+      [{ answers: { i1: 1, i2: 1, i3: 1, of1: 5, of2: 5, of6: 5 } }],
     );
-    expect(comp).toHaveLength(2);
-    expect(comp.find((c) => c.tipo === "satisfacao")).toMatchObject({
+    expect(compRuim).toHaveLength(2);
+    expect(compRuim.find((c) => c.tipo === "satisfacao")).toMatchObject({
       codigo: "i1",
       percentual: 100,
     });
-    expect(comp.find((c) => c.tipo === "protecao")).toMatchObject({
+    expect(compRuim.find((c) => c.tipo === "satisfacao")!.titulo).toContain(
+      "Insatisfação geral no trabalho",
+    );
+    expect(compRuim.find((c) => c.tipo === "protecao")).toMatchObject({
       codigo: "of6",
       percentual: 100,
     });
+
+    // Caso 3: i1 = 5 (Muito satisfeito -> 0% criticidade de insatisfação)
+    const compBom = indicadoresComplementaresDoQuestionario(
+      [dimInterface],
+      [{ answers: { i1: 5, i2: 1, i3: 1 } }],
+    );
+    expect(compBom.find((c) => c.tipo === "satisfacao")).toMatchObject({
+      codigo: "i1",
+      percentual: 0,
+    });
   });
 
-  it("gerarPgrPdf omite escores quantitativos de setores < 3 e total exato quando há mistura", async () => {
+  it("empresa-stats separa criticidade (triagem) de avaliação ocupacional P×S definitiva", () => {
+    expect(criticidadeFromScorePct(49).label).toBe("BAIXO");
+    expect(criticidadeFromScorePct(50).label).toBe("MÉDIO");
+    expect(criticidadeFromScorePct(79).label).toBe("MÉDIO");
+    expect(criticidadeFromScorePct(80).label).toBe("ALTO");
+
+    const t = triagemDaDimensao(semDemandas[0], 65);
+    expect(t.label).toBe("MÉDIO");
+    expect(t.probPreliminar).toBe(4);
+    expect(t.sevReferencia).toBe(4);
+    expect(t.avaliacaoOcupacionalConfirmada).toBe(false);
+    expect(t.status).toContain("P×S pendente em campo");
+
+    const aggs = aggregateDimensions(
+      [resposta(semDemandas, 3)],
+      semDemandas,
+    );
+    expect(aggs[0].classificacaoOcupacionalConfirmada).toBe(false);
+    expect(distribCriticidade(aggs).reduce((s, x) => s + x.value, 0)).toBe(aggs.length);
+  });
+
+  it("gerarPgrPdf não gera P×S definitivo nem prazos automáticos e oculta setores < 3 por sigilo", async () => {
     const textosPdf: string[] = [];
     const origCarregar = pdfLoader.carregarJsPdf;
     const loaderSpy = vi.spyOn(pdfLoader, "carregarJsPdf").mockImplementation(async () => {
@@ -536,13 +585,394 @@ describe("revisão técnica dez/2026: auditoria de P, sigilo de GES < 3 e supres
       );
       const textoNorm = textosPdf.join(" ").replace(/\s+/g, " ");
       expect(textoNorm).toContain("Omitido por sigilo (setores < 3 respostas)");
-      expect(textoNorm).toContain("Limpeza");
-      expect(textoNorm).toContain("avaliação qualitativa");
-      // Limpeza teve score máximo (5 -> 100%); não deve aparecer 100% na tabela de setores
-      expect(textoNorm).not.toContain("Limpeza 1 100%");
+      expect(textoNorm).toContain("Costura 4");
+      // Em documento gerencial (PGR PDF), setor < 3 não é exposto nominalmente nem em escores
+      expect(textoNorm).not.toContain("Limpeza");
       expect(textoNorm).not.toContain("Total de respondentes: 5");
+      expect(textoNorm).toContain("avaliação qualitativa em campo");
+      // Sem P×S definitivo nem prazos automáticos de 30/90/180/1 ano
+      expect(textoNorm).toContain("P e S a definir em campo (ref. met.: S4 — não atribuído)");
+      expect(textoNorm).toContain("Pendente de avaliação em campo");
+      expect(textoNorm).toContain("Definir no PGR após avaliação em campo");
+      expect(textoNorm).not.toMatch(/\b(TOLERÁVEL|MODERADO|SUBSTANCIAL|INTOLERÁVEL)\b/);
+      expect(textoNorm).not.toMatch(/até (30|90|180) dias|até 1 ano/i);
     } finally {
       loaderSpy.mockRestore();
     }
+  });
+
+  it("isPerfilTecnicoSst exige papel explícito (menor privilégio — sem liberação automática a consultor)", () => {
+    expect(isPerfilTecnicoSst(["admin"])).toBe(true);
+    expect(isPerfilTecnicoSst(["tecnico"])).toBe(true);
+    expect(isPerfilTecnicoSst(["tecnico", "visualizador"])).toBe(true);
+    // Sem papel explícito admin/tecnico, nenhum perfil gerencial ou consultor acessa nomes < 3
+    expect(isPerfilTecnicoSst([])).toBe(false);
+    expect(isPerfilTecnicoSst(["consultor"])).toBe(false);
+    expect(isPerfilTecnicoSst(["visualizador"])).toBe(false);
+    expect(isPerfilTecnicoSst(["empresa"])).toBe(false);
+  });
+
+  it("montarResumoGerencialEmpresa não entrega linhas individuais, cargos nem setores < 3 ao perfil gerencial", async () => {
+    const semDemandasComVersao = semDemandas;
+    const respostasMgh = [
+      ...Array.from({ length: 18 }, (_, i) =>
+        resposta(semDemandasComVersao, 1, {
+          id: `cost-${i}`,
+          setor: "Costura",
+          cargo: "Costureira",
+          versaoId: "11111111-1111-1111-1111-111111111111",
+          criadoEm: "2026-12-08T12:00:00Z",
+        }),
+      ),
+      resposta(semDemandasComVersao, 5, {
+        id: "limp-1",
+        setor: "Limpeza",
+        cargo: "Auxiliar de Serviços Gerais",
+        versaoId: "11111111-1111-1111-1111-111111111111",
+        criadoEm: "2026-12-08T13:00:00Z",
+      }),
+      resposta(semDemandasComVersao, 3, {
+        id: "sep-1",
+        setor: "Separação",
+        cargo: "ConferenteUnico",
+        versaoId: "11111111-1111-1111-1111-111111111111",
+        criadoEm: "2026-12-08T14:00:00Z",
+      }),
+      resposta(semDemandasComVersao, 2, {
+        id: "loja-1",
+        setor: "Loja",
+        cargo: "AtendenteUnica",
+        versaoId: "11111111-1111-1111-1111-111111111111",
+        criadoEm: "2026-12-09T10:00:00Z",
+      }),
+      resposta(semDemandasComVersao, 1, {
+        id: "adm-1",
+        setor: "Administrativo",
+        cargo: "AuxiliarAdmUnico",
+        versaoId: "11111111-1111-1111-1111-111111111111",
+        criadoEm: "2026-12-09T11:00:00Z",
+      }),
+    ];
+
+    const resumo = montarResumoGerencialEmpresa({
+      empresa: {
+        id: "22222222-2222-2222-2222-222222222222",
+        codigo: "MGH",
+        nome: "M G HOLANDA",
+      },
+      todasRespostas: respostasMgh,
+      dimensoesDaVersao: semDemandasComVersao,
+      versoesCatalogo: [
+        { id: "11111111-1111-1111-1111-111111111111", nome: "Interno v1", codigo: "interno-v1" },
+      ],
+    });
+
+    const json = JSON.stringify(resumo);
+    // Nenhum setor < 3, nenhum cargo individual e nenhuma resposta individual chega ao payload
+    for (const proibido of [
+      "Limpeza",
+      "Separação",
+      "Loja",
+      "Administrativo",
+      "Auxiliar de Serviços Gerais",
+      "ConferenteUnico",
+      "AtendenteUnica",
+      "AuxiliarAdmUnico",
+      "Costureira",
+      "answers",
+      "cost-0",
+      "limp-1",
+    ]) {
+      expect(json).not.toContain(proibido);
+    }
+
+    // Total 22 é suprimido para impedir subtração (22 - 18 = 4)
+    expect(resumo.totalRespondentes).toBeNull();
+    expect(resumo.contagem).toBeNull();
+    expect(resumo.ocultarTotalRespondentes).toBe(true);
+    expect(resumo.temSetorSigilo).toBe(true);
+    expect(resumo.escopoGeralRestritoASetoresColetivos).toBe(true);
+    expect(resumo.setoresAvaliadosCount).toBe(1);
+    expect(resumo.setoresColetivos).toHaveLength(1);
+    expect(resumo.setoresColetivos[0].setor).toBe("Costura");
+    expect(resumo.setoresColetivos[0].n).toBe(18);
+    expect(resumo.aggGeral.every((a) => a.n === 18)).toBe(true);
+    expect(resumo.aggGeral.every((a) => a.classificacaoOcupacionalConfirmada === false)).toBe(true);
+
+    // Anti-inferência estatística (não-interferência): mudar respostas dos setores < 3
+    // de 1 (0%) para 5 (100%) não altera nem 1 bit do payload retornado ao perfil gerencial.
+    const respostasOutroExtremo = respostasMgh.map((r) =>
+      r.setor === "Costura"
+        ? r
+        : resposta(semDemandasComVersao, 1, {
+            id: r.id,
+            setor: r.setor,
+            cargo: r.cargo,
+            versaoId: r.versaoId,
+            criadoEm: r.criadoEm,
+          }),
+    );
+    const resumoExtremo1 = montarResumoGerencialEmpresa({
+      empresa: {
+        id: "22222222-2222-2222-2222-222222222222",
+        codigo: "MGH",
+        nome: "M G HOLANDA",
+      },
+      todasRespostas: respostasOutroExtremo,
+      dimensoesDaVersao: semDemandasComVersao,
+      versoesCatalogo: [
+        { id: "11111111-1111-1111-1111-111111111111", nome: "Interno v1", codigo: "interno-v1" },
+      ],
+    });
+    expect(JSON.stringify(resumo)).toBe(JSON.stringify(resumoExtremo1));
+
+    // O PGR PDF gerencial gera a partir do resumo agregado sem depender de Resposta[]
+    const textosPdf: string[] = [];
+    const origCarregar = pdfLoader.carregarJsPdf;
+    const loaderSpy = vi.spyOn(pdfLoader, "carregarJsPdf").mockImplementation(async () => {
+      const { jsPDF: RealJsPDF, autoTable } = await origCarregar();
+      class SpyJsPDF extends RealJsPDF {
+        constructor(options?: ConstructorParameters<typeof RealJsPDF>[0]) {
+          super(options);
+          const origText = this.text.bind(this) as (...args: unknown[]) => SpyJsPDF;
+          this.text = ((text: string | string[], ...rest: unknown[]) => {
+            if (Array.isArray(text)) textosPdf.push(...text.map(String));
+            else textosPdf.push(String(text));
+            return origText(text, ...rest);
+          }) as unknown as SpyJsPDF["text"];
+          this.save = (() => this) as unknown as SpyJsPDF["save"];
+        }
+      }
+      return { jsPDF: SpyJsPDF as unknown as typeof RealJsPDF, autoTable };
+    });
+    try {
+      await gerarPgrPdfGerencial(resumo);
+      const txt = textosPdf.join(" ").replace(/\s+/g, " ");
+      expect(txt).toContain("Costura 18");
+      expect(txt).toContain("P e S a definir em campo (ref. met.: S4 — não atribuído)");
+      expect(txt).not.toContain("Limpeza");
+      expect(txt).not.toMatch(/\b(TOLERÁVEL|MODERADO|SUBSTANCIAL|INTOLERÁVEL)\b/);
+      expect(txt).not.toMatch(/até (30|90|180) dias|até 1 ano/i);
+    } finally {
+      loaderSpy.mockRestore();
+    }
+  });
+
+  it("autorizarConsultaEmpresa bloqueia IDOR e acesso irrestrito de papel tecnico", () => {
+    // Empresa A tenta trocar requestedEmpresaId para Empresa B -> bloqueado (403)
+    expect(
+      autorizarConsultaEmpresa({
+        roles: ["empresa"],
+        userId: "u1",
+        profileEmpresaId: "emp-a",
+        requestedEmpresaId: "emp-b",
+        targetEmpresaId: "emp-b",
+        empresaOwnerUserId: "other",
+      }),
+    ).toMatchObject({ ok: false, status: 403 });
+
+    // Papel `tecnico` sem propriedade nem vínculo na empresa B -> bloqueado (403)
+    expect(
+      autorizarConsultaEmpresa({
+        roles: ["tecnico"],
+        userId: "u-tec",
+        profileEmpresaId: null,
+        requestedEmpresaId: "emp-b",
+        targetEmpresaId: "emp-b",
+        empresaOwnerUserId: "u-outro",
+      }),
+    ).toMatchObject({ ok: false, status: 403 });
+
+    // Papel `tecnico` proprietário da empresa A -> permitido
+    expect(
+      autorizarConsultaEmpresa({
+        roles: ["tecnico"],
+        userId: "u-tec",
+        profileEmpresaId: null,
+        requestedEmpresaId: "emp-a",
+        targetEmpresaId: "emp-a",
+        empresaOwnerUserId: "u-tec",
+      }),
+    ).toEqual({ ok: true });
+
+    // Papel `admin` -> permitido
+    expect(
+      autorizarConsultaEmpresa({
+        roles: ["admin"],
+        userId: "u-adm",
+        profileEmpresaId: null,
+        requestedEmpresaId: "emp-b",
+        targetEmpresaId: "emp-b",
+        empresaOwnerUserId: "u-outro",
+      }),
+    ).toEqual({ ok: true });
+  });
+
+  it("montarPayloadPainelAdmin impede visualizador e consultor sem papel técnico de receber respostas individuais ou setores < 3", () => {
+    const empProp = {
+      id: "emp-1",
+      codigo: "MGH",
+      nome: "M G HOLANDA",
+      criadoEm: "2026-12-01T00:00:00Z",
+      owner_user_id: "user-consultor",
+    };
+    const empOutra = {
+      id: "emp-2",
+      codigo: "OUTRA",
+      nome: "Outra Empresa",
+      criadoEm: "2026-12-01T00:00:00Z",
+      owner_user_id: "user-terceiro",
+    };
+    const versaoId = "11111111-1111-1111-1111-111111111111";
+    const resps = [
+      ...Array.from({ length: 4 }, (_, i) =>
+        resposta(semDemandas, 1, {
+          id: `c-${i}`,
+          empresaId: "emp-1",
+          codigoEmpresa: "MGH",
+          setor: "Costura",
+          cargo: "Costureira",
+          versaoId,
+        }),
+      ),
+      resposta(semDemandas, 5, {
+        id: "l-1",
+        empresaId: "emp-1",
+        codigoEmpresa: "MGH",
+        setor: "LimpezaSigilosa",
+        cargo: "AuxiliarUnico",
+        versaoId,
+      }),
+      resposta(semDemandas, 5, {
+        id: "o-1",
+        empresaId: "emp-2",
+        codigoEmpresa: "OUTRA",
+        setor: "DiretoriaOutra",
+        cargo: "DiretorOutra",
+        versaoId,
+      }),
+    ];
+    const dimsMap = new Map([[versaoId, semDemandas]]);
+    const versoes = [{ id: versaoId, nome: "Interno v1", codigo: "interno-v1" }];
+
+    // 1. Consultor SEM papel técnico (`tecnico`/`admin`): recebe apenas empresa própria e respostas = []
+    const payloadConsultorSemTecnico = montarPayloadPainelAdmin({
+      userId: "user-consultor",
+      roles: ["consultor"],
+      profileEmpresaId: null,
+      empresas: [empProp, empOutra],
+      campanhas: [],
+      respostas: resps,
+      dimensoesPorVersao: dimsMap,
+      versoesCatalogo: versoes,
+    });
+    expect(payloadConsultorSemTecnico.modo).toBe("agregado_gerencial");
+    expect(payloadConsultorSemTecnico.podeVerQualitativoSst).toBe(false);
+    expect(payloadConsultorSemTecnico.ehAdmin).toBe(false);
+    expect(payloadConsultorSemTecnico.respostas).toEqual([]);
+    expect(payloadConsultorSemTecnico.empresas.map((e) => e.id)).toEqual(["emp-1"]);
+    const jsonConsultor = JSON.stringify(payloadConsultorSemTecnico);
+    expect(jsonConsultor).not.toContain("LimpezaSigilosa");
+    expect(jsonConsultor).not.toContain("AuxiliarUnico");
+    expect(jsonConsultor).not.toContain("DiretoriaOutra");
+    expect(jsonConsultor).not.toContain("answers");
+
+    // 2. Visualizador vinculado: também recebe respostas = [] e zero setores < 3
+    const payloadVisualizador = montarPayloadPainelAdmin({
+      userId: "user-vis",
+      roles: ["visualizador"],
+      profileEmpresaId: "emp-1",
+      empresas: [empProp, empOutra],
+      campanhas: [],
+      respostas: resps,
+      dimensoesPorVersao: dimsMap,
+      versoesCatalogo: versoes,
+    });
+    expect(payloadVisualizador.modo).toBe("agregado_gerencial");
+    expect(payloadVisualizador.respostas).toEqual([]);
+    expect(JSON.stringify(payloadVisualizador)).not.toContain("LimpezaSigilosa");
+
+    // 3. Técnico proprietário: recebe modo técnico APENAS da empresa própria (não da `emp-2`)
+    const payloadTecnico = montarPayloadPainelAdmin({
+      userId: "user-consultor",
+      roles: ["tecnico"],
+      profileEmpresaId: null,
+      empresas: [empProp, empOutra],
+      campanhas: [],
+      respostas: resps,
+      dimensoesPorVersao: dimsMap,
+      versoesCatalogo: versoes,
+    });
+    expect(payloadTecnico.modo).toBe("tecnico");
+    expect(payloadTecnico.podeVerQualitativoSst).toBe(true);
+    expect(payloadTecnico.ehAdmin).toBe(false);
+    expect(payloadTecnico.respostas.every((r) => r.empresaId === "emp-1")).toBe(true);
+    expect(JSON.stringify(payloadTecnico)).not.toContain("DiretoriaOutra");
+
+    // 4. Administrador recebe ehAdmin = true e autorização excepcional somente com motivo e sem setor
+    const payloadAdmin = montarPayloadPainelAdmin({
+      userId: "user-admin",
+      roles: ["admin"],
+      profileEmpresaId: null,
+      empresas: [empProp, empOutra],
+      campanhas: [],
+      respostas: resps,
+      dimensoesPorVersao: dimsMap,
+      versoesCatalogo: versoes,
+    });
+    expect(payloadAdmin.ehAdmin).toBe(true);
+  });
+
+  it("exclusão excepcional é restrita a admin, sem setor preenchido e com motivo auditável", () => {
+    expect(
+      autorizarExclusaoRespostaExcepcional({
+        roles: ["tecnico"],
+        setorAtual: "",
+        motivo: "Teste realizado em homologação",
+      }),
+    ).toMatchObject({ ok: false, status: 403 });
+
+    expect(
+      autorizarExclusaoRespostaExcepcional({
+        roles: ["consultor"],
+        setorAtual: "",
+        motivo: "Teste realizado em homologação",
+      }),
+    ).toMatchObject({ ok: false, status: 403 });
+
+    expect(
+      autorizarExclusaoRespostaExcepcional({
+        roles: ["visualizador"],
+        setorAtual: "",
+        motivo: "Teste realizado em homologação",
+      }),
+    ).toMatchObject({ ok: false, status: 403 });
+
+    expect(
+      autorizarExclusaoRespostaExcepcional({
+        roles: ["admin"],
+        setorAtual: "Costura",
+        motivo: "Tentativa em resposta categorizada",
+      }),
+    ).toMatchObject({ ok: false, status: 403 });
+
+    expect(
+      autorizarExclusaoRespostaExcepcional({
+        roles: ["admin"],
+        setorAtual: "",
+        motivo: "curto",
+      }),
+    ).toMatchObject({ ok: false, status: 400 });
+
+    expect(
+      autorizarExclusaoRespostaExcepcional({
+        roles: ["admin"],
+        setorAtual: "   ",
+        motivo: "Registro duplicado durante teste controlado de formulário.",
+      }),
+    ).toEqual({
+      ok: true,
+      motivoSanitizado: "Registro duplicado durante teste controlado de formulário.",
+    });
   });
 });

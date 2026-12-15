@@ -251,6 +251,59 @@ export function faixasProbabilidade(): { p: Nivel; min: number; max: number }[] 
 
 export type FaixaPxS = "TRIVIAL" | "TOLERÁVEL" | "MODERADO" | "SUBSTANCIAL" | "INTOLERÁVEL";
 
+export type FaixaCriticidade = "BAIXO" | "MÉDIO" | "ALTO";
+
+export const NOTA_TRIAGEM_PRELIMINAR =
+  "Triagem psicossocial preliminar baseada exclusivamente nas percepções do questionário " +
+  "(0–49% BAIXO · 50–79% MÉDIO · 80–100% ALTO). A probabilidade ocupacional (P), a severidade " +
+  "confirmada (S) e a classificação P×S definitiva dependem da avaliação em campo das exigências " +
+  "reais da atividade, controles existentes e confirmação dos perigos (NR-01 item 1.5.4 / Guia MTE).";
+
+/**
+ * Criticidade psicossocial do questionário (triagem em 3 faixas, idêntica à seção 06 do AEP):
+ *   0–49% = BAIXO · 50–79% = MÉDIO · 80–100% = ALTO.
+ * NÃO constitui probabilidade ocupacional (P) nem classificação definitiva P×S.
+ */
+export function criticidadeFromScorePct(pct: number): {
+  label: FaixaCriticidade;
+  faixa: string;
+  color: string;
+  texto: string;
+  soft: string;
+} {
+  if (pct >= 80) {
+    return {
+      label: "ALTO",
+      faixa: "80–100%",
+      color: "#dc2626",
+      texto: "#ffffff",
+      soft: "bg-destructive/15 text-destructive border border-destructive/30",
+    };
+  }
+  if (pct >= 50) {
+    return {
+      label: "MÉDIO",
+      faixa: "50–79%",
+      color: "#eab308",
+      texto: "#1f2937",
+      soft: "bg-yellow-100 text-yellow-800 border border-yellow-300 dark:bg-yellow-500/15 dark:text-yellow-300 dark:border-yellow-500/30",
+    };
+  }
+  return {
+    label: "BAIXO",
+    faixa: "0–49%",
+    color: "#22c55e",
+    texto: "#1f2937",
+    soft: "bg-emerald-100 text-emerald-800 border border-emerald-300 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30",
+  };
+}
+
+export const FAIXAS_CRITICIDADE = [
+  criticidadeFromScorePct(25),
+  criticidadeFromScorePct(60),
+  criticidadeFromScorePct(90),
+];
+
 /**
  * Faixa da matriz 5×5 — NR-01 / AIHA / ISO 31000, faixas não-sobrepostas:
  *   1–3 TRIVIAL · 4–8 TOLERÁVEL · 9–12 MODERADO · 13–15 SUBSTANCIAL · 16–25 INTOLERÁVEL

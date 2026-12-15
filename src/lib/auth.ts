@@ -132,3 +132,26 @@ export async function listUserRoles(userId: string): Promise<string[]> {
   if (error) throw error;
   return (data ?? []).map((r) => r.role as string);
 }
+
+export async function getCurrentUserRoles(): Promise<string[]> {
+  const user = await getCurrentUser();
+  if (!user) return [];
+  try {
+    return await listUserRoles(user.id);
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Define se o usuário autenticado possui perfil técnico SST / administrativo autorizado
+ * a visualizar os nomes nominais dos setores < 3 respostas para fins exclusivos de
+ * encaminhamento qualitativo em campo.
+ *
+ * Princípio do menor privilégio: exige atribuição explícita de papel `"admin"` ou
+ * `"tecnico"` em `user_roles`; perfis gerenciais (`empresa`, `visualizador`) e contas
+ * sem papel técnico explícito (inclusive `consultor` sem role `tecnico`) retornam `false`.
+ */
+export function isPerfilTecnicoSst(roles: ReadonlyArray<string>): boolean {
+  return roles.includes("admin") || roles.includes("tecnico");
+}

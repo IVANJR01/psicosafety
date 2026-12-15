@@ -25,9 +25,10 @@ import {
   LineChart,
   Line,
 } from "recharts";
-import { listEmpresas, listRespostas, type Resposta, type Empresa } from "@/lib/storage";
-import { listCampanhas, type CampanhaComEmpresa } from "@/lib/campanhas";
+import { type Empresa } from "@/lib/storage";
+import { type CampanhaComEmpresa } from "@/lib/campanhas";
 import { DIMENSIONS, dimensionRiskScoreOuNulo } from "@/lib/copsoq";
+import { usePainelAdminDados } from "@/lib/use-painel-admin";
 import { carregarJsPdf } from "@/lib/pdf-loader";
 import { toast } from "sonner";
 
@@ -77,24 +78,24 @@ const GRANULARIDADE_LABEL: Record<Granularidade, string> = {
 };
 
 function Comparativo() {
-  const [empresas, setEmpresas] = useState<Empresa[]>([]);
-  const [respostas, setRespostas] = useState<Resposta[]>([]);
-  const [campanhas, setCampanhas] = useState<CampanhaComEmpresa[]>([]);
+  const { dados } = usePainelAdminDados();
+  const empresas: Empresa[] = dados?.empresas ?? [];
+  const respostas = dados?.respostas ?? [];
+  const resumos = dados?.resumos ?? [];
+  const campanhas: CampanhaComEmpresa[] = dados?.campanhas ?? [];
   const [selecionadas, setSelecionadas] = useState<Set<string>>(new Set());
   const [campanhaSel, setCampanhaSel] = useState<string>("__all__");
   const [granularidade, setGranularidade] = useState<Granularidade>("mes");
   const [dimEvol, setDimEvol] = useState<string>(DIMENSIONS[0].id);
 
   useEffect(() => {
-    (async () => {
-      const [e, r, c] = await Promise.all([listEmpresas(), listRespostas(), listCampanhas()]);
-      setEmpresas(e);
-      setRespostas(r);
-      setCampanhas(c);
-      const codigosComResp = Array.from(new Set(r.map((x) => x.codigoEmpresa)));
-      setSelecionadas(new Set(codigosComResp.slice(0, 3)));
-    })();
-  }, []);
+    if (!dados) return;
+    const codigosComResp =
+      dados.modo === "tecnico"
+        ? Array.from(new Set(dados.respostas.map((x) => x.codigoEmpresa)))
+        : dados.resumos.filter((r) => r.aggGeral.some((a) => a.n > 0)).map((r) => r.empresa.codigo);
+    setSelecionadas((prev) => (prev.size > 0 ? prev : new Set(codigosComResp.slice(0, 3))));
+  }, [dados]);
 
   const respostasFiltradas = useMemo(
     () =>
@@ -103,9 +104,15 @@ function Comparativo() {
   );
 
   const empresasComResp = useMemo(() => {
+    if (dados?.modo === "agregado_gerencial") {
+      const set = new Set(
+        resumos.filter((r) => r.aggGeral.some((a) => a.n > 0)).map((r) => r.empresa.codigo),
+      );
+      return empresas.filter((e) => set.has(e.codigo));
+    }
     const set = new Set(respostasFiltradas.map((r) => r.codigoEmpresa));
     return empresas.filter((e) => set.has(e.codigo));
-  }, [empresas, respostasFiltradas]);
+  }, [dados?.modo, empresas, respostasFiltradas, resumos]);
 
   const toggle = (codigo: string) => {
     setSelecionadas((prev) => {
@@ -119,6 +126,17 @@ function Comparativo() {
   // ---- Comparativo por dimensão entre empresas (barras agrupadas) ----
   const dadosComparativo = useMemo(() => {
     const codigos = [...selecionadas];
+    if (dados?.modo === "agregado_gerencial") {
+      return DIMENSIONS.map((d) => {
+        const row: Record<string, string | number | null> = { dimensao: d.title };
+        codigos.forEach((cod) => {
+          const res = resumos.find((r) => r.empresa.codigo === cod);
+          const agg = res?.aggGeral.find((a) => a.dimId === d.id);
+          row[cod] = agg && agg.n > 0 ? agg.score : null;
+        });
+        return row;
+      });
+    }
     return DIMENSIONS.map((d) => {
       const row: Record<string, string | number | null> = { dimensao: d.title };
       codigos.forEach((cod) => {
@@ -127,7 +145,7 @@ function Comparativo() {
       });
       return row;
     });
-  }, [respostasFiltradas, selecionadas]);
+  }, [dados?.modo, respostasFiltradas, resumos, selecionadas]);
 
   // ---- Evolução temporal por empresa para a dimensão selecionada ----
   const dadosEvolucao = useMemo(() => {

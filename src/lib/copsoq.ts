@@ -481,7 +481,7 @@ export function indicadoresComplementaresDoQuestionario(
     if (scores.length > 0) {
       out.push({
         codigo: satQs.map((q) => q.id).join(", "),
-        titulo: "Satisfação geral no trabalho (separada de Interface)",
+        titulo: "Insatisfação geral no trabalho — criticidade (separada de Interface)",
         percentual: Math.round(scores.reduce((a, b) => a + b, 0) / scores.length),
         n: scores.length,
         tipo: "satisfacao",

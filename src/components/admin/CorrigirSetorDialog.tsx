@@ -27,7 +27,9 @@ import {
   User2,
   Trash2,
 } from "lucide-react";
+import { useServerFn } from "@tanstack/react-start";
 import { supabase } from "@/integrations/supabase/client";
+import { excluirRespostaExcepcionalAdmin } from "@/lib/admin-respostas.functions";
 import { toast } from "sonner";
 import type { Resposta } from "@/lib/storage";
 import { getEmpresa } from "@/lib/empresas";
@@ -41,10 +43,14 @@ type Props = {
   todasRespostas: Resposta[];
   gesMap: GesMap;
   campanhas: CampanhaComEmpresa[];
+  podeExcluirExcepcional?: boolean;
   onCorrigido: () => void;
 };
 
-type Decisao = { tipo: "vincular"; setor: string } | { tipo: "excluir" } | null;
+type Decisao =
+  | { tipo: "vincular"; setor: string }
+  | { tipo: "excluir"; motivo: string }
+  | null;
 
 type EmpresaInfo = {
   nome: string;
@@ -76,17 +82,21 @@ export function CorrigirSetorDialog({
   todasRespostas,
   gesMap,
   campanhas,
+  podeExcluirExcepcional = false,
   onCorrigido,
 }: Props) {
+  const excluirExcepcional = useServerFn(excluirRespostaExcepcionalAdmin);
   const [empresasInfo, setEmpresasInfo] = useState<Record<string, EmpresaInfo>>({});
   const [decisoes, setDecisoes] = useState<Record<string, Decisao>>({});
   const [confirmaExclusao, setConfirmaExclusao] = useState<string | null>(null);
+  const [motivoExclusao, setMotivoExclusao] = useState("");
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     if (!open) {
       setDecisoes({});
       setConfirmaExclusao(null);
+      setMotivoExclusao("");
       return;
     }
     const codigos = [...new Set(pendentes.map((p) => p.codigoEmpresa))];
@@ -162,12 +172,32 @@ export function CorrigirSetorDialog({
   const aplicar = async () => {
     setBusy(true);
     try {
+      const temExclusao = pendentes.some((r) => decisoes[r.id]?.tipo === "excluir");
+      let accessToken: string | null = null;
+      if (temExclusao) {
+        const {
+          data: { session },
+        } = await supabase.auth.getSession();
+        accessToken = session?.access_token ?? null;
+        if (!accessToken) {
+          throw new Error("Sessão expirada. Faça login novamente antes de confirmar a exclusão.");
+        }
+      }
+
       for (const r of pendentes) {
         const d = decisoes[r.id];
         if (!d) continue;
         if (d.tipo === "excluir") {
-          const { error } = await supabase.from("respostas").delete().eq("id", r.id);
-          if (error) throw error;
+          await excluirExcepcional({
+            data: {
+              respostaId: r.id,
+              empresaId: r.empresaId ?? undefined,
+              motivo: d.motivo,
+            },
+            headers: {
+              Authorization: `Bearer ${accessToken}`,
+            },
+          } as any);
         } else {
           const { error } = await supabase.rpc("atualizar_setor_resposta" as any, {
             p_id: r.id,
@@ -327,14 +357,19 @@ export function CorrigirSetorDialog({
                   >
                     Abrir resposta
                   </Button>
-                  <Button
-                    variant="destructive"
-                    size="sm"
-                    onClick={() => setConfirmaExclusao(r.id)}
-                    type="button"
-                  >
-                    <Trash2 className="h-3.5 w-3.5 mr-1" /> Excluir
-                  </Button>
+                  {podeExcluirExcepcional && (
+                    <Button
+                      variant="destructive"
+                      size="sm"
+                      onClick={() => {
+                        setMotivoExclusao("");
+                        setConfirmaExclusao(r.id);
+                      }}
+                      type="button"
+                    >
+                      <Trash2 className="h-3.5 w-3.5 mr-1" /> Excluir (Admin)
+                    </Button>
+                  )}
                 </div>
 
                 {/* Status da decisão */}
@@ -346,7 +381,9 @@ export function CorrigirSetorDialog({
                     </span>
                   )}
                   {d?.tipo === "excluir" && (
-                    <span className="text-destructive">✓ Marcada para exclusão</span>
+                    <span className="text-destructive">
+                      ✓ Marcada para exclusão excepcional (motivo registrado)
+                    </span>
                   )}
                 </div>
               </div>
@@ -370,27 +407,62 @@ export function CorrigirSetorDialog({
         </DialogFooter>
       </DialogContent>
 
-      {/* Confirmação de exclusão */}
-      <Dialog open={!!confirmaExclusao} onOpenChange={(v) => !v && setConfirmaExclusao(null)}>
+      {/* Confirmação de exclusão excepcional (somente Administrador) */}
+      <Dialog
+        open={!!confirmaExclusao}
+        onOpenChange={(v) => {
+          if (!v) {
+            setConfirmaExclusao(null);
+            setMotivoExclusao("");
+          }
+        }}
+      >
         <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle>Excluir resposta?</DialogTitle>
+            <DialogTitle>Exclusão excepcional de resposta</DialogTitle>
             <DialogDescription>
-              Tem certeza que deseja descartar esta resposta do relatório? Essa ação pode alterar os
-              percentuais da avaliação.
+              Apenas administradores podem descartar registros inválidos. Informe a justificativa
+              técnica para registro na trilha de auditoria (mínimo 10 caracteres).
             </DialogDescription>
           </DialogHeader>
+          <div className="space-y-2 py-1">
+            <Label htmlFor="motivo-exclusao" className="text-xs">
+              Motivo da exclusão (obrigatório)
+            </Label>
+            <textarea
+              id="motivo-exclusao"
+              rows={3}
+              value={motivoExclusao}
+              onChange={(e) => setMotivoExclusao(e.target.value)}
+              placeholder="Ex.: Registro de teste preenchido durante homologação sem vínculo de setor."
+              className="flex min-h-[80px] w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+            />
+            <p className="text-[11px] text-muted-foreground">
+              {motivoExclusao.trim().length}/10 caracteres mínimos
+            </p>
+          </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setConfirmaExclusao(null)}>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setConfirmaExclusao(null);
+                setMotivoExclusao("");
+              }}
+            >
               Cancelar
             </Button>
             <Button
               variant="destructive"
+              disabled={motivoExclusao.trim().length < 10}
               onClick={() => {
-                if (confirmaExclusao) {
-                  setDecisoes((p) => ({ ...p, [confirmaExclusao]: { tipo: "excluir" } }));
+                if (confirmaExclusao && motivoExclusao.trim().length >= 10) {
+                  setDecisoes((p) => ({
+                    ...p,
+                    [confirmaExclusao]: { tipo: "excluir", motivo: motivoExclusao.trim() },
+                  }));
                 }
                 setConfirmaExclusao(null);
+                setMotivoExclusao("");
               }}
             >
               Confirmar exclusão

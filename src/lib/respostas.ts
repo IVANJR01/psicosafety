@@ -39,6 +39,10 @@ function mapRow(r: any): Resposta {
   };
 }
 
+/**
+ * @deprecated Não usar em painéis sem verificação explícita de papel técnico no servidor.
+ * Utilizar `getDadosPainelAdmin` (`admin-respostas.functions.ts`).
+ */
 export async function listRespostas(): Promise<Resposta[]> {
   const { data, error } = await supabase
     .from("respostas")
@@ -48,6 +52,11 @@ export async function listRespostas(): Promise<Resposta[]> {
   return (data ?? []).map(mapRow);
 }
 
+/**
+ * @deprecated Não usar em visualizações gerenciais do Portal da Empresa (expõe linhas
+ * individuais via RLS atual `"Empresa users read own respostas"` até a remoção dessa
+ * policy por migration). Usar `getResumoGerencialEmpresa` (`empresa-resumo.functions.ts`).
+ */
 export async function listRespostasEmpresa(empresaId: string): Promise<Resposta[]> {
   const { data, error } = await supabase
     .from("respostas")

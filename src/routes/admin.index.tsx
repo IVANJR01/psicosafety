@@ -47,13 +47,15 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { listEmpresas, listRespostas, type Resposta } from "@/lib/storage";
+import { type Resposta } from "@/lib/storage";
 import { dimensionRiskScoreOuNulo, type Dimension } from "@/lib/copsoq";
 import { AvisoVersaoQuestionario, useRespostasPorVersao } from "@/components/VersaoQuestionario";
-import { riscoDaDimensao, dimRef } from "@/lib/empresa-stats";
+import { triagemDaDimensao, criticidadeFromScorePct } from "@/lib/empresa-stats";
+import { gesAvaliacaoQualitativa } from "@/lib/exports/aep-data";
 import { listarDenuncias } from "@/lib/denuncias";
-import { listCampanhas, statusVigencia } from "@/lib/campanhas";
+import { statusVigencia } from "@/lib/campanhas";
 import { getCurrentAccountInfo, type AccountUsage } from "@/lib/account";
+import { usePainelAdminDados } from "@/lib/use-painel-admin";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/admin/")({
@@ -66,10 +68,15 @@ export const Route = createFileRoute("/admin/")({
 const ALL = "__all__";
 
 function Dashboard() {
-  const [respostas, setRespostas] = useState<Resposta[]>([]);
-  const [empresas, setEmpresas] = useState<Awaited<ReturnType<typeof listEmpresas>>>([]);
+  const { dados } = usePainelAdminDados();
+  const respostas = dados?.respostas ?? [];
+  const empresas = dados?.empresas ?? [];
+  const campanhas = dados?.campanhas ?? [];
+  const resumos = dados?.resumos ?? [];
+  const modoAgregado = dados?.modo === "agregado_gerencial";
+  const podeVerQualitativoSst = dados?.podeVerQualitativoSst ?? false;
+
   const [denuncias, setDenuncias] = useState<{ created_at: string }[]>([]);
-  const [campanhas, setCampanhas] = useState<Awaited<ReturnType<typeof listCampanhas>>>([]);
   const [account, setAccount] = useState<AccountUsage | null>(null);
   const [empresaSel, setEmpresaSel] = useState<string>(ALL);
   const [setorSel, setSetorSel] = useState<string>(ALL);
@@ -77,46 +84,57 @@ function Dashboard() {
 
   useEffect(() => {
     (async () => {
-      const info = await getCurrentAccountInfo();
-      setAccount(info);
-      const ownerOnly = info?.accountType === "consultor";
-      const [r, e, c] = await Promise.all([
-        listRespostas(),
-        listEmpresas(ownerOnly ? { ownerOnly: true } : undefined),
-        listCampanhas(ownerOnly ? { ownerOnly: true } : undefined).catch(
-          () => [] as Awaited<ReturnType<typeof listCampanhas>>,
-        ),
-      ]);
-      setRespostas(r);
-      setEmpresas(e);
-      setCampanhas(c);
       try {
-        const d = await listarDenuncias();
+        const [d, info] = await Promise.all([
+          listarDenuncias().catch(() => []),
+          getCurrentAccountInfo().catch(() => null),
+        ]);
         setDenuncias(d as any);
+        setAccount(info);
       } catch {
         /* ignore */
       }
     })();
   }, []);
 
+  const resumosSel = useMemo(
+    () =>
+      empresaSel === ALL
+        ? resumos
+        : resumos.filter((r) => r.empresa.codigo === empresaSel),
+    [resumos, empresaSel],
+  );
+
   const setoresDisp = useMemo(() => {
-    const set = new Set<string>();
+    if (modoAgregado) {
+      const set = new Set<string>();
+      resumosSel.forEach((r) => r.setoresColetivos.forEach((s) => set.add(s.setor)));
+      return [...set].sort();
+    }
+    const counts = new Map<string, number>();
     respostas.forEach((r) => {
       if (empresaSel !== ALL && r.codigoEmpresa !== empresaSel) return;
-      if (r.setor) set.add(r.setor);
+      if (r.setor) counts.set(r.setor, (counts.get(r.setor) ?? 0) + 1);
     });
-    return [...set].sort();
-  }, [respostas, empresaSel]);
+    return [...counts.entries()]
+      .filter(([, n]) => podeVerQualitativoSst || !gesAvaliacaoQualitativa(n))
+      .map(([s]) => s)
+      .sort();
+  }, [modoAgregado, resumosSel, respostas, empresaSel, podeVerQualitativoSst]);
 
   const funcoesDisp = useMemo(() => {
-    const set = new Set<string>();
+    if (modoAgregado) return [] as string[];
+    const counts = new Map<string, number>();
     respostas.forEach((r) => {
       if (empresaSel !== ALL && r.codigoEmpresa !== empresaSel) return;
       if (setorSel !== ALL && r.setor !== setorSel) return;
-      if (r.cargo) set.add(r.cargo);
+      if (r.cargo) counts.set(r.cargo, (counts.get(r.cargo) ?? 0) + 1);
     });
-    return [...set].sort();
-  }, [respostas, empresaSel, setorSel]);
+    return [...counts.entries()]
+      .filter(([, n]) => !gesAvaliacaoQualitativa(n))
+      .map(([c]) => c)
+      .sort();
+  }, [modoAgregado, respostas, empresaSel, setorSel]);
 
   const filtradasTodas = useMemo(() => {
     return respostas.filter((r) => {
@@ -131,30 +149,50 @@ function Dashboard() {
   // exibida é pontuada, com a estrutura dela.
   const pv = useRespostasPorVersao(filtradasTodas);
   const filtradas = pv.respostas;
-  const dimensoes = pv.dimensoes;
+  const dimensoes = useMemo(() => {
+    if (modoAgregado && resumosSel.length > 0) {
+      return resumosSel[0].dimensoes.map((d) => ({ ...d, questions: [] })) as Dimension[];
+    }
+    return pv.dimensoes;
+  }, [modoAgregado, resumosSel, pv.dimensoes]);
 
-  const dimChart = useMemo(
-    () =>
-      dimensoes.map((d) => {
-        const scores = filtradas
-          .map((r) => dimensionRiskScoreOuNulo(d, r.answers))
-          .filter((v): v is number => v !== null);
-        const avg = scores.length
-          ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length)
+  const dimChart = useMemo(() => {
+    if (modoAgregado) {
+      return dimensoes.map((d) => {
+        const items = resumosSel
+          .map((r) => r.aggGeral.find((a) => a.dimId === d.id))
+          .filter((a): a is NonNullable<typeof a> => !!a && a.n > 0);
+        const totalPesos = items.reduce((s, a) => s + a.n, 0);
+        const avg = totalPesos
+          ? Math.round(items.reduce((s, a) => s + a.score * a.n, 0) / totalPesos)
           : 0;
-        // Cor pela classificação P×S da dimensão (mesma escala da Classificação
-        // NR-01 e do PGR), não pelas faixas fixas do percentual.
-        const r = riscoDaDimensao(d, avg);
+        const r = triagemDaDimensao(d, avg);
         return {
           name: d.title.split(" ")[0],
           score: avg,
-          label: `${r.nivel} ${r.label}`,
-          faixa: r.label,
+          label: r.label,
+          faixa: r.status,
           fill: r.color,
         };
-      }),
-    [filtradas, dimensoes],
-  );
+      });
+    }
+    return dimensoes.map((d) => {
+      const scores = filtradas
+        .map((r) => dimensionRiskScoreOuNulo(d, r.answers))
+        .filter((v): v is number => v !== null);
+      const avg = scores.length
+        ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length)
+        : 0;
+      const r = triagemDaDimensao(d, avg);
+      return {
+        name: d.title.split(" ")[0],
+        score: avg,
+        label: r.label,
+        faixa: r.status,
+        fill: r.color,
+      };
+    });
+  }, [modoAgregado, resumosSel, filtradas, dimensoes]);
 
   const piorDim = [...dimChart].sort((a, b) => b.score - a.score)[0];
   const mediaGeral = dimChart.length
@@ -162,13 +200,35 @@ function Dashboard() {
     : 0;
 
   // Breakdown por setor
-  const porSetor = useMemo(
-    () => agregarPor(filtradas, dimensoes, (r) => r.setor || "(sem setor)"),
-    [filtradas, dimensoes],
-  );
+  const porSetor = useMemo(() => {
+    if (modoAgregado) {
+      const out: LinhaAgregada[] = [];
+      for (const res of resumosSel) {
+        const setoresFiltrados =
+          setorSel === ALL
+            ? res.setoresColetivos
+            : res.setoresColetivos.filter((s) => s.setor === setorSel);
+        for (const s of setoresFiltrados) {
+          const porDim = s.porDim.map((d) => ({ id: d.dimId, score: d.score }));
+          const media = porDim.length
+            ? Math.round(porDim.reduce((a, b) => a + b.score, 0) / porDim.length)
+            : 0;
+          out.push({
+            chave: resumosSel.length > 1 ? `${res.empresa.nome} — ${s.setor}` : s.setor,
+            n: s.n,
+            media,
+            porDim,
+          });
+        }
+      }
+      return out.sort((a, b) => b.media - a.media);
+    }
+    return agregarPor(filtradas, dimensoes, (r) => r.setor || "(sem setor)");
+  }, [modoAgregado, resumosSel, setorSel, filtradas, dimensoes]);
+
   const porFuncao = useMemo(
-    () => agregarPor(filtradas, dimensoes, (r) => r.cargo || "(sem função)"),
-    [filtradas, dimensoes],
+    () => (modoAgregado ? [] : agregarPor(filtradas, dimensoes, (r) => r.cargo || "(sem função)")),
+    [modoAgregado, filtradas, dimensoes],
   );
 
   // Distribuição por dimensão (donut + barras)
@@ -211,16 +271,20 @@ function Dashboard() {
     [campanhas],
   );
   const gesAvaliados = useMemo(() => {
+    if (modoAgregado) {
+      return resumosSel.reduce((acc, r) => acc + r.setoresAvaliadosCount, 0);
+    }
     const set = new Set<string>();
     filtradas.forEach((r) => {
       if (r.setor) set.add(`${r.codigoEmpresa}::${r.setor}`);
     });
     return set.size;
-  }, [filtradas]);
+  }, [modoAgregado, resumosSel, filtradas]);
   const pendenciasCriticas = useMemo(() => {
+    if (modoAgregado) return 0;
     // Respostas sem função vinculada (bloqueia AEP) — principal pendência crítica do sistema
     return filtradas.filter((r) => !r.cargo || String(r.cargo).trim() === "").length;
-  }, [filtradas]);
+  }, [modoAgregado, filtradas]);
   const planosAbertos = 0; // módulo de Planos de Ação ainda não implementado
 
   const empresaNome =
@@ -311,10 +375,13 @@ function Dashboard() {
           números que o sistema realmente mede. */}
       {(() => {
         const isConsultor = account?.accountType === "consultor";
-        const totalEmpresas = account ? account.empresasUsadas : empresas.length;
-        const totalAvaliacoes = account ? account.avaliacoesUsadas : respostas.length;
+        const temSigiloAgregado = modoAgregado && resumosSel.some((r) => r.temSetorSigilo);
+        const totalEmpresas = empresas.length;
+        const totalAvaliacoesRaw = account ? account.avaliacoesUsadas : respostas.length;
+        const totalAvaliacoes = temSigiloAgregado ? "Sigilo (< 3)" : totalAvaliacoesRaw;
         const maxAval = account?.plan?.max_avaliacoes ?? 0;
-        const restantes = maxAval > 0 ? Math.max(0, maxAval - totalAvaliacoes) : null;
+        const restantes =
+          !temSigiloAgregado && maxAval > 0 ? Math.max(0, maxAval - totalAvaliacoesRaw) : null;
         return (
           <div className="grid gap-3 grid-cols-2 md:grid-cols-3 xl:grid-cols-6">
             <KpiCard
@@ -372,7 +439,8 @@ function Dashboard() {
                 </p>
               </div>
             </div>
-            {filtradas.length === 0 ? (
+            {(!modoAgregado && filtradas.length === 0) ||
+            (modoAgregado && dimChart.every((d) => d.score === 0)) ? (
               <p className="text-sm text-muted-foreground py-12 text-center">Sem dados.</p>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
@@ -392,16 +460,16 @@ function Dashboard() {
                           <Cell key={i} fill={d.fill} />
                         ))}
                       </Pie>
-                      <Tooltip formatter={(v) => [v == null ? "—" : `${v}%`, "Risco"]} />
+                      <Tooltip formatter={(v) => [v == null ? "—" : `${v}%`, "Criticidade"]} />
                     </PieChart>
                   </ResponsiveContainer>
                   <div className="absolute inset-0 grid place-items-center pointer-events-none">
                     <div className="text-center">
                       <div className="text-3xl font-extrabold tracking-tight">
-                        {filtradas.length}
+                        {modoAgregado ? "≥ 3" : filtradas.length}
                       </div>
                       <div className="text-[10px] uppercase tracking-wider text-muted-foreground">
-                        respostas
+                        {modoAgregado ? "grupos coletivos" : "respostas"}
                       </div>
                     </div>
                   </div>
@@ -497,9 +565,14 @@ function Dashboard() {
               </span>
             ) : null}
           </div>
-          {filtradas.length === 0 ? (
+          {(!modoAgregado && filtradas.length === 0) || (modoAgregado && dimChart.every((d) => d.score === 0)) ? (
             <p className="text-sm text-muted-foreground py-12 text-center">
               Sem respostas para o filtro selecionado.
+            </p>
+          ) : (setorSel !== ALL || funcaoSel !== ALL) && !modoAgregado && gesAvaliacaoQualitativa(filtradas.length) ? (
+            <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded p-4 text-center">
+              O filtro selecionado isola menos de 3 respostas. Resultados quantitativos suprimidos
+              para impedir identificação indireta.
             </p>
           ) : (
             <div className="h-72">
@@ -545,8 +618,18 @@ function Dashboard() {
       </Card>
 
       <div className="grid gap-6 lg:grid-cols-2">
-        <BreakdownCard titulo="Risco por GES / Setores" dados={porSetor} dimensoes={dimensoes} />
-        <BreakdownCard titulo="Risco por Função" dados={porFuncao} dimensoes={dimensoes} />
+        <BreakdownCard
+          titulo="Triagem por GES / Setores"
+          dados={porSetor}
+          dimensoes={dimensoes}
+          ocultarNomesSigilo={!podeVerQualitativoSst}
+        />
+        <BreakdownCard
+          titulo="Triagem por Função"
+          dados={porFuncao}
+          dimensoes={dimensoes}
+          ocultarNomesSigilo={true}
+        />
       </div>
     </div>
   );
@@ -631,11 +714,15 @@ function BreakdownCard({
   titulo,
   dados,
   dimensoes,
+  ocultarNomesSigilo,
 }: {
   titulo: string;
   dados: LinhaAgregada[];
   dimensoes: Dimension[];
+  ocultarNomesSigilo: boolean;
 }) {
+  const coletivos = dados.filter((r) => !gesAvaliacaoQualitativa(r.n));
+  const sigilosos = dados.filter((r) => gesAvaliacaoQualitativa(r.n));
   return (
     <Card>
       <CardContent className="pt-6">
@@ -658,23 +745,21 @@ function BreakdownCard({
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {dados.map((row) => (
+                {coletivos.map((row) => (
                   <TableRow key={row.chave}>
                     <TableCell className="font-medium text-sm">{row.chave}</TableCell>
                     <TableCell className="text-center text-sm">{row.n}</TableCell>
-                    {/* A média mistura dimensões de severidades diferentes: não
-                        tem classificação P×S, então fica sem cor. */}
                     <TableCell className="text-center text-xs font-medium tabular-nums">
                       {row.media}%
                     </TableCell>
                     {row.porDim.map((p) => {
-                      const r = riscoDaDimensao(dimRef(p.id, dimensoes), p.score);
+                      const t = criticidadeFromScorePct(p.score);
                       return (
                         <TableCell key={p.id} className="text-center">
                           <span
                             className="inline-flex items-center px-1.5 py-0.5 rounded text-xs font-medium"
-                            style={{ background: r.color, color: r.texto }}
-                            title={`${p.score}% — ${r.nivel} ${r.label}`}
+                            style={{ background: t.color, color: t.texto }}
+                            title={`${p.score}% — Triagem ${t.label} (P×S pendente em campo)`}
                           >
                             {p.score}
                           </span>
@@ -683,6 +768,39 @@ function BreakdownCard({
                     })}
                   </TableRow>
                 ))}
+                {!ocultarNomesSigilo &&
+                  sigilosos.map((row) => (
+                    <TableRow key={row.chave} className="bg-muted/20">
+                      <TableCell className="font-medium text-sm">{row.chave}</TableCell>
+                      <TableCell className="text-center text-xs text-muted-foreground">
+                        &lt; 3
+                      </TableCell>
+                      <TableCell
+                        colSpan={1 + dimensoes.length}
+                        className="text-xs text-muted-foreground italic"
+                      >
+                        Amostra protegida por sigilo (&lt; 3 respostas) — resultados quantitativos
+                        omitidos; avaliar qualitativamente em campo.
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                {ocultarNomesSigilo && sigilosos.length > 0 && (
+                  <TableRow className="bg-muted/20">
+                    <TableCell className="font-medium text-sm">
+                      Grupos omitidos por sigilo
+                    </TableCell>
+                    <TableCell className="text-center text-xs text-muted-foreground">
+                      &lt; 3
+                    </TableCell>
+                    <TableCell
+                      colSpan={1 + dimensoes.length}
+                      className="text-xs text-muted-foreground italic"
+                    >
+                      Existem grupos com menos de 3 respostas protegidos nesta visão gerencial;
+                      encaminhamento técnico SST para avaliação qualitativa em campo.
+                    </TableCell>
+                  </TableRow>
+                )}
               </TableBody>
             </Table>
           </div>

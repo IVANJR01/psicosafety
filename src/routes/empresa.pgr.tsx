@@ -1,18 +1,13 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { FileDown, ShieldCheck, FileText, BarChart3 } from "lucide-react";
-import {
-  getCurrentEmpresa,
-  listRespostasEmpresa,
-  type Empresa,
-  type Resposta,
-} from "@/lib/storage";
-import { gerarPgrPdf } from "@/lib/pgr-pdf";
+import { gerarPgrPdfGerencial } from "@/lib/pgr-pdf";
 import { toast } from "sonner";
-import { aggregateDimensions } from "@/lib/empresa-stats";
-import { AvisoVersaoQuestionario, useRespostasPorVersao } from "@/components/VersaoQuestionario";
+import { NOTA_TRIAGEM_PRELIMINAR } from "@/lib/empresa-stats";
+import { useResumoGerencialEmpresa } from "@/lib/use-resumo-empresa";
+import { AvisoResumoEmpresa } from "@/components/AvisoResumoEmpresa";
 
 export const Route = createFileRoute("/empresa/pgr")({
   head: () => ({
@@ -22,34 +17,30 @@ export const Route = createFileRoute("/empresa/pgr")({
 });
 
 function PgrPage() {
-  const [empresa, setEmpresa] = useState<Empresa | null>(null);
-  const [todas, setTodas] = useState<Resposta[]>([]);
+  const [versaoEscolhida, setVersaoEscolhida] = useState<string | null>(null);
+  const { resumo, carregando, erro } = useResumoGerencialEmpresa(versaoEscolhida);
 
-  useEffect(() => {
-    (async () => {
-      const e = await getCurrentEmpresa();
-      setEmpresa(e);
-      if (e) setTodas(await listRespostasEmpresa(e.id));
-    })();
-  }, []);
-
-  // Só a versão exibida é pontuada, com a estrutura dela.
-  const pv = useRespostasPorVersao(todas);
-  const respostas = pv.respostas;
-  const aggs = aggregateDimensions(respostas, pv.dimensoes);
-  const criticos = aggs.filter((a) => a.n > 0 && a.risco.label === "INTOLERÁVEL").length;
+  const aggs = resumo?.aggGeral ?? [];
+  const criticos = aggs.filter(
+    (a) => a.n > 0 && a.sevReferencia !== null && a.score >= 80,
+  ).length;
+  const semDadosPontuaveis = !resumo || !resumo.versaoId || aggs.length === 0;
 
   return (
     <div className="space-y-6 max-w-3xl">
       <div>
-        <h1 className="text-2xl md:text-3xl font-bold">Relatório PGR — Riscos Psicossociais</h1>
-        <p className="text-sm text-muted-foreground">
-          Inventário de Riscos Ocupacionais conforme NR-01 (Portaria MTE 1.419/2024). Pronto para
-          auditoria.
-        </p>
+        <h1 className="text-2xl md:text-3xl font-bold">
+          Subsídios ao PGR — Triagem Psicossocial
+        </h1>
+        <p className="text-sm text-muted-foreground">{NOTA_TRIAGEM_PRELIMINAR}</p>
       </div>
 
-      <AvisoVersaoQuestionario pv={pv} />
+      <AvisoResumoEmpresa
+        resumo={resumo}
+        carregando={carregando}
+        erro={erro}
+        onSelecionarVersao={setVersaoEscolhida}
+      />
 
       <Card>
         <CardContent className="pt-6">
@@ -58,27 +49,29 @@ function PgrPage() {
             <li className="flex gap-3">
               <FileText className="h-5 w-5 text-primary mt-0.5" />
               <div>
-                <strong>Capa institucional</strong> com identificação da empresa, data e
-                metodologia.
+                <strong>Capa institucional</strong> com identificação da empresa, período e
+                metodologia de triagem.
               </div>
             </li>
             <li className="flex gap-3">
               <BarChart3 className="h-5 w-5 text-primary mt-0.5" />
               <div>
-                <strong>Resumo por dimensão</strong> com score COPSOQ, severidade, probabilidade e
-                classificação P×S.
+                <strong>Resumo por domínio psicossocial</strong> com criticidade (%) e triagem
+                preliminar (P×S pendente de confirmação em campo).
               </div>
             </li>
             <li className="flex gap-3">
               <ShieldCheck className="h-5 w-5 text-primary mt-0.5" />
               <div>
-                <strong>Heatmap por GES / Setores</strong> com intensidade de risco visual.
+                <strong>Heatmap por GES / Setores (triagem)</strong> com proteção de sigilo para
+                grupos menores que 3 respostas.
               </div>
             </li>
             <li className="flex gap-3">
               <FileDown className="h-5 w-5 text-primary mt-0.5" />
               <div>
-                <strong>Plano de ação recomendado</strong> com prazos por classificação NR-01.
+                <strong>Recomendações preliminares para verificação em campo</strong> (prazos e P×S
+                definidos no PGR após avaliação ocupacional).
               </div>
             </li>
           </ul>
@@ -90,14 +83,20 @@ function PgrPage() {
           <div className="grid grid-cols-3 gap-4 text-center">
             <div>
               <div className="text-xs text-muted-foreground uppercase">Respondentes</div>
-              <div className="text-2xl font-bold">{respostas.length}</div>
+              <div className="text-2xl font-bold">
+                {!resumo
+                  ? "—"
+                  : resumo.ocultarTotalRespondentes || resumo.totalRespondentes === null
+                    ? "Sigilo (< 3)"
+                    : resumo.totalRespondentes}
+              </div>
             </div>
             <div>
-              <div className="text-xs text-muted-foreground uppercase">Dimensões</div>
+              <div className="text-xs text-muted-foreground uppercase">Domínios</div>
               <div className="text-2xl font-bold">{aggs.length}</div>
             </div>
             <div>
-              <div className="text-xs text-muted-foreground uppercase">Riscos intoleráveis</div>
+              <div className="text-xs text-muted-foreground uppercase">Criticidade Alta (≥ 80%)</div>
               <div className={`text-2xl font-bold ${criticos > 0 ? "text-destructive" : ""}`}>
                 {criticos}
               </div>
@@ -108,32 +107,26 @@ function PgrPage() {
             className="w-full mt-6 h-12"
             size="lg"
             onClick={() =>
-              empresa &&
-              gerarPgrPdf(
-                empresa,
-                respostas,
-                pv.dimensoes,
-                pv.nomeVersao(pv.versaoId),
-                pv.contagem,
-              ).catch((e) =>
+              resumo &&
+              gerarPgrPdfGerencial(resumo).catch((e) =>
                 toast.error(
                   `Não foi possível gerar o PDF: ${e instanceof Error ? e.message : String(e)}`,
                 ),
               )
             }
-            disabled={!empresa || respostas.length === 0}
+            disabled={carregando || semDadosPontuaveis}
           >
             <FileDown className="h-5 w-5 mr-2" />
-            {pv.carregando
-              ? "Carregando a versão do questionário…"
-              : respostas.length === 0
+            {carregando
+              ? "Carregando consolidação segura…"
+              : semDadosPontuaveis
                 ? "Sem respostas para gerar o PGR"
                 : "Baixar Relatório PGR (PDF)"}
           </Button>
-          {respostas.length === 0 && !pv.carregando && (
+          {semDadosPontuaveis && !carregando && (
             <p className="text-xs text-muted-foreground text-center mt-2">
-              {pv.semVersao > 0 && pv.grupos.length === 0
-                ? "Há apenas respostas históricas, sem versão do questionário identificada. Elas não são pontuadas: para classificá-las é preciso recuperar a estrutura do questionário aplicado."
+              {resumo?.temHistoricasSemVersao
+                ? "Há apenas respostas históricas, sem versão do questionário identificada. Elas não são pontuadas."
                 : "Compartilhe o link do questionário com seus colaboradores para começar."}
             </p>
           )}

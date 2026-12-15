@@ -7,9 +7,20 @@ import {
   textoContagemRelatorio,
   type ContagemVersoes,
 } from "./versoes-respostas";
-import { aggregateDimensions, aggregateBySetor, riscoDaDimensao } from "./empresa-stats";
+import {
+  aggregateDimensions,
+  aggregateBySetor,
+  criticidadeFromScorePct,
+  NOTA_TRIAGEM_PRELIMINAR,
+  type SetorRow,
+} from "./empresa-stats";
+import type { DimAggResumo, ResumoGerencialEmpresa } from "./empresa-resumo-server";
 import { gesAvaliacaoQualitativa } from "./exports/aep-data";
-import { rotuloSemClassificacao } from "./risco-matriz";
+import {
+  dominioDescritivo,
+  motivoSemClassificacao,
+  rotuloSemClassificacao,
+} from "./risco-matriz";
 
 const hexParaRgb = (hex: string): [number, number, number] => [
   parseInt(hex.slice(1, 3), 16),
@@ -17,47 +28,40 @@ const hexParaRgb = (hex: string): [number, number, number] => [
   parseInt(hex.slice(5, 7), 16),
 ];
 
-const RISCO_COLOR: Record<string, [number, number, number]> = {
-  TRIVIAL: [134, 239, 172],
-  TOLERÁVEL: [34, 197, 94],
-  MODERADO: [234, 179, 8],
-  SUBSTANCIAL: [249, 115, 22],
-  INTOLERÁVEL: [220, 38, 38],
+type PgrRenderInput = {
+  empresa: { codigo: string; nome: string };
+  periodoColeta: string;
+  coletaFim: string | null;
+  totalRespondentes: number | null;
+  ocultarTotalCapa: boolean;
+  nomeVersao: string;
+  contagem?: ContagemVersoes | null;
+  aggs: DimAggResumo[];
+  setoresVisiveis: SetorRow[];
+  temSetorSigilo: boolean;
 };
 
-/**
- * `respostas` precisam ser todas de UMA versão do questionário, e `dimensoes`
- * é a estrutura dessa versão. O PDF recusa recorte com versão mista ou sem
- * versão: pontuá-lo exigiria presumir a que pergunta cada código se referia.
- */
-export async function gerarPgrPdf(
-  empresa: Empresa,
-  respostas: Resposta[],
-  dimensoes: Dimension[],
-  nomeVersao: string,
-  /** Contagem do recorte, para informar as respostas não pontuadas. */
-  contagem?: ContagemVersoes,
-) {
-  const recorte = exigirVersaoUnica(respostas);
-  if (!recorte.ok) throw new Error(mensagemVersaoUnica(recorte));
-  if (dimensoes.length === 0) throw new Error("Estrutura da versão do questionário não carregada.");
+async function renderPgrPdfDocument(input: PgrRenderInput) {
+  const {
+    empresa,
+    periodoColeta,
+    coletaFim,
+    totalRespondentes,
+    ocultarTotalCapa,
+    nomeVersao,
+    contagem,
+    aggs,
+    setoresVisiveis,
+    temSetorSigilo,
+  } = input;
+
+  if (aggs.length === 0) {
+    throw new Error("Estrutura da versão do questionário não carregada.");
+  }
+
   const { jsPDF, autoTable } = await carregarJsPdf();
   const doc = new jsPDF({ unit: "mm", format: "a4" });
   const pageW = doc.internal.pageSize.getWidth();
-  // Datas do relatório vêm da coleta (primeira e última resposta), não do dia
-  // da exportação: exportar o mesmo PGR duas vezes dá o mesmo documento.
-  const tempos = respostas
-    .map((r) => new Date(r.criadoEm).getTime())
-    .filter((t) => Number.isFinite(t));
-  const fmt = (t: number) => new Date(t).toLocaleDateString("pt-BR");
-  const coletaIni = tempos.length ? fmt(Math.min(...tempos)) : null;
-  const coletaFim = tempos.length ? fmt(Math.max(...tempos)) : null;
-  const periodoColeta =
-    coletaIni && coletaFim
-      ? coletaIni === coletaFim
-        ? coletaIni
-        : `${coletaIni} a ${coletaFim}`
-      : "Não informado";
 
   // CAPA
   doc.setFillColor(15, 23, 42);
@@ -67,15 +71,10 @@ export async function gerarPgrPdf(
   doc.text("PROGRAMA DE GERENCIAMENTO DE RISCOS — NR-01", 15, 20);
   doc.setFontSize(22);
   doc.setFont("helvetica", "bold");
-  doc.text("Inventário de Riscos Psicossociais", 15, 35);
+  doc.text("Subsídios Preliminares ao PGR — Riscos Psicossociais", 15, 35);
   doc.setFontSize(11);
   doc.setFont("helvetica", "normal");
   doc.text("Conforme Portaria MTE nº 1.419/2024 e NR-17", 15, 45);
-
-  const setoresAll = aggregateBySetor(respostas, dimensoes);
-  const setoresSigilosos = setoresAll.filter((s) => gesAvaliacaoQualitativa(s.n));
-  const setoresVisiveis = setoresAll.filter((s) => !gesAvaliacaoQualitativa(s.n));
-  const ocultarTotalCapa = setoresSigilosos.length > 0 && setoresVisiveis.length > 0;
 
   doc.setTextColor(15, 23, 42);
   doc.setFontSize(13);
@@ -86,14 +85,16 @@ export async function gerarPgrPdf(
   doc.text(`Código da empresa: ${empresa.codigo}`, 15, 85);
   doc.text(`Período da coleta: ${periodoColeta}`, 15, 91);
   doc.text(
-    `Total de respondentes: ${ocultarTotalCapa ? "Omitido por sigilo (setores < 3 respostas)" : respostas.length}`,
+    `Total de respondentes: ${
+      ocultarTotalCapa || totalRespondentes === null
+        ? "Omitido por sigilo (setores < 3 respostas)"
+        : totalRespondentes
+    }`,
     15,
     97,
   );
   doc.text(`Versão do questionário: ${nomeVersao}`, 15, 103);
-  // As quatro contagens (existentes, com versão, sem versão e utilizadas)
-  // aparecem sempre, também com uma versão só: respostas históricas e de
-  // outras versões ficam fora da pontuação, e a capa diz quantas.
+
   let yMetod = 110;
   if (contagem) {
     doc.setFontSize(8.5);
@@ -114,55 +115,80 @@ export async function gerarPgrPdf(
   doc.setFont("helvetica", "normal");
   doc.setFontSize(9);
   const metod = doc.splitTextToSize(
-    "Avaliação com questionário psicossocial próprio, estruturado sobre os domínios do COPSOQ III (Copenhagen Psychosocial Questionnaire) — não é a versão validada do instrumento —, com classificação de risco pela matriz Probabilidade × Severidade da NR-01 (item 1.5.4). A probabilidade é derivada da frequência observada (0–100%) e a severidade é a gravidade intrínseca do agravo à saúde por dimensão psicossocial.",
+    "Avaliação preliminar por questionário psicossocial próprio, estruturado sobre os domínios do COPSOQ III (triagem de criticidade: 0–49% BAIXO · 50–79% MÉDIO · 80–100% ALTO). A probabilidade ocupacional (P), a severidade confirmada (S) e a classificação P×S da NR-01 (item 1.5.4) dependem de verificação em campo das exigências reais da atividade, controles existentes e confirmação dos perigos.",
     pageW - 40,
   );
   doc.text(metod, 20, yMetod + 14);
 
-  // RESUMO POR DIMENSÃO
+  // RESUMO POR DIMENSÃO (triagem preliminar — sem P×S definitivo)
   doc.addPage();
   doc.setFontSize(14);
   doc.setFont("helvetica", "bold");
-  doc.text("1. Resumo por Dimensão Psicossocial", 15, 20);
+  doc.text("1. Resumo por Domínio Psicossocial (Triagem)", 15, 20);
 
-  const aggs = aggregateDimensions(respostas, dimensoes);
   autoTable(doc, {
     startY: 26,
-    // Saiu a coluna "Severidade" (faixa do percentual: Baixo/Moderado/Alto/
-    // Crítico). Ela ficava ao lado de "Sev." (severidade da matriz) com outro
-    // significado; o relatório usa uma escala só, a P×S.
-    head: [["Dimensão", "Score", "Prob.", "Sev.", "Risco (PxS)", "Classificação"]],
-    body: aggs.map((a) => [
-      a.dim.title,
-      a.n > 0 ? `${a.score}%` : "—",
-      a.n > 0 && a.sev !== null ? String(a.prob) : "—",
-      a.sev === null ? "—" : String(a.sev),
-      a.n > 0 && a.sev !== null ? String(a.risco.nivel) : "—",
-      a.n === 0 ? "Sem dados" : a.sev === null ? rotuloSemClassificacao(a.dim) : a.risco.label,
-    ]),
-    headStyles: { fillColor: [15, 23, 42], textColor: 255 },
+    head: [
+      ["Domínio do instrumento", "Criticidade", "Triagem Psicos.", "P / S Ocupacional", "Classificação P×S"],
+    ],
+    body: aggs.map((a) => {
+      const ehDescritivo = dominioDescritivo(a.dimId);
+      const triagemTxt =
+        a.n === 0
+          ? "Sem dados"
+          : ehDescritivo
+            ? `${a.criticidade.label} (descritivo)`
+            : `${a.criticidade.label} (P${a.probPreliminar} prelim.)`;
+      const psTxt =
+        a.n === 0
+          ? "—"
+          : a.sevReferencia === null
+            ? a.semClassificacaoRotulo
+            : `P e S a definir em campo (ref. met.: S${a.sevReferencia} — não atribuído)`;
+      const classifTxt =
+        a.n === 0
+          ? "Sem dados"
+          : a.sevReferencia === null
+            ? a.semClassificacaoRotulo
+            : "Pendente de avaliação em campo";
+      return [a.dimTitle, a.n > 0 ? `${a.score}%` : "—", triagemTxt, psTxt, classifTxt];
+    }),
+    headStyles: { fillColor: [15, 23, 42], textColor: 255, fontSize: 8 },
+    bodyStyles: { fontSize: 8 },
     didParseCell: (data) => {
-      if (data.section === "body" && data.column.index === 5) {
-        const c = RISCO_COLOR[String(data.cell.raw)];
-        if (c) {
-          data.cell.styles.fillColor = c;
-          data.cell.styles.textColor = 255;
+      if (data.section === "body" && data.column.index === 2) {
+        const agg = aggs[data.row.index];
+        if (agg && agg.n > 0) {
+          data.cell.styles.fillColor = hexParaRgb(agg.criticidade.color);
+          data.cell.styles.textColor = hexParaRgb(agg.criticidade.texto);
           data.cell.styles.fontStyle = "bold";
+          data.cell.styles.halign = "center";
         }
       }
     },
   });
+  const yNotaTabela1 = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 6;
+  doc.setFontSize(8);
+  doc.setFont("helvetica", "normal");
+  doc.text(
+    doc.splitTextToSize(
+      `${NOTA_TRIAGEM_PRELIMINAR} As referências metodológicas de severidade (ex.: ref. met.: S4) ilustram apenas o parâmetro teórico do catálogo e não constituem severidade atribuída à empresa antes da confirmação do perigo em campo.`,
+      pageW - 30,
+    ),
+    15,
+    yNotaTabela1,
+  );
 
-  // POR SETOR (omite setores com < 3 respostas para preservar sigilo individual)
-  if (setoresAll.length) {
+  // POR SETOR (omite setores com < 3 respostas e seus nomes no documento gerencial)
+  if (setoresVisiveis.length > 0 || temSetorSigilo) {
     doc.addPage();
     doc.setFontSize(14);
     doc.setFont("helvetica", "bold");
-    doc.text("2. Heatmap por GES / Setores", 15, 20);
+    doc.text("2. Heatmap por GES / Setores (Triagem)", 15, 20);
 
     let ySecaoSetor = 26;
     if (setoresVisiveis.length > 0) {
-      const dimTitles = aggs.map((a) => a.dim.title);
+      const dimTitles = aggs.map((a) => a.dimTitle);
       autoTable(doc, {
         startY: ySecaoSetor,
         head: [["Setor", "n", ...dimTitles]],
@@ -177,12 +203,10 @@ export async function gerarPgrPdf(
         didParseCell: (data) => {
           if (data.section === "body" && data.column.index >= 2) {
             const v = parseInt(String(data.cell.raw).replace("%", ""), 10);
-            const dim = aggs[data.column.index - 2]?.dim;
-            if (!Number.isNaN(v) && dim) {
-              // Mesma classificação P×S da tabela 1 e do plano de ação.
-              const r = riscoDaDimensao(dim, v);
-              data.cell.styles.fillColor = hexParaRgb(r.color);
-              data.cell.styles.textColor = hexParaRgb(r.texto);
+            if (!Number.isNaN(v)) {
+              const c = criticidadeFromScorePct(v);
+              data.cell.styles.fillColor = hexParaRgb(c.color);
+              data.cell.styles.textColor = hexParaRgb(c.texto);
               data.cell.styles.fontStyle = "bold";
               data.cell.styles.halign = "center";
             }
@@ -193,49 +217,63 @@ export async function gerarPgrPdf(
       doc.setFontSize(8);
       doc.setFont("helvetica", "normal");
       doc.text(
-        "Cores: classificação P×S (probabilidade pelo percentual × severidade da dimensão), a mesma da tabela 1.",
+        "Cores: faixas preliminares de criticidade do questionário (0–49% BAIXO · 50–79% MÉDIO · 80–100% ALTO). P×S pendente em campo.",
         15,
         yLeg,
       );
       ySecaoSetor = yLeg + 7;
     }
 
-    if (setoresSigilosos.length > 0) {
+    if (temSetorSigilo) {
       doc.setFontSize(8.5);
       doc.setFont("helvetica", "bold");
-      doc.text("Setores / GES em avaliação qualitativa (< 3 respostas — sigilo)", 15, ySecaoSetor);
+      doc.text("Setores / GES protegidos por sigilo (< 3 respostas)", 15, ySecaoSetor);
       doc.setFont("helvetica", "normal");
       const notaSigilo = doc.splitTextToSize(
-        `Os setores ${setoresSigilosos.map((s) => s.setor).join(", ")} possuem menos de 3 respostas válidas no recorte. Seus resultados quantitativos e contagens individuais foram suprimidos para impedir identificação dos participantes e devem ser avaliados qualitativamente em campo (observação da atividade e escuta protegida).`,
+        "Existem setores/GES com menos de 3 respostas válidas no recorte. Seus nomes, quantidades e resultados quantitativos foram omitidos neste documento gerencial para preservar o sigilo individual; o encaminhamento técnico para avaliação qualitativa em campo (observação da atividade e escuta protegida) deve ser conduzido pelo responsável de SST.",
         pageW - 30,
       );
       doc.text(notaSigilo, 15, ySecaoSetor + 5);
     }
   }
 
-  // PLANO DE AÇÃO
+  // RECOMENDAÇÕES PRELIMINARES (sem prazos automáticos de 30/90/180 dias ou 1 ano)
   doc.addPage();
   doc.setFontSize(14);
   doc.setFont("helvetica", "bold");
-  doc.text("3. Plano de Ação (recomendado)", 15, 20);
+  doc.text("3. Recomendações Preliminares para Verificação em Campo", 15, 20);
+  doc.setFontSize(8.5);
+  doc.setFont("helvetica", "normal");
+  const notaPlano = doc.splitTextToSize(
+    "As recomendações abaixo orientam a verificação em campo e não substituem o Plano de Ação formal do PGR (NR-01 item 1.5.5.2). Prazos definitivos, responsáveis e medidas preventivas devem ser estabelecidos somente após avaliação ocupacional de probabilidade, severidade e controles existentes.",
+    pageW - 30,
+  );
+  doc.text(notaPlano, 15, 26);
 
   const acoes: string[][] = [];
   aggs.forEach((a) => {
-    // Plano só para perigos enquadrados: Saúde e bem-estar (descritivo) e
-    // domínio não mapeado não geram linha.
-    if (a.n === 0 || a.sev === null) return;
-    let prazo = "Monitorar (até 1 ano)";
-    if (a.risco.label === "INTOLERÁVEL") prazo = "Ação imediata (até 30 dias)";
-    else if (a.risco.label === "SUBSTANCIAL") prazo = "Plano em até 90 dias";
-    else if (a.risco.label === "MODERADO") prazo = "Plano em até 180 dias";
-    acoes.push([a.dim.title, a.risco.label, prazo, "RH / SESMT"]);
+    if (a.n === 0 || a.sevReferencia === null) return;
+    acoes.push([
+      a.dimTitle,
+      `${a.score}% — ${a.criticidade.label} (P${a.probPreliminar} prelim.)`,
+      "Avaliar exigências reais da atividade, controles existentes e escuta protegida para confirmar P e S em campo.",
+      "Definir no PGR após avaliação em campo (RH / SESMT)",
+    ]);
   });
 
   autoTable(doc, {
-    startY: 26,
-    head: [["Dimensão", "Classificação", "Prazo", "Responsável"]],
+    startY: 26 + notaPlano.length * 4 + 4,
+    head: [
+      [
+        "Domínio / Fator a verificar",
+        "Indício do questionário",
+        "Verificação recomendada em campo",
+        "Prazo e Responsável",
+      ],
+    ],
     body: acoes,
-    headStyles: { fillColor: [15, 23, 42], textColor: 255 },
+    headStyles: { fillColor: [15, 23, 42], textColor: 255, fontSize: 8 },
+    bodyStyles: { fontSize: 8 },
   });
 
   // Rodapé em todas as páginas
@@ -257,4 +295,98 @@ export async function gerarPgrPdf(
   doc.save(
     `PGR-Psicossocial-${empresa.codigo}${coletaFim ? `-coleta-ate-${coletaFim.replaceAll("/", "-")}` : ""}.pdf`,
   );
+}
+
+/**
+ * Gera o PDF de subsídios ao PGR diretamente do resumo agregado do servidor
+ * (`ResumoGerencialEmpresa`), sem expor registros individuais ao navegador.
+ */
+export async function gerarPgrPdfGerencial(resumo: ResumoGerencialEmpresa) {
+  if (!resumo.versaoId || resumo.aggGeral.length === 0) {
+    throw new Error("Não há respostas com versão identificada para gerar o relatório.");
+  }
+  const ini = resumo.periodoColeta.inicio;
+  const fim = resumo.periodoColeta.fim;
+  const periodoColeta =
+    ini && fim ? (ini === fim ? ini : `${ini} a ${fim}`) : "Não informado";
+
+  await renderPgrPdfDocument({
+    empresa: resumo.empresa,
+    periodoColeta,
+    coletaFim: fim ?? null,
+    totalRespondentes: resumo.totalRespondentes,
+    ocultarTotalCapa: resumo.ocultarTotalRespondentes,
+    nomeVersao: resumo.versaoNome,
+    contagem: resumo.contagem,
+    aggs: resumo.aggGeral,
+    setoresVisiveis: resumo.setoresColetivos,
+    temSetorSigilo: resumo.temSetorSigilo,
+  });
+}
+
+/**
+ * `respostas` precisam ser todas de UMA versão do questionário, e `dimensoes`
+ * é a estrutura dessa versão. O PDF recusa recorte com versão mista ou sem
+ * versão: pontuá-lo exigiria presumir a que pergunta cada código se referia.
+ */
+export async function gerarPgrPdf(
+  empresa: Empresa,
+  respostas: Resposta[],
+  dimensoes: Dimension[],
+  nomeVersao: string,
+  /** Contagem do recorte, para informar as respostas não pontuadas. */
+  contagem?: ContagemVersoes,
+) {
+  const recorte = exigirVersaoUnica(respostas);
+  if (!recorte.ok) throw new Error(mensagemVersaoUnica(recorte));
+  if (dimensoes.length === 0) throw new Error("Estrutura da versão do questionário não carregada.");
+
+  const tempos = respostas
+    .map((r) => new Date(r.criadoEm).getTime())
+    .filter((t) => Number.isFinite(t));
+  const fmt = (t: number) => new Date(t).toLocaleDateString("pt-BR");
+  const coletaIni = tempos.length ? fmt(Math.min(...tempos)) : null;
+  const coletaFim = tempos.length ? fmt(Math.max(...tempos)) : null;
+  const periodoColeta =
+    coletaIni && coletaFim
+      ? coletaIni === coletaFim
+        ? coletaIni
+        : `${coletaIni} a ${coletaFim}`
+      : "Não informado";
+
+  const setoresAll = aggregateBySetor(respostas, dimensoes);
+  const setoresSigilosos = setoresAll.filter((s) => gesAvaliacaoQualitativa(s.n));
+  const setoresVisiveis = setoresAll.filter((s) => !gesAvaliacaoQualitativa(s.n));
+  const ocultarTotalCapa = setoresSigilosos.length > 0 && setoresVisiveis.length > 0;
+  const temSetorSigilo = setoresSigilosos.length > 0;
+  const setoresVisiveisSet = new Set(setoresVisiveis.map((s) => s.setor));
+  const respostasPublicaveis = temSetorSigilo
+    ? respostas.filter((r) => setoresVisiveisSet.has(r.setor || "(sem setor)"))
+    : respostas;
+  const rawAggs = aggregateDimensions(respostasPublicaveis, dimensoes);
+
+  await renderPgrPdfDocument({
+    empresa,
+    periodoColeta,
+    coletaFim,
+    totalRespondentes: temSetorSigilo ? null : respostas.length,
+    ocultarTotalCapa,
+    nomeVersao,
+    contagem: temSetorSigilo ? null : contagem,
+    aggs: rawAggs.map((a) => ({
+      dimId: a.dim.id,
+      dimTitle: a.dim.title,
+      dimDescription: a.dim.description,
+      score: a.score,
+      n: a.n,
+      criticidade: a.criticidade,
+      probPreliminar: a.probPreliminar,
+      sevReferencia: a.sevReferencia,
+      classificacaoOcupacionalConfirmada: false,
+      semClassificacaoMotivo: motivoSemClassificacao(a.dim),
+      semClassificacaoRotulo: rotuloSemClassificacao(a.dim),
+    })),
+    setoresVisiveis,
+    temSetorSigilo: setoresSigilosos.length > 0,
+  });
 }

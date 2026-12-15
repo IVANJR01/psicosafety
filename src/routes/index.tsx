@@ -354,7 +354,7 @@ function Home() {
               </tbody>
             </table>
             <div className="px-5 py-3 border-t text-xs text-muted-foreground">
-              Nível = probabilidade × severidade, em matriz 5 × 5.
+              Exemplo ilustrativo de matriz 5 × 5 após avaliação ocupacional (P × S definidos em campo).
             </div>
           </div>
         </div>

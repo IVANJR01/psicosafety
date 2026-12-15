@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useMemo, useState } from "react";
+import { useState } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import {
   Table,
@@ -9,13 +9,8 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { getCurrentEmpresa, listRespostasEmpresa, type Resposta } from "@/lib/storage";
-import { aggregateBySetor } from "@/lib/empresa-stats";
-import { gesAvaliacaoQualitativa } from "@/lib/exports/aep-data";
-import {
-  AvisoVersaoQuestionario,
-  useRespostasPorVersao,
-} from "@/components/VersaoQuestionario";
+import { useResumoGerencialEmpresa } from "@/lib/use-resumo-empresa";
+import { AvisoResumoEmpresa } from "@/components/AvisoResumoEmpresa";
 
 export const Route = createFileRoute("/empresa/respostas")({
   head: () => ({
@@ -25,41 +20,26 @@ export const Route = createFileRoute("/empresa/respostas")({
 });
 
 function RespostasEmpresa() {
-  const [todas, setTodas] = useState<Resposta[]>([]);
+  const [versaoEscolhida, setVersaoEscolhida] = useState<string | null>(null);
+  const { resumo, carregando, erro } = useResumoGerencialEmpresa(versaoEscolhida);
 
-  useEffect(() => {
-    (async () => {
-      const e = await getCurrentEmpresa();
-      if (e) setTodas(await listRespostasEmpresa(e.id));
-    })();
-  }, []);
-
-  // Respostas da versão exibida, pontuadas com a estrutura dela; as históricas
-  // (sem versão) continuam listadas, sem escore.
-  const pv = useRespostasPorVersao(todas);
-  const respostas = pv.respostas;
-  const dimensoes = pv.dimensoes;
-  const historicas = pv.respostasSemVersao;
-
-  const setores = useMemo(() => aggregateBySetor(respostas, dimensoes), [respostas, dimensoes]);
-  const setoresColetivos = useMemo(
-    () => setores.filter((s) => !gesAvaliacaoQualitativa(s.n)),
-    [setores],
-  );
-  const setoresQualitativos = useMemo(
-    () => setores.filter((s) => gesAvaliacaoQualitativa(s.n)),
-    [setores],
-  );
+  const dimensoes = resumo?.dimensoes ?? [];
+  const setoresColetivos = resumo?.setoresColetivos ?? [];
 
   return (
     <div className="space-y-4">
       <h1 className="text-2xl md:text-3xl font-bold">Consolidação por GES / Setor</h1>
       <p className="text-sm text-muted-foreground">
-        Resultados coletivos agregados. Respostas individuais e setores com menos de 3 respostas
-        permanecem protegidos por sigilo para impedir identificação dos participantes.
+        Resultados coletivos agregados no servidor. Registros individuais, cargos e grupos com
+        menos de 3 respostas nunca trafegam para a visualização gerencial.
       </p>
 
-      <AvisoVersaoQuestionario pv={pv} />
+      <AvisoResumoEmpresa
+        resumo={resumo}
+        carregando={carregando}
+        erro={erro}
+        onSelecionarVersao={setVersaoEscolhida}
+      />
 
       <Card>
         <CardContent className="pt-6 overflow-x-auto">
@@ -82,9 +62,11 @@ function RespostasEmpresa() {
                     colSpan={2 + dimensoes.length}
                     className="text-center py-12 text-muted-foreground"
                   >
-                    {respostas.length === 0 && historicas.length === 0
-                      ? "Nenhuma resposta ainda."
-                      : "Nenhum GES atingiu o mínimo de 3 respostas para exibição quantitativa coletiva."}
+                    {carregando
+                      ? "Carregando..."
+                      : !resumo || (resumo.totalRespondentes === 0 && !resumo.temHistoricasSemVersao)
+                        ? "Nenhuma resposta ainda."
+                        : "Nenhum GES atingiu o mínimo de 3 respostas para exibição quantitativa coletiva."}
                   </TableCell>
                 </TableRow>
               ) : (
@@ -108,26 +90,20 @@ function RespostasEmpresa() {
         </CardContent>
       </Card>
 
-      {setoresQualitativos.length > 0 && (
+      {resumo?.temSetorSigilo && (
         <Card className="border-amber-200 bg-amber-50/40">
           <CardContent className="pt-6 text-sm space-y-1">
             <p className="font-semibold text-amber-900">
-              Setores encaminhados para avaliação qualitativa em campo (&lt; 3 respostas)
+              Grupos protegidos por sigilo (&lt; 3 respostas)
             </p>
             <p className="text-xs text-amber-900/80">
-              <strong>Setores:</strong> {setoresQualitativos.map((s) => s.setor).join(", ")}. Os
-              percentuais e funções individuais foram suprimidos para preservar o anonimato dos
-              respondentes.
+              Existem setores/GES com menos de 3 respostas válidas no recorte. Seus nomes,
+              quantidades, funções e percentuais individuais são omitidos no servidor para impedir
+              identificação dos participantes; o encaminhamento técnico para avaliação qualitativa
+              em campo compete ao responsável de SST.
             </p>
           </CardContent>
         </Card>
-      )}
-
-      {historicas.length > 0 && (
-        <p className="text-xs text-muted-foreground">
-          Há registros históricos sem versão do questionário vinculada; eles não compõem os
-          percentuais acima.
-        </p>
       )}
     </div>
   );
