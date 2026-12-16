@@ -528,14 +528,17 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
                 y,
               );
               y += 10;
-              renderTabela8Colunas(g.fatores.map(linhaTabelaDeFator));
+              const rowsGes = g.fatores.filter((f) => f.n > 0).map(linhaTabelaDeFator);
+              if (rowsGes.length > 0) renderTabela8Colunas(rowsGes);
             });
           if (extrasRows.length > 0) renderTabela8Colunas(extrasRows);
         } else {
           const baseRows =
             gesOriginais.length === 1 && gesOriginais[0].fatores.length > 0
-              ? gesOriginais[0].fatores.map(linhaTabelaDeFator)
-              : st.quadroTecnico.map((q) => [
+              ? gesOriginais[0].fatores.filter((f) => f.n > 0).map(linhaTabelaDeFator)
+              : st.quadroTecnico
+                  .filter((q) => q.criticidadePct !== null)
+                  .map((q) => [
                   q.ehDescritivo ? `${q.dominio} (descritivo)` : q.dominio,
                   q.criticidadePct !== null ? `${q.criticidadePct}%` : "—",
                   q.ehDescritivo
@@ -552,7 +555,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
                     : q.pxs.replace(/^([A-ZÀ-Ú]+)\s*\((\d+)\)$/i, "$1 ($2)"),
                 ]);
           const rowsSetor = [...baseRows, ...extrasRows];
-          renderTabela8Colunas(rowsSetor);
+          if (rowsSetor.length > 0) renderTabela8Colunas(rowsSetor);
         }
 
         if (st.amostraReduzida) {
