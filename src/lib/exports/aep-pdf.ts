@@ -785,21 +785,14 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
         "Indica atenção para reconhecimento profissional, justiça organizacional, valorização e feedback.",
     };
 
-      const rotuloTriagem = (cls: string) => {
-        const u = cls.toUpperCase();
-        if (u === "ALTO" || u === "CRÍTICO") return "PRIORIZAR";
-        if (u === "MÉDIO") return "INVESTIGAR";
-        return "MENOR CRIT.";
-      };
       const resultadoBody = fatoresValidos.length
         ? fatoresValidos.map((f) => {
-            const classif = rotuloTriagem(f.classifPsico);
             const leitura =
               leituraPreventivaPorDim[f.dim.id] ??
               "Consolidação da percepção coletiva dos trabalhadores para este domínio psicossocial.";
-            return [f.dim.title, `${f.scorePct}%`, classif, leitura];
+            return [f.dim.title, `${f.scorePct}%`, leitura];
           })
-        : [["—", "—", "—", "—"]];
+        : [["—", "—", "—"]];
 
     if (data.distribuicaoCopsoqIIBrGeral) {
       const dist = data.distribuicaoCopsoqIIBrGeral;
@@ -855,7 +848,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
     } else {
       autoTable(doc, {
         startY: y,
-        head: [["Domínio do instrumento", "%", "Triagem\ninterna", "Leitura técnica preventiva"]],
+        head: [["Domínio do instrumento", "%", "Leitura técnica preventiva"]],
         body: resultadoBody,
         headStyles: {
           fillColor: ACCENT,
@@ -867,25 +860,9 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
         styles: { fontSize: 8, cellPadding: 3.5, valign: "top" },
         alternateRowStyles: { fillColor: [248, 250, 252] },
         columnStyles: {
-          0: { fontStyle: "bold", cellWidth: 95 },
-          1: { halign: "center", cellWidth: 30, fontStyle: "bold" },
-          2: { halign: "center", cellWidth: 50, fontStyle: "bold" },
-          3: { cellWidth: "auto" },
-        },
-        didParseCell: (h) => {
-          if (h.section === "body" && h.column.index === 2) {
-            const map: Record<string, NivelRisco> = {
-              BAIXO: "Baixo",
-              MÉDIO: "Médio",
-              ALTO: "Alto",
-              CRÍTICO: "Crítico",
-            };
-            const lvl = map[String(h.cell.raw)];
-            if (lvl) {
-              h.cell.styles.fillColor = NIVEL_FILL[lvl];
-              h.cell.styles.textColor = NIVEL_COR[lvl];
-            }
-          }
+          0: { fontStyle: "bold", cellWidth: 115 },
+          1: { halign: "center", cellWidth: 35, fontStyle: "bold" },
+          2: { cellWidth: "auto" },
         },
         margin: { left: margin, right: margin },
       });
@@ -986,132 +963,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
       );
     }
 
-    // ============== 07. ETAPA 1 (SÍNTESE) — ACHADOS DO QUESTIONÁRIO ==============
-    sectionTitle("Etapa 1 (Síntese) — Achados da Triagem pelo Questionário");
 
-    const classifRankTop: Record<string, number> = { CRÍTICO: 4, ALTO: 3, MÉDIO: 2, BAIXO: 1 };
-    const topDominios = [...fatoresValidos]
-      .filter((f) => (f.classifPsico ?? "").toUpperCase() !== "BAIXO")
-      .sort((a, b) => {
-        const ca = classifRankTop[(a.classifPsico ?? "").toUpperCase()] ?? 0;
-        const cb = classifRankTop[(b.classifPsico ?? "").toUpperCase()] ?? 0;
-        if (cb !== ca) return cb - ca;
-        return b.scorePct - a.scorePct;
-      })
-      .slice(0, 5);
-    const classifRank: Record<string, number> = { CRÍTICO: 4, ALTO: 3, MÉDIO: 2, BAIXO: 1 };
-    const setoresCriticos = [...data.setores]
-      .filter((s) => {
-        if (gesAvaliacaoQualitativa(s.n)) return false;
-        const c = (s.fatorPrincipal?.classifPsico ?? "").toUpperCase();
-        return c && c !== "BAIXO";
-      })
-      .sort((a, b) => {
-        const ca = classifRank[(a.fatorPrincipal?.classifPsico ?? "").toUpperCase()] ?? 0;
-        const cb = classifRank[(b.fatorPrincipal?.classifPsico ?? "").toUpperCase()] ?? 0;
-        if (cb !== ca) return cb - ca;
-        return (b.fatorPrincipal?.scorePct ?? 0) - (a.fatorPrincipal?.scorePct ?? 0);
-      })
-      .slice(0, 5);
-    const temGesQualitativo = data.setores.some((s) => gesAvaliacaoQualitativa(s.n));
-
-    subTitle("Domínios priorizados para investigação na triagem (>= 50%)");
-    if (topDominios.length > 0) {
-      autoTable(doc, {
-        startY: y,
-        head: [["#", "Domínio do instrumento", "%", "Triagem\ninterna"]],
-        body: topDominios.map((f, i) => [
-          String(i + 1),
-          f.dim.title,
-          `${f.scorePct}%`,
-          rotuloTriagem(f.classifPsico),
-        ]),
-        headStyles: { fillColor: ACCENT, textColor: 255, fontSize: 9, halign: "center" },
-        styles: { fontSize: 9, cellPadding: 4 },
-        columnStyles: {
-          0: { halign: "center", cellWidth: 30, fontStyle: "bold" },
-          1: { fontStyle: "bold" },
-          2: { halign: "center", cellWidth: 60 },
-          3: { halign: "center", fontStyle: "bold", cellWidth: 110 },
-        },
-        didParseCell: colorirNivel(3),
-        margin: { left: margin, right: margin },
-      });
-      y = (doc as any).lastAutoTable.finalY + 14;
-    } else {
-      paragraph(
-        fatoresValidos.length
-          ? "Nenhum domínio avaliado atingiu patamar de investigação (>= 50%) no questionário."
-          : "Sem dados no recorte selecionado.",
-      );
-    }
-
-    subTitle("GES representativos priorizados para investigação na triagem (>= 50%)");
-    if (setoresCriticos.length > 0) {
-      autoTable(doc, {
-        startY: y,
-        head: [["#", "GES / Setores", "Domínio crítico", "%", "Triagem\ninterna"]],
-        body: setoresCriticos.map((s, i) => [
-          String(i + 1),
-          formatLabelGes(s.label),
-          s.fatorPrincipal?.dim.title ?? "—",
-          s.fatorPrincipal ? `${Math.round(s.fatorPrincipal.scorePct)}%` : "—",
-          s.fatorPrincipal ? rotuloTriagem(s.fatorPrincipal.classifPsico) : "—",
-        ]),
-        headStyles: { fillColor: ACCENT, textColor: 255, fontSize: 9, halign: "center" },
-        styles: { fontSize: 9, cellPadding: 4, overflow: "linebreak" },
-        columnStyles: {
-          0: { halign: "center", cellWidth: 30, fontStyle: "bold" },
-          1: { fontStyle: "bold", cellWidth: 150 },
-          2: { cellWidth: 140 },
-          3: { halign: "center", cellWidth: 40, fontStyle: "bold" },
-          4: { halign: "center", fontStyle: "bold", cellWidth: 90 },
-        },
-        didParseCell: (h) => {
-          if (h.section === "body" && h.column.index === 4) {
-            const raw = String(h.cell.raw ?? "").toUpperCase();
-            const map: Record<string, NivelRisco> = {
-              BAIXO: "Baixo",
-              MÉDIO: "Médio",
-              ALTO: "Alto",
-              CRÍTICO: "Crítico",
-            };
-            const lvl = map[raw];
-            if (lvl) {
-              h.cell.styles.fillColor = NIVEL_FILL[lvl];
-              h.cell.styles.textColor = NIVEL_COR[lvl];
-            }
-          }
-        },
-        margin: { left: margin, right: margin },
-      });
-      y = (doc as any).lastAutoTable.finalY + 14;
-    } else {
-      paragraph(
-        data.setores.some((s) => !gesAvaliacaoQualitativa(s.n))
-          ? "Nenhum GES com amostra representativa (3 ou mais respostas) atingiu patamar de investigação (>= 50%)."
-          : "Nenhum GES com amostra representativa (3 ou mais respostas) para ranking quantitativo.",
-      );
-    }
-
-    if (temGesQualitativo) {
-      const listaQualitativo7 = data.setores
-        .filter((s) => gesAvaliacaoQualitativa(s.n))
-        .map((s) => formatLabelGes(s.label).replace(/\n/g, " "))
-        .join("; ");
-      paragraph(
-        `GES com < 3 respostas no questionário (resultados individuais do questionário protegidos por sigilo): ${listaQualitativo7}.`,
-        9,
-      );
-      paragraph(
-        "Nota sobre sigilo e Pergunta 11 (NR-1 MTE maio/2026): a omissão acima protege apenas os escores individuais do questionário. Isso NÃO impede a identificação de perigos nem a classificação de riscos ocupacionais do GES quando sustentadas por observação das condições de trabalho, análise da atividade, entrevistas e diálogo com os trabalhadores.",
-        9,
-      );
-    }
-
-    paragraph(
-      "As sugestões preliminares para verificação em campo constam na seção de Recomendações Preliminares, elaboradas a partir dos indícios identificados.",
-    );
 
 
 
