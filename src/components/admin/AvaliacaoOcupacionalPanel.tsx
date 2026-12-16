@@ -1277,6 +1277,11 @@ export function AvaliacaoOcupacionalPanel({
                 <p className="text-[11px] text-muted-foreground">
                   Faixas: 1–3 Trivial · 4–8 Tolerável · 9–12 Moderado · 13–15 Substancial · 16–25 Intolerável
                 </p>
+                {!editingId && (
+                  <p className="text-[11px] font-medium text-amber-800 bg-amber-50 border border-amber-200 rounded px-2 py-1">
+                    Pré-visualização do cálculo: clique em &quot;Salvar Avaliação Ocupacional&quot; abaixo para gravar no banco e atualizar os PDFs da AEP e PGR.
+                  </p>
+                )}
 
                 <div className="rounded-md border bg-background p-2.5 space-y-1.5">
                   <div className="flex items-center justify-between gap-2">

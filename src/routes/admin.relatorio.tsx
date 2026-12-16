@@ -1747,11 +1747,16 @@ function Relatorio() {
                     return null;
                   }
                   const ind = obterIndicadoresGes(s);
-                  const linhasSetor = dimensoes.map((d) => {
-                    const pd = s.porDim.find((x) => x.dimId === d.id);
-                    const avCampo = obterAvaliacaoCampoDim(s, d.id);
-                    return linhaApuracao(d, pd?.score ?? 0, pd?.nResp ?? 0, avCampo);
-                  });
+                  const linhasSetor = dimensoes
+                    .filter((d) => {
+                      const pd = s.porDim.find((x) => x.dimId === d.id);
+                      return (pd?.nResp ?? 0) > 0 && !dominioDescritivo(d.id);
+                    })
+                    .map((d) => {
+                      const pd = s.porDim.find((x) => x.dimId === d.id);
+                      const avCampo = obterAvaliacaoCampoDim(s, d.id);
+                      return linhaApuracao(d, pd?.score ?? 0, pd?.nResp ?? 0, avCampo);
+                    });
                   return (
                     <div key={s.setor} className="space-y-3 rounded-lg border p-4">
                       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
@@ -1859,6 +1864,21 @@ function Relatorio() {
                   GES avaliados (recorte):{" "}
                   <strong className="text-foreground tabular-nums">{apuracaoSetores.length}</strong>
                 </li>
+                <li>
+                  Avaliações P×S confirmadas em campo:{" "}
+                  <strong className="text-foreground tabular-nums">{campoAvaliacoesCount}</strong>
+                  {campoAvaliacoesCount === 0 && (
+                    <span className="ml-1 text-xs">
+                      (enquanto 0, o PDF mantém P e P×S como &quot;Pendente em campo&quot;)
+                    </span>
+                  )}
+                </li>
+                <li>
+                  Medidas aprovadas no Plano de Ação:{" "}
+                  <strong className="text-foreground tabular-nums">
+                    {medidasStore.acoes.filter((a) => a.status !== "cancelada").length}
+                  </strong>
+                </li>
               </ul>
             </CardContent>
           </Card>
@@ -1926,7 +1946,7 @@ function Relatorio() {
           <div className="flex items-center gap-2">
             <ClipboardList className="h-5 w-5 text-primary" />
             <h2 className="text-lg font-semibold tracking-tight">
-              Recomendações preliminares para verificação em campo
+              Plano de Ação — Controle Existente, Sugestões e Aprovação
             </h2>
           </div>
           <PlanoTab
