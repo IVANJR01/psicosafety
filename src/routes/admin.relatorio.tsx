@@ -1897,7 +1897,10 @@ function Relatorio() {
                         dimensoes,
                         pv.nomeVersao(pv.versaoId),
                         pv.contagem,
-                        { perfilTecnico: podeVerQualitativoSst },
+                        {
+                          perfilTecnico: podeVerQualitativoSst,
+                          avaliacoesCampo: campoRegistros?.avaliacoes,
+                        },
                       );
                     }
                     toast.success("Subsídios ao PGR gerados.");

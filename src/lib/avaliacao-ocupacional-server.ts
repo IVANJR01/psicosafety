@@ -13,7 +13,7 @@ import {
   type AcaoPlanoEstruturada,
   type ControleExistenteAvaliado,
 } from "@/lib/controles-avaliacao";
-import { classificarRiscoCompleto, type Nivel } from "@/lib/risco-matriz";
+import { classificarRiscoCompleto, faixaPxS, type FaixaPxS, type Nivel } from "@/lib/risco-matriz";
 
 export const FONTES_EVIDENCIA_CAMPO = [
   "Observação das atividades",
@@ -41,12 +41,58 @@ export type RegistroEfetivoGes = {
   atualizadoEm?: string | null;
 };
 
+export type AnexoEvidenciaCampo = {
+  id: string;
+  nome: string;
+  tipo: string;
+  tamanhoBytes: number;
+  dataUrl: string;
+  adicionadoEm: string;
+};
+
+export type HistoricoAvaliacaoCampo = {
+  id: string;
+  data: string;
+  usuario: string;
+  acao: string;
+  prob: 1 | 2 | 3 | 4 | 5;
+  sev: 1 | 2 | 3 | 4 | 5;
+  valorPxS: number;
+  classificacao: FaixaPxS;
+  detalhe: string;
+};
+
+export type StatusAvaliacaoCampo = "em_andamento" | "concluida" | "revisada";
+
+export const ORIENTACAO_CONTROLE_POR_CLASSIFICACAO: Record<FaixaPxS, string> = {
+  TRIVIAL: "Manter condições existentes.",
+  TOLERÁVEL: "Manter monitoramento e avaliar melhorias.",
+  MODERADO: "Avaliar controles adicionais.",
+  SUBSTANCIAL: "Estabelecer medidas de controle necessárias.",
+  INTOLERÁVEL: "Priorizar ações imediatas.",
+};
+
+export function orientacaoControleParaPxS(prob: number, sev: number): {
+  valor: number;
+  classificacao: FaixaPxS;
+  orientacao: string;
+} {
+  const valor = Math.max(1, Math.min(25, Math.round(prob) * Math.round(sev)));
+  const classificacao = faixaPxS(valor);
+  return {
+    valor,
+    classificacao,
+    orientacao: ORIENTACAO_CONTROLE_POR_CLASSIFICACAO[classificacao],
+  };
+}
+
 export type RegistroAvaliacaoOcupacional = {
   id: string;
   empresaId: string;
   campanhaId?: string | null;
   ges: string;
   setorNome?: string | null;
+  localTrabalho?: string;
   atividade?: string;
   origemPerigo: OrigemPerigoCampo;
   fonteIdentificacao?: string;
@@ -63,8 +109,17 @@ export type RegistroAvaliacaoOcupacional = {
   sevResidual?: 1 | 2 | 3 | 4 | 5 | null;
   evidencias: string[];
   evidenciaDetalhe?: string;
+  observacoes?: string;
+  condicoesReais?: string;
+  frequenciaExposicao?: string;
+  duracaoExposicao?: string;
+  eficaciaControles?: "nao_avaliada" | "eficaz" | "parcialmente_eficaz" | "ineficaz";
   controlesExistentes: string;
   controlesAvaliados?: ControleExistenteAvaliado[];
+  decisaoTecnica?: string;
+  statusAvaliacao?: StatusAvaliacaoCampo;
+  anexos?: AnexoEvidenciaCampo[];
+  historico?: HistoricoAvaliacaoCampo[];
   justificativa: string;
   medidasRecomendadas?: string[];
   acoesPlano?: AcaoPlanoEstruturada[];
@@ -89,6 +144,7 @@ export type InputSalvarAvaliacaoOcupacional = {
   campanhaId?: string | null;
   ges: string;
   setorNome?: string | null;
+  localTrabalho?: string;
   atividade?: string;
   origemPerigo: OrigemPerigoCampo;
   fonteIdentificacao?: string;
@@ -105,8 +161,17 @@ export type InputSalvarAvaliacaoOcupacional = {
   sevResidual?: number | null;
   evidencias: string[];
   evidenciaDetalhe?: string;
+  observacoes?: string;
+  condicoesReais?: string;
+  frequenciaExposicao?: string;
+  duracaoExposicao?: string;
+  eficaciaControles?: "nao_avaliada" | "eficaz" | "parcialmente_eficaz" | "ineficaz";
   controlesExistentes: string;
   controlesAvaliados?: ControleExistenteAvaliado[];
+  decisaoTecnica?: string;
+  statusAvaliacao?: StatusAvaliacaoCampo;
+  anexos?: AnexoEvidenciaCampo[];
+  historico?: HistoricoAvaliacaoCampo[];
   justificativa: string;
   medidasRecomendadas?: string[];
   acoesPlano?: AcaoPlanoEstruturada[];
@@ -346,6 +411,7 @@ export function validarInputAvaliacaoOcupacional(
     campanhaId: raw.campanhaId ? String(raw.campanhaId).trim() : null,
     ges: ges || setorNome || "",
     setorNome,
+    localTrabalho: raw.localTrabalho ? String(raw.localTrabalho).trim() : undefined,
     atividade: raw.atividade ? String(raw.atividade).trim() : undefined,
     origemPerigo,
     fonteIdentificacao: raw.fonteIdentificacao ? String(raw.fonteIdentificacao).trim() : undefined,
@@ -365,8 +431,17 @@ export function validarInputAvaliacaoOcupacional(
     sevResidual,
     evidencias: evidenciasLimpas,
     evidenciaDetalhe: evidenciaDetalhe || undefined,
+    observacoes: raw.observacoes ? String(raw.observacoes).trim() : undefined,
+    condicoesReais: raw.condicoesReais ? String(raw.condicoesReais).trim() : undefined,
+    frequenciaExposicao: raw.frequenciaExposicao ? String(raw.frequenciaExposicao).trim() : undefined,
+    duracaoExposicao: raw.duracaoExposicao ? String(raw.duracaoExposicao).trim() : undefined,
+    eficaciaControles: raw.eficaciaControles ?? undefined,
     controlesExistentes,
     controlesAvaliados: controlesAvaliados.length > 0 ? controlesAvaliados : undefined,
+    decisaoTecnica: raw.decisaoTecnica ? String(raw.decisaoTecnica).trim() : undefined,
+    statusAvaliacao: raw.statusAvaliacao ?? "concluida",
+    anexos: Array.isArray(raw.anexos) ? raw.anexos : undefined,
+    historico: Array.isArray(raw.historico) ? raw.historico : undefined,
     justificativa,
     medidasRecomendadas: medidasRecomendadas.length > 0 ? medidasRecomendadas : undefined,
     acoesPlano: acoesPlano.length > 0 ? acoesPlano : undefined,

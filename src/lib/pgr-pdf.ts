@@ -17,10 +17,12 @@ import {
 import type { DimAggResumo, ResumoGerencialEmpresa } from "./empresa-resumo-server";
 import { gesAvaliacaoQualitativa } from "./exports/aep-data";
 import {
+  classifyRisco,
   dominioDescritivo,
   motivoSemClassificacao,
   rotuloSemClassificacao,
 } from "./risco-matriz";
+import type { RegistroAvaliacaoOcupacional } from "./avaliacao-ocupacional-server";
 
 const hexParaRgb = (hex: string): [number, number, number] => [
   parseInt(hex.slice(1, 3), 16),
@@ -39,6 +41,7 @@ type PgrRenderInput = {
   aggs: DimAggResumo[];
   setoresVisiveis: SetorRow[];
   temSetorSigilo: boolean;
+  avaliacoesCampo?: RegistroAvaliacaoOcupacional[];
 };
 
 async function renderPgrPdfDocument(input: PgrRenderInput) {
@@ -53,6 +56,7 @@ async function renderPgrPdfDocument(input: PgrRenderInput) {
     aggs,
     setoresVisiveis,
     temSetorSigilo,
+    avaliacoesCampo,
   } = input;
 
   if (aggs.length === 0) {
@@ -277,6 +281,48 @@ async function renderPgrPdfDocument(input: PgrRenderInput) {
   });
 
   // Rodapé em todas as páginas
+  if (avaliacoesCampo && avaliacoesCampo.length > 0) {
+    doc.addPage();
+    doc.setFontSize(14);
+    doc.setFont("helvetica", "bold");
+    doc.text("Avaliação Ocupacional Confirmada em Campo (Matriz P×S)", 15, 20);
+    autoTable(doc, {
+      startY: 26,
+      head: [["Setor", "Perigo", "P", "S", "P×S", "Classificação", "Medidas"]],
+      body: avaliacoesCampo.map((av) => {
+        const r = classifyRisco(av.prob, av.sev);
+        const medidasResumo =
+          av.medidasRecomendadas && av.medidasRecomendadas.length > 0
+            ? av.medidasRecomendadas.join("; ")
+            : av.decisaoTecnica || av.controlesExistentes || "—";
+        const detalhe = [
+          medidasResumo,
+          av.evidencias?.length ? `Evid.: ${av.evidencias.join(", ")}` : "",
+          av.justificativa ? `Justif.: ${av.justificativa.slice(0, 120)}` : "",
+        ]
+          .filter(Boolean)
+          .join(" · ");
+        return [
+          av.setorNome || av.ges,
+          av.perigo,
+          `P${av.prob}`,
+          `S${av.sev}`,
+          String(av.prob * av.sev),
+          r.label,
+          detalhe,
+        ];
+      }),
+      headStyles: { fillColor: [15, 23, 42], textColor: 255, fontSize: 7.5 },
+      bodyStyles: { fontSize: 7.5 },
+      columnStyles: {
+        2: { halign: "center" },
+        3: { halign: "center" },
+        4: { halign: "center", fontStyle: "bold" },
+        5: { halign: "center", fontStyle: "bold" },
+      },
+    });
+  }
+
   const total = (doc as any).internal.pages.length - 1;
   for (let i = 1; i <= total; i++) {
     doc.setPage(i);
@@ -336,7 +382,7 @@ export async function gerarPgrPdf(
   nomeVersao: string,
   /** Contagem do recorte, para informar as respostas não pontuadas. */
   contagem?: ContagemVersoes,
-  opts?: { perfilTecnico?: boolean },
+  opts?: { perfilTecnico?: boolean; avaliacoesCampo?: RegistroAvaliacaoOcupacional[] },
 ) {
   const recorte = exigirVersaoUnica(respostas);
   if (!recorte.ok) throw new Error(mensagemVersaoUnica(recorte));
@@ -392,5 +438,6 @@ export async function gerarPgrPdf(
     })),
     setoresVisiveis,
     temSetorSigilo,
+    avaliacoesCampo: opts?.avaliacoesCampo,
   });
 }

@@ -25,7 +25,9 @@ import {
   AlertTriangle,
   CheckCircle2,
   ClipboardCheck,
+  History,
   Loader2,
+  Paperclip,
   Pencil,
   Plus,
   Save,
@@ -45,9 +47,13 @@ import {
   FONTES_EVIDENCIA_CAMPO,
   formatarDataCampoBr,
   MTE_MAPA,
+  orientacaoControleParaPxS,
+  type AnexoEvidenciaCampo,
+  type HistoricoAvaliacaoCampo,
   type OrigemPerigoCampo,
   type RegistroAvaliacaoOcupacional,
   type RegistroEfetivoGes,
+  type StatusAvaliacaoCampo,
 } from "@/lib/avaliacao-ocupacional-server";
 import {
   avaliarEficaciaConjuntoControles,
@@ -62,6 +68,7 @@ import {
   classificarRiscoCompleto,
   CRITERIOS_PROBABILIDADE_INTERNA,
   ESCALA_SEVERIDADE_DETALHADA,
+  severidadeDaDimensao,
   type Nivel,
 } from "@/lib/risco-matriz";
 import {
@@ -158,6 +165,7 @@ export function AvaliacaoOcupacionalPanel({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [gesSel, setGesSel] = useState<string>("");
   const [setorManual, setSetorManual] = useState<string>("");
+  const [localTrabalho, setLocalTrabalho] = useState<string>("");
   const [atividade, setAtividade] = useState<string>("");
   const [fonteIdentificacao, setFonteIdentificacao] = useState<string>(FONTES_IDENTIFICACAO[0]);
   const [origemPerigo, setOrigemPerigo] = useState<OrigemPerigoCampo>("catalogo_mte");
@@ -167,12 +175,27 @@ export function AvaliacaoOcupacionalPanel({
   const [consequencia, setConsequencia] = useState<string>(MTE_MAPA[5]?.consequencia ?? "");
   const [evidencias, setEvidencias] = useState<string[]>(["Observação das atividades"]);
   const [evidenciaDetalhe, setEvidenciaDetalhe] = useState<string>("");
+  const [observacoes, setObservacoes] = useState<string>("");
+  const [condicoesReais, setCondicoesReais] = useState<string>("");
+  const [frequenciaExposicao, setFrequenciaExposicao] = useState<string>("");
+  const [duracaoExposicao, setDuracaoExposicao] = useState<string>("");
+  const [eficaciaControles, setEficaciaControles] = useState<
+    "nao_avaliada" | "eficaz" | "parcialmente_eficaz" | "ineficaz"
+  >("nao_avaliada");
   const [controlesExistentes, setControlesExistentes] = useState<string>("");
   const [controlesAvaliados, setControlesAvaliados] = useState<ControleExistenteAvaliado[]>([]);
   const [probSemControles, setProbSemControles] = useState<string>("");
   const [prob, setProb] = useState<1 | 2 | 3 | 4 | 5>(2);
   const [sev, setSev] = useState<1 | 2 | 3 | 4 | 5>(3);
   const [probResidual, setProbResidual] = useState<string>("");
+  const [decisaoTecnica, setDecisaoTecnica] = useState<string>(
+    orientacaoControleParaPxS(2, 3).orientacao,
+  );
+  const [decisaoEditadaManual, setDecisaoEditadaManual] = useState<boolean>(false);
+  const [statusAvaliacao, setStatusAvaliacao] = useState<StatusAvaliacaoCampo>("concluida");
+  const [anexos, setAnexos] = useState<AnexoEvidenciaCampo[]>([]);
+  const [historico, setHistorico] = useState<HistoricoAvaliacaoCampo[]>([]);
+  const [historicoAbertoId, setHistoricoAbertoId] = useState<string | null>(null);
   const [justificativa, setJustificativa] = useState<string>("");
   const [medidasTexto, setMedidasTexto] = useState<string>("");
   const [responsavelNome, setResponsavelNome] = useState<string>(responsavelPadrao);
@@ -314,16 +337,27 @@ export function AvaliacaoOcupacionalPanel({
     const padrao = MTE_MAPA[5] ?? MTE_MAPA[0];
     setPerigoCatalogo(padrao.perigo);
     setPerigoCustom("");
+    setLocalTrabalho("");
     setAgente(padrao.agente);
     setConsequencia(padrao.consequencia);
     setEvidencias(["Observação das atividades"]);
     setEvidenciaDetalhe("");
+    setObservacoes("");
+    setCondicoesReais("");
+    setFrequenciaExposicao("");
+    setDuracaoExposicao("");
+    setEficaciaControles("nao_avaliada");
     setControlesExistentes("");
     setControlesAvaliados([]);
     setProbSemControles("");
     setProb(2);
     setSev(3);
     setProbResidual("");
+    setDecisaoTecnica(orientacaoControleParaPxS(2, 3).orientacao);
+    setDecisaoEditadaManual(false);
+    setStatusAvaliacao("concluida");
+    setAnexos([]);
+    setHistorico([]);
     setJustificativa("");
     setMedidasTexto("");
     setResponsavelNome(responsavelPadrao);
@@ -334,6 +368,7 @@ export function AvaliacaoOcupacionalPanel({
     setEditingId(av.id);
     setGesSel(av.ges);
     setSetorManual(av.setorNome ?? "");
+    setLocalTrabalho(av.localTrabalho ?? "");
     setAtividade(av.atividade ?? "");
     setFonteIdentificacao(av.fonteIdentificacao ?? FONTES_IDENTIFICACAO[0]);
     setOrigemPerigo(av.origemPerigo);
@@ -346,12 +381,22 @@ export function AvaliacaoOcupacionalPanel({
     setConsequencia(av.consequencia);
     setEvidencias(av.evidencias.length > 0 ? av.evidencias : ["Observação das atividades"]);
     setEvidenciaDetalhe(av.evidenciaDetalhe ?? "");
+    setObservacoes(av.observacoes ?? "");
+    setCondicoesReais(av.condicoesReais ?? "");
+    setFrequenciaExposicao(av.frequenciaExposicao ?? "");
+    setDuracaoExposicao(av.duracaoExposicao ?? "");
+    setEficaciaControles(av.eficaciaControles ?? "nao_avaliada");
     setControlesExistentes(av.controlesExistentes);
     setControlesAvaliados(av.controlesAvaliados ?? []);
     setProbSemControles(av.probSemControles ? String(av.probSemControles) : "");
     setProb(av.prob);
     setSev(av.sev);
     setProbResidual(av.probResidual ? String(av.probResidual) : "");
+    setDecisaoTecnica(av.decisaoTecnica ?? orientacaoControleParaPxS(av.prob, av.sev).orientacao);
+    setDecisaoEditadaManual(Boolean(av.decisaoTecnica));
+    setStatusAvaliacao(av.statusAvaliacao ?? "concluida");
+    setAnexos(av.anexos ?? []);
+    setHistorico(av.historico ?? []);
     setJustificativa(av.justificativa);
     setMedidasTexto((av.medidasRecomendadas ?? []).join("\n"));
     setResponsavelNome(av.responsavelNome);
@@ -407,6 +452,20 @@ export function AvaliacaoOcupacionalPanel({
       .map((s) => s.trim())
       .filter(Boolean);
 
+    const orientInfo = orientacaoControleParaPxS(prob, sev);
+    const novaEntradaHistorico: HistoricoAvaliacaoCampo = {
+      id: `hist-${Date.now()}`,
+      data: new Date().toISOString(),
+      usuario: responsavelNome.trim() || "Responsável Técnico — SST",
+      acao: editingId ? "Atualização de avaliação em campo" : "Registro inicial de avaliação em campo",
+      prob,
+      sev,
+      valorPxS: orientInfo.valor,
+      classificacao: orientInfo.classificacao,
+      detalhe: justificativa.trim().slice(0, 180),
+    };
+    const historicoAtualizado = [novaEntradaHistorico, ...historico];
+
     setSalvandoAv(true);
     try {
       await salvarAvaliacaoOcupacional({
@@ -416,6 +475,7 @@ export function AvaliacaoOcupacionalPanel({
           campanhaId: campanhaId ?? null,
           ges: gesFinal,
           setorNome: setorManual.trim() || null,
+          localTrabalho: localTrabalho.trim() || undefined,
           atividade: atividade.trim() || undefined,
           fonteIdentificacao,
           origemPerigo,
@@ -429,10 +489,19 @@ export function AvaliacaoOcupacionalPanel({
           probResidual: probResidual ? Number(probResidual) : null,
           evidencias,
           evidenciaDetalhe: evidenciaDetalhe.trim() || undefined,
+          observacoes: observacoes.trim() || undefined,
+          condicoesReais: condicoesReais.trim() || undefined,
+          frequenciaExposicao: frequenciaExposicao.trim() || undefined,
+          duracaoExposicao: duracaoExposicao.trim() || undefined,
+          eficaciaControles,
           controlesExistentes:
             controlesExistentes.trim() ||
             (eficaciaConjuntoPreview ? eficaciaConjuntoPreview.resumoTexto : ""),
           controlesAvaliados: controlesAvaliados.length > 0 ? controlesAvaliados : undefined,
+          decisaoTecnica: decisaoTecnica.trim() || orientInfo.orientacao,
+          statusAvaliacao,
+          anexos: anexos.length > 0 ? anexos : undefined,
+          historico: historicoAtualizado,
           justificativa,
           medidasRecomendadas: medidasArr,
           responsavelNome,
@@ -1052,7 +1121,14 @@ export function AvaliacaoOcupacionalPanel({
 
             <div className="space-y-1.5">
               <Label>Probabilidade atual (P)</Label>
-              <Select value={String(prob)} onValueChange={(v) => setProb(Number(v) as 1 | 2 | 3 | 4 | 5)}>
+              <Select
+                value={String(prob)}
+                onValueChange={(v) => {
+                  const np = Number(v) as 1 | 2 | 3 | 4 | 5;
+                  setProb(np);
+                  if (!decisaoEditadaManual) setDecisaoTecnica(orientacaoControleParaPxS(np, sev).orientacao);
+                }}
+              >
                 <SelectTrigger>
                   <SelectValue />
                 </SelectTrigger>
@@ -1067,8 +1143,27 @@ export function AvaliacaoOcupacionalPanel({
             </div>
 
             <div className="space-y-1.5">
-              <Label>Severidade ocupacional (S)</Label>
-              <Select value={String(sev)} onValueChange={(v) => setSev(Number(v) as 1 | 2 | 3 | 4 | 5)}>
+              <Label>
+                Severidade ocupacional (S)
+                {(() => {
+                  const dimRefId =
+                    origemPerigo === "catalogo_mte" ? dimIdParaPerigoMte(perigoCatalogo) : null;
+                  const sRef = dimRefId ? severidadeDaDimensao(dimRefId) : null;
+                  return sRef ? (
+                    <span className="ml-1.5 text-[11px] font-normal text-muted-foreground">
+                      (ref. catálogo: S{sRef})
+                    </span>
+                  ) : null;
+                })()}
+              </Label>
+              <Select
+                value={String(sev)}
+                onValueChange={(v) => {
+                  const ns = Number(v) as 1 | 2 | 3 | 4 | 5;
+                  setSev(ns);
+                  if (!decisaoEditadaManual) setDecisaoTecnica(orientacaoControleParaPxS(prob, ns).orientacao);
+                }}
+              >
                 <SelectTrigger>
                   <SelectValue />
                 </SelectTrigger>
@@ -1103,33 +1198,272 @@ export function AvaliacaoOcupacionalPanel({
             </div>
           </div>
 
-          <div className="rounded-lg border p-3 bg-muted/30 flex flex-wrap items-center justify-between gap-3">
-            <div className="space-y-0.5">
-              <div className="text-[11px] uppercase tracking-wider text-muted-foreground">
-                Classificação Ocupacional P×S (Critério Interno)
-              </div>
-              <div className="text-sm font-bold">
-                Risco atual: P{prob} × S{sev} = {riscoPreview.valor} ({riscoPreview.nivel5})
-              </div>
-              {riscoCompletoPreview.riscoSemControles && (
-                <div className="text-xs text-muted-foreground">
-                  Sem controles: {riscoCompletoPreview.riscoSemControles.nivel} (
-                  {riscoCompletoPreview.riscoSemControles.label})
+          {/* Matriz 5x5 clicável + resultado P x S + decisão técnica */}
+          <div className="rounded-lg border p-4 bg-muted/20 space-y-4">
+            <div className="grid gap-4 md:grid-cols-[auto_1fr] items-start">
+              <div className="space-y-1.5">
+                <div className="text-xs font-semibold">Matriz 5×5 — clique para selecionar</div>
+                <div className="text-[11px] text-muted-foreground text-center">Probabilidade →</div>
+                <div className="flex items-center gap-1.5">
+                  <div className="text-[11px] text-muted-foreground [writing-mode:vertical-rl] rotate-180">
+                    Severidade →
+                  </div>
+                  <div className="space-y-1">
+                    {([5, 4, 3, 2, 1] as const).map((sVal) => (
+                      <div key={sVal} className="flex items-center gap-1">
+                        <span className="w-4 text-[11px] text-muted-foreground text-right tabular-nums">
+                          {sVal}
+                        </span>
+                        {([1, 2, 3, 4, 5] as const).map((pVal) => {
+                          const v = pVal * sVal;
+                          const ativo = prob === pVal && sev === sVal;
+                          const cor =
+                            v >= 16
+                              ? "bg-red-600 text-white hover:bg-red-700"
+                              : v >= 13
+                                ? "bg-orange-400 text-slate-950 hover:bg-orange-500"
+                                : v >= 9
+                                  ? "bg-yellow-300 text-slate-950 hover:bg-yellow-400"
+                                  : v >= 4
+                                    ? "bg-lime-400 text-slate-950 hover:bg-lime-500"
+                                    : "bg-sky-500 text-white hover:bg-sky-600";
+                          return (
+                            <button
+                              key={`${pVal}-${sVal}`}
+                              type="button"
+                              onClick={() => {
+                                setProb(pVal);
+                                setSev(sVal);
+                                if (!decisaoEditadaManual) {
+                                  setDecisaoTecnica(orientacaoControleParaPxS(pVal, sVal).orientacao);
+                                }
+                              }}
+                              className={`w-9 h-9 rounded text-xs font-bold transition ${cor} ${
+                                ativo ? "ring-2 ring-slate-950 ring-offset-1 scale-105" : "opacity-90"
+                              }`}
+                              title={`P${pVal} × S${sVal} = ${v}`}
+                            >
+                              {v}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ))}
+                    <div className="flex items-center gap-1 pl-5">
+                      {([1, 2, 3, 4, 5] as const).map((pVal) => (
+                        <span key={pVal} className="w-9 text-center text-[11px] text-muted-foreground">
+                          {pVal}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
                 </div>
-              )}
-              {riscoCompletoPreview.riscoResidual && (
-                <div className="text-xs text-muted-foreground">
-                  Residual projetado: {riscoCompletoPreview.riscoResidual.nivel} (
-                  {riscoCompletoPreview.riscoResidual.label})
+              </div>
+
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="text-[11px] uppercase tracking-wider text-muted-foreground">
+                      Classificação Ocupacional P×S (Confirmada em Campo)
+                    </div>
+                    <div className="text-base font-bold">
+                      P{prob} × S{sev} = {riscoPreview.valor} ({riscoPreview.nivel5})
+                    </div>
+                  </div>
+                  <Badge variant="outline" className="text-xs font-semibold">
+                    {riscoPreview.nivel}
+                  </Badge>
                 </div>
-              )}
-              {riscoCompletoPreview.inconsistencias.map((inc) => (
-                <p key={inc} className="text-xs text-destructive font-medium">
-                  {inc}
+                <p className="text-[11px] text-muted-foreground">
+                  Faixas: 1–3 Trivial · 4–8 Tolerável · 9–12 Moderado · 13–15 Substancial · 16–25 Intolerável
                 </p>
+
+                <div className="rounded-md border bg-background p-2.5 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <Label className="text-xs font-semibold">Decisão Técnica e Orientação de Controle</Label>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="h-6 text-[11px]"
+                      onClick={() => {
+                        setDecisaoTecnica(orientacaoControleParaPxS(prob, sev).orientacao);
+                        setDecisaoEditadaManual(false);
+                      }}
+                    >
+                      Aplicar orientação da faixa
+                    </Button>
+                  </div>
+                  <Input
+                    value={decisaoTecnica}
+                    onChange={(e) => {
+                      setDecisaoTecnica(e.target.value);
+                      setDecisaoEditadaManual(true);
+                    }}
+                    className="h-8 text-xs"
+                  />
+                </div>
+
+                {riscoCompletoPreview.riscoSemControles && (
+                  <div className="text-xs text-muted-foreground">
+                    Sem controles: {riscoCompletoPreview.riscoSemControles.nivel} (
+                    {riscoCompletoPreview.riscoSemControles.label})
+                  </div>
+                )}
+                {riscoCompletoPreview.riscoResidual && (
+                  <div className="text-xs text-muted-foreground">
+                    Residual projetado: {riscoCompletoPreview.riscoResidual.nivel} (
+                    {riscoCompletoPreview.riscoResidual.label})
+                  </div>
+                )}
+                {riscoCompletoPreview.inconsistencias.map((inc) => (
+                  <p key={inc} className="text-xs text-destructive font-medium">
+                    {inc}
+                  </p>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Evidências de campo detalhadas e anexos */}
+          <div className="grid gap-3 md:grid-cols-4">
+            <div className="space-y-1.5">
+              <Label>Local de trabalho</Label>
+              <Input
+                value={localTrabalho}
+                onChange={(e) => setLocalTrabalho(e.target.value)}
+                placeholder="Ex.: Galpão de Costura"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label>Frequência da exposição</Label>
+              <Input
+                value={frequenciaExposicao}
+                onChange={(e) => setFrequenciaExposicao(e.target.value)}
+                placeholder="Ex.: Diária / Contínua"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label>Duração da exposição</Label>
+              <Input
+                value={duracaoExposicao}
+                onChange={(e) => setDuracaoExposicao(e.target.value)}
+                placeholder="Ex.: 8h/dia"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label>Status da avaliação</Label>
+              <Select
+                value={statusAvaliacao}
+                onValueChange={(v) => setStatusAvaliacao(v as StatusAvaliacaoCampo)}
+              >
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="em_andamento">Em andamento</SelectItem>
+                  <SelectItem value="concluida">Concluída</SelectItem>
+                  <SelectItem value="revisada">Revisada</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+
+          <div className="grid gap-3 md:grid-cols-2">
+            <div className="space-y-1.5">
+              <Label>Condições reais de trabalho observadas</Label>
+              <Textarea
+                rows={2}
+                value={condicoesReais}
+                onChange={(e) => setCondicoesReais(e.target.value)}
+                placeholder="Descreva ritmo, pausas, organização real da atividade e condições do posto..."
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label>Observações da avaliação</Label>
+              <Textarea
+                rows={2}
+                value={observacoes}
+                onChange={(e) => setObservacoes(e.target.value)}
+                placeholder="Observações complementares colhidas em campo..."
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border p-3">
+            <div className="flex items-center gap-2 flex-wrap">
+              <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border text-xs cursor-pointer hover:bg-muted">
+                <Paperclip className="h-3.5 w-3.5" /> Anexar foto ou documento
+                <input
+                  type="file"
+                  accept="image/*,.pdf,.doc,.docx"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    if (file.size > 2 * 1024 * 1024) {
+                      toast.error("Arquivo acima de 2 MB.");
+                      return;
+                    }
+                    const reader = new FileReader();
+                    reader.onload = () => {
+                      setAnexos((prev) => [
+                        ...prev,
+                        {
+                          id: `anx-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                          nome: file.name,
+                          tipo: file.type || "application/octet-stream",
+                          tamanhoBytes: file.size,
+                          dataUrl: String(reader.result ?? ""),
+                          adicionadoEm: new Date().toISOString(),
+                        },
+                      ]);
+                    };
+                    reader.readAsDataURL(file);
+                    e.target.value = "";
+                  }}
+                />
+              </label>
+              {anexos.map((anx) => (
+                <span
+                  key={anx.id}
+                  className="inline-flex items-center gap-1 bg-muted px-2 py-0.5 rounded text-xs"
+                >
+                  <a href={anx.dataUrl} download={anx.nome} className="underline">
+                    {anx.nome}
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => setAnexos((prev) => prev.filter((x) => x.id !== anx.id))}
+                    className="text-destructive ml-0.5"
+                    aria-label={`Remover ${anx.nome}`}
+                  >
+                    ×
+                  </button>
+                </span>
               ))}
             </div>
-            <Badge variant="outline">{riscoPreview.nivel}</Badge>
+            <div className="flex items-center gap-2">
+              <Label className="text-xs whitespace-nowrap">Eficácia dos controles:</Label>
+              <Select
+                value={eficaciaControles}
+                onValueChange={(v) =>
+                  setEficaciaControles(
+                    v as "nao_avaliada" | "eficaz" | "parcialmente_eficaz" | "ineficaz",
+                  )
+                }
+              >
+                <SelectTrigger className="h-8 text-xs w-[170px]">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="nao_avaliada">Não avaliada</SelectItem>
+                  <SelectItem value="eficaz">Eficaz</SelectItem>
+                  <SelectItem value="parcialmente_eficaz">Parcialmente eficaz</SelectItem>
+                  <SelectItem value="ineficaz">Ineficaz</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
           </div>
 
           <div className="space-y-1.5">
@@ -1263,6 +1597,37 @@ export function AvaliacaoOcupacionalPanel({
                           <Badge variant="outline" className="font-semibold">
                             P{av.prob} × S{av.sev} = {r.valor} ({r.nivel5})
                           </Badge>
+                          <div className="text-[11px] text-muted-foreground mt-1">
+                            {av.statusAvaliacao === "revisada"
+                              ? "Revisada"
+                              : av.statusAvaliacao === "em_andamento"
+                                ? "Em andamento"
+                                : "Concluída"}
+                            {(av.anexos?.length ?? 0) > 0 ? ` · ${av.anexos!.length} anexo(s)` : ""}
+                          </div>
+                          {av.historico && av.historico.length > 0 && (
+                            <div className="mt-1">
+                              <button
+                                type="button"
+                                className="inline-flex items-center gap-1 text-[11px] text-primary underline"
+                                onClick={() =>
+                                  setHistoricoAbertoId(historicoAbertoId === av.id ? null : av.id)
+                                }
+                              >
+                                <History className="h-3 w-3" /> Histórico ({av.historico.length})
+                              </button>
+                              {historicoAbertoId === av.id && (
+                                <div className="mt-1 text-left rounded border bg-muted/20 p-2 text-[11px] space-y-1 max-w-[260px] whitespace-normal">
+                                  {av.historico.map((h) => (
+                                    <div key={h.id}>
+                                      <strong>{new Date(h.data).toLocaleString("pt-BR")}</strong> ·{" "}
+                                      {h.usuario}: P{h.prob}×S{h.sev}={h.valorPxS} ({h.classificacao})
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          )}
                         </TableCell>
                         <TableCell className="align-top text-xs whitespace-nowrap">
                           <div className="font-medium">{av.responsavelNome}</div>
