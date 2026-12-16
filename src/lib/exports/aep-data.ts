@@ -5,6 +5,11 @@
 
 import type { ContagemVersoes } from "@/lib/versoes-respostas";
 import {
+  buildAvaliacaoPorSetor,
+  type AvaliacaoSetorAep,
+} from "./aep-setores";
+export type { AvaliacaoSetorAep };
+import {
   DIMENSIONS,
   DOMINIOS_REFERENCIA,
   apurarColetivoCopsoqIIBrPorGes,
@@ -26,6 +31,7 @@ import {
   severidadeDaDimensao,
   type Nivel,
 } from "@/lib/risco-matriz";
+export { severidadeDaDimensao };
 import type { Resposta } from "@/lib/storage";
 import type { Empresa } from "@/lib/empresas";
 import {
@@ -48,7 +54,7 @@ export function respostasSemFuncao(rs: Resposta[]): Resposta[] {
 export const MSG_RELATORIO_GES_BLOQUEADO =
   "Relatório bloqueado: o agrupamento por GES não foi aplicado corretamente.";
 
-function normalizarChaveGes(v: string): string {
+export function normalizarChaveGes(v: string): string {
   return String(v ?? "")
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
@@ -1234,6 +1240,8 @@ export type AepDataset = {
   participacaoTrabalhadores?: string | ParticipacaoTrabalhadoresRegistro;
   /** Verdadeiro somente quando há avaliação ocupacional em campo confirmada (senão o documento é PRELIMINAR). */
   avaliacaoEmCampoConcluida: boolean;
+  /** Avaliação psicossocial consolidada por SETOR com detalhamento dos GES vinculados. */
+  avaliacaoPorSetor?: AvaliacaoSetorAep[];
   versaoQuestionario?: { nome: string; contagem: ContagemVersoes };
   /** Distribuição coletiva oficial COPSOQ II-Br (Seguro/Atenção/Risco + ofensivos sem semáforo) quando o recorte usa copsoq-ii-br-v1. */
   distribuicaoCopsoqIIBrGeral?: ResultadoColetivoGesCopsoqIIBr;
@@ -1395,6 +1403,8 @@ export function buildAepDataset(opts: {
    * Versão do questionário avaliada e contagem do recorte (respostas sem versão
    * e de outras versões ficam fora da pontuação e são informadas no relatório).
    */
+  /** Avaliação psicossocial consolidada por SETOR com detalhamento dos GES vinculados. */
+  avaliacaoPorSetor?: AvaliacaoSetorAep[];
   versaoQuestionario?: { nome: string; contagem: ContagemVersoes };
   /**
    * Quando `true`, indica que P e S ocupacionais foram validados em campo;
@@ -1935,6 +1945,28 @@ export function buildAepDataset(opts: {
       ? setoresComAmostra.every((s) => s.fatores.some((f) => f.avaliacaoOcupacionalConfirmada))
       : fatoresGerais.some((f) => f.avaliacaoOcupacionalConfirmada);
 
+  const avaliacaoPorSetor = buildAvaliacaoPorSetor({
+    dims,
+    respostas,
+    gesPorSetor: opts.gesPorSetor,
+    setoresCadastrados: [
+      ...(opts.empresa?.setoresFull ?? []).map((s) => ({
+        nome: s.nome,
+        ges: s.ges ?? null,
+        trabalhadores_cadastrados: s.num_trabalhadores ?? null,
+        codigoEmpresa: opts.empresa?.codigo,
+      })),
+      ...(opts.gesCadastrados ?? []).map((g) => ({
+        nome: g.setor,
+        ges: g.ges,
+        trabalhadores_cadastrados: null,
+        codigoEmpresa: g.codigoEmpresa,
+      })),
+    ],
+    avaliacoesOcupacionais: opts.avaliacoesOcupacionais,
+    setoresJaCalculados: setores,
+  });
+
   const dataset: AepDataset = {
     empresa: opts.empresa,
     empresaNome: /todas as empresas/i.test(opts.empresaNome)
@@ -1976,6 +2008,7 @@ export function buildAepDataset(opts: {
     gesCadastrados,
     gesAvaliados,
     gesSemAvaliacao,
+    avaliacaoPorSetor,
   };
 
   if (agruparPorGes) assertAgrupamentoGesAplicado(dataset);

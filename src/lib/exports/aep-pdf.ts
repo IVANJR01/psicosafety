@@ -967,6 +967,192 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
 
 
 
+    // ============== AVALIAÇÃO PSICOSSOCIAL POR SETOR (RESUMO, QUADRO TÉCNICO E GES) ==============
+    if (data.avaliacaoPorSetor && data.avaliacaoPorSetor.length > 0) {
+      step("seção: Avaliação Psicossocial por Setor");
+      doc.addPage("a4", "landscape");
+      const lsW = doc.internal.pageSize.getWidth();
+      const lsH = doc.internal.pageSize.getHeight();
+      secCount += 1;
+      const setNum = String(secCount).padStart(2, "0");
+      fillRgb(ACCENT);
+      doc.roundedRect(margin, 36, 38, 28, 4, 4, "F");
+      rgb([255, 255, 255]);
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(13);
+      doc.text(setNum, margin + 19, 55, { align: "center" });
+      rgb(PRIMARY);
+      doc.setFontSize(13);
+      doc.text("AVALIAÇÃO PSICOSSOCIAL POR SETOR", margin + 48, 55);
+      doc.setDrawColor(ACCENT[0], ACCENT[1], ACCENT[2]);
+      doc.setLineWidth(0.6);
+      doc.line(margin, 68, lsW - margin, 68);
+      doc.setLineWidth(0.2);
+
+      let sy = 84;
+      const ensureLs = (need: number) => {
+        if (sy + need > lsH - 46) {
+          doc.addPage("a4", "landscape");
+          sy = 44;
+        }
+      };
+
+      data.avaliacaoPorSetor.forEach((st, idx) => {
+        if (idx > 0) {
+          ensureLs(160);
+          sy += 8;
+        }
+
+        // Cabeçalho institucional do Setor
+        fillRgb(PRIMARY);
+        doc.roundedRect(margin, sy, lsW - margin * 2, 26, 4, 4, "F");
+        rgb([255, 255, 255]);
+        doc.setFont("helvetica", "bold");
+        doc.setFontSize(10.5);
+        doc.text(`SETOR: ${st.setorNome.toUpperCase()}`, margin + 12, sy + 17);
+        doc.setFont("helvetica", "normal");
+        doc.setFontSize(8.5);
+        const infoDir =
+          `Trab. vinculados: ${st.trabalhadoresVinculados ?? "Não inform."}  |  ` +
+          `Participantes / Respostas: ${st.totalRespostas}  |  ` +
+          `GES no setor: ${st.quantidadeGes}`;
+        doc.text(infoDir, lsW - margin - 12, sy + 17, { align: "right" });
+        sy += 34;
+
+        // Resumo dos resultados do setor
+        doc.setFont("helvetica", "normal");
+        doc.setFontSize(8.5);
+        doc.setTextColor(45, 55, 72);
+        const resumoPartes: string[] = [];
+        if (st.maioresDominios.length > 0) {
+          resumoPartes.push(
+            `Maiores percentuais: ${st.maioresDominios.map((m) => `${m.titulo} (${m.pct}%)`).join(", ")}.`,
+          );
+        }
+        if (st.dominiosAltos.length > 0) resumoPartes.push(`Altos (>=80%): ${st.dominiosAltos.join(", ")}.`);
+        if (st.dominiosMedios.length > 0) resumoPartes.push(`Médios (50–79%): ${st.dominiosMedios.join(", ")}.`);
+        if (st.dominiosBaixos.length > 0) resumoPartes.push(`Baixos (0–49%): ${st.dominiosBaixos.join(", ")}.`);
+        if (st.indicadoresDescritivos.length > 0) {
+          resumoPartes.push(
+            `Indicadores descritivos (separados de perigos): ${st.indicadoresDescritivos
+              .map((ind) => `${ind.titulo}${ind.pct !== null ? ` (${ind.pct}%)` : ""}`)
+              .join(", ")}.`,
+          );
+        }
+        if (st.motivoSemConsolidacao) resumoPartes.push(st.motivoSemConsolidacao);
+        if (st.necessidadesAvaliacaoComplementar.length > 0) {
+          resumoPartes.push(st.necessidadesAvaliacaoComplementar.join(" "));
+        }
+        const resumoLines = doc.splitTextToSize(resumoPartes.join(" "), lsW - margin * 2);
+        ensureLs(resumoLines.length * 10 + 16);
+        doc.text(resumoLines, margin, sy);
+        sy += resumoLines.length * 10 + 6;
+
+        // Quadro Técnico por Setor (9 colunas)
+        autoTable(doc, {
+          startY: sy,
+          head: [
+            [
+              "DOMÍNIO",
+              "CRITICIDADE",
+              "TRIAGEM PSICOSSOCIAL",
+              "AGENTE / SITUAÇÃO",
+              "FATOR A VERIFICAR",
+              "POSSÍVEL CONSEQUÊNCIA",
+              "P OCUPACIONAL",
+              "S",
+              "P×S",
+            ],
+          ],
+          body: st.quadroTecnico.map((q) => [
+            q.dominio,
+            q.criticidadePct !== null ? `${q.criticidadePct}%` : "—",
+            q.triagemTexto,
+            q.agenteSituacao,
+            q.fatorVerificar,
+            q.possivelConsequencia,
+            q.pOcupacional,
+            q.sReferencia,
+            q.pxs,
+          ]),
+          headStyles: {
+            fillColor: ACCENT,
+            textColor: 255,
+            fontSize: 7.5,
+            halign: "center",
+            valign: "middle",
+            cellPadding: 3,
+          },
+          styles: { fontSize: 7.5, cellPadding: 3, valign: "top", overflow: "linebreak" },
+          alternateRowStyles: { fillColor: [248, 250, 252] },
+          columnStyles: {
+            0: { cellWidth: 95, fontStyle: "bold" },
+            1: { cellWidth: 52, halign: "center", fontStyle: "bold" },
+            2: { cellWidth: 85, halign: "center" },
+            3: { cellWidth: 130 },
+            4: { cellWidth: 115, fontStyle: "bold" },
+            5: { cellWidth: 95 },
+            6: { cellWidth: 65, halign: "center" },
+            7: { cellWidth: 55, halign: "center" },
+            8: { cellWidth: 70, halign: "center" },
+          },
+          showHead: "everyPage",
+          rowPageBreak: "avoid",
+          margin: { left: margin, right: margin },
+        });
+        sy = (doc as any).lastAutoTable.finalY + 8;
+
+        // Detalhamento dos GES dentro do setor
+        if (st.gesVinculados.length > 0) {
+          ensureLs(50);
+          autoTable(doc, {
+            startY: sy,
+            head: [["GES / Subdivisão", "Respostas", "Resultados calculados por domínio", "Observação técnica"]],
+            body: st.gesVinculados.map((g) => {
+              const domTxt =
+                g.totalRespostas === 0
+                  ? "Sem respostas no questionário neste ciclo"
+                  : g.fatores
+                      .filter((f) => f.n > 0)
+                      .map((f) => `${f.dim.title}: ${f.scorePct}%`)
+                      .join(" · ") || "Sem domínios pontuáveis";
+              const obsTxt =
+                g.totalRespostas === 0
+                  ? "Avaliação qualitativa das condições reais em campo."
+                  : g.amostraReduzida
+                    ? `Amostra reduzida (${g.totalRespostas} resp.): interpretar considerando a limitação da amostra.`
+                    : "Amostra >= 3 respostas.";
+              return [g.label, String(g.totalRespostas), domTxt, obsTxt];
+            }),
+            headStyles: { fillColor: PRIMARY, textColor: 255, fontSize: 7.5, halign: "center" },
+            styles: { fontSize: 7.5, cellPadding: 3, valign: "top", overflow: "linebreak" },
+            columnStyles: {
+              0: { cellWidth: 180, fontStyle: "bold" },
+              1: { cellWidth: 62, halign: "center", fontStyle: "bold" },
+              2: { cellWidth: 360 },
+              3: { cellWidth: 160 },
+            },
+            showHead: "everyPage",
+            rowPageBreak: "avoid",
+            margin: { left: margin, right: margin },
+          });
+          sy = (doc as any).lastAutoTable.finalY + 6;
+        }
+
+        // Interpretação técnica automática do setor
+        const interpLines = doc.splitTextToSize(
+          `Interpretação técnica (${st.setorNome}): ${st.interpretacaoTecnica}`,
+          lsW - margin * 2,
+        );
+        ensureLs(interpLines.length * 10 + 10);
+        doc.setFont("helvetica", "italic");
+        doc.setFontSize(8.5);
+        doc.setTextColor(30, 41, 59);
+        doc.text(interpLines, margin, sy);
+        sy += interpLines.length * 10 + 12;
+      });
+    }
+
     // ============== 09. INVENTÁRIO DE RISCOS OCUPACIONAIS PARA O PGR ==============
     // Renderizado em página própria em PAISAGEM — título, intro e tabela
     // ficam SEMPRE na mesma página. Não emitimos título na página retrato
