@@ -586,7 +586,8 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
       sectionTitle("Plano de Ação", { newPage: true, landscape: true });
 
       type PlanoRowItem = { ordem: number; pct: number; row: string[] };
-      const itens: PlanoRowItem[] = [];
+      const itensAprovados: PlanoRowItem[] = [];
+      const aguardandoPorSetor = new Map<string, { setor: string; count: number; dominios: string[] }>();
       const respPadrao = "Definir na devolutiva";
       const normPlano = (v: string) =>
         (v || "")
@@ -600,9 +601,9 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
       );
       const controlesRegs = opts.controlesExistentesRegistros ?? [];
 
-      // 1) Ações expressamente aprovadas pelo responsável técnico
+      // 1) Ações efetivamente aprovadas pelo responsável técnico
       acoesAprovadasAtivas.forEach((a) => {
-        itens.push({
+        itensAprovados.push({
           ordem: 2,
           pct: 100,
           row: [
@@ -629,7 +630,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
           (s.riscosCampoExtras ?? []).forEach((ex) => {
             if (ex.acoesPlano?.length) {
               ex.acoesPlano.forEach((ap) => {
-                itens.push({
+                itensAprovados.push({
                   ordem: ex.risco.valor,
                   pct: 100,
                   row: [
@@ -639,7 +640,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
                     ap.medidaPreventiva,
                     ap.responsavel || respPadrao,
                     ap.prazo || NIVEL_PRAZO[ex.risco.nivel],
-                    "Aprovada em campo",
+                    "Aprovada",
                   ],
                 });
               });
@@ -651,7 +652,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
                 : acoes.length
                   ? acoes.slice(0, 2).map((a) => `• ${a.titulo}: ${a.detalhe}`).join("\n")
                   : `• Implementar e monitorar medidas de controle para "${ex.perigo}"`;
-              itens.push({
+              itensAprovados.push({
                 ordem: ex.risco.valor,
                 pct: 100,
                 row: [
@@ -661,7 +662,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
                   medTxt,
                   respPadrao,
                   NIVEL_PRAZO[ex.risco.nivel],
-                  "Aprovada em campo",
+                  "Aprovada",
                 ],
               });
             }
@@ -670,8 +671,8 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
 
         if (st.semRespostas) return;
 
-        // 2) Domínios MÉDIO ou ALTO sem ação aprovada nem controle existente eficaz
-        // Regra: BAIXO (0–49%) e descritivos nunca geram ação automática.
+        // 2) Contabiliza domínios MÉDIO ou ALTO sem ação aprovada nem controle existente eficaz
+        // Regra: BAIXO (0–49%) e descritivos nunca entram no Plano de Ação.
         st.fatoresConsolidados
           .filter((f) => f.n > 0 && !f.pendente && f.dim.id !== "saude")
           .forEach((f) => {
@@ -699,62 +700,79 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
             );
 
             if (!temAprovada && !temControleEficaz) {
-              if (confirmadoCampo && f.riscoConfirmado) {
-                const acoesCampo = getRecomendacoesPorFaixa(f.dim.id, f.riscoConfirmado.nivel5);
-                if (acoesCampo.length > 0) {
-                  // Mesmo em campo, aguarda aprovação se não houver ação aprovada no módulo
-                }
-              }
-              itens.push({
-                ordem: f.riscoConfirmado?.valor ?? 1,
-                pct: f.scorePct,
-                row: [
-                  st.setorNome,
-                  f.dim.title,
-                  mte.perigo,
-                  "Aguardando definição de medida preventiva pelo responsável técnico",
-                  "—",
-                  "—",
-                  "Aguardando aprovação",
-                ],
-              });
+              const atual = aguardandoPorSetor.get(setorAlvoPlano) ?? {
+                setor: st.setorNome,
+                count: 0,
+                dominios: [],
+              };
+              atual.count += 1;
+              atual.dominios.push(f.dim.title);
+              aguardandoPorSetor.set(setorAlvoPlano, atual);
             }
           });
       });
 
-      itens.sort((a, b) => b.ordem - a.ordem || b.pct - a.pct);
-      const planoBody = itens.map((i) => i.row);
+      itensAprovados.sort((a, b) => b.ordem - a.ordem || b.pct - a.pct);
+      const planoBody = itensAprovados.map((i) => i.row);
+      const totalAguardando = Array.from(aguardandoPorSetor.values()).reduce((s, x) => s + x.count, 0);
 
-      // 85 + 100 + 125 + 222 + 80 + 70 + 80 = 762pt
-      autoTable(doc, {
-        startY: y,
-        head: [["Setor", "Domínio", "Risco identificado", "Medida aprovada", "Responsável", "Prazo", "Status"]],
-        body: planoBody.length
-          ? planoBody
-          : [["—", "—", "—", "Sem medidas aprovadas ou pendências no recorte selecionado", "—", "—", "—"]],
-        headStyles: { fillColor: ACCENT, textColor: 255, fontSize: 8.2, halign: "center", fontStyle: "bold" },
-        styles: {
-          fontSize: 7.8,
-          cellPadding: 4,
-          valign: "top",
-          overflow: "linebreak",
-          lineColor: [226, 232, 240],
-          lineWidth: 0.4,
-        },
-        alternateRowStyles: { fillColor: [248, 250, 252] },
-        columnStyles: {
-          0: { cellWidth: 85, fontStyle: "bold", textColor: PRIMARY },
-          1: { cellWidth: 100 },
-          2: { cellWidth: 125 },
-          3: { cellWidth: 222 },
-          4: { cellWidth: 80, halign: "center" },
-          5: { cellWidth: 70, halign: "center" },
-          6: { cellWidth: 80, halign: "center" },
-        },
-        rowPageBreak: "avoid",
-        margin: { left: margin, right: margin },
-      });
-      y = (doc as any).lastAutoTable.finalY + 10;
+      // Tabela exclusiva de ações efetivamente aprovadas
+      if (planoBody.length > 0) {
+        // 85 + 100 + 125 + 222 + 80 + 70 + 80 = 762pt
+        autoTable(doc, {
+          startY: y,
+          head: [["Setor", "Domínio", "Risco identificado", "Medida aprovada", "Responsável", "Prazo", "Status"]],
+          body: planoBody,
+          headStyles: { fillColor: ACCENT, textColor: 255, fontSize: 8.2, halign: "center", fontStyle: "bold" },
+          styles: {
+            fontSize: 7.8,
+            cellPadding: 4,
+            valign: "top",
+            overflow: "linebreak",
+            lineColor: [226, 232, 240],
+            lineWidth: 0.4,
+          },
+          alternateRowStyles: { fillColor: [248, 250, 252] },
+          columnStyles: {
+            0: { cellWidth: 85, fontStyle: "bold", textColor: PRIMARY },
+            1: { cellWidth: 100 },
+            2: { cellWidth: 125 },
+            3: { cellWidth: 222 },
+            4: { cellWidth: 80, halign: "center" },
+            5: { cellWidth: 70, halign: "center" },
+            6: { cellWidth: 80, halign: "center" },
+          },
+          rowPageBreak: "avoid",
+          margin: { left: margin, right: margin },
+        });
+        y = (doc as any).lastAutoTable.finalY + 8;
+
+        const porStatus: Record<string, number> = {};
+        acoesAprovadasAtivas.forEach((a) => {
+          const lb = STATUS_ACAO_LABEL[a.status];
+          porStatus[lb] = (porStatus[lb] ?? 0) + 1;
+        });
+        const statusResumo = Object.entries(porStatus)
+          .map(([k, v]) => `${k}: ${v}`)
+          .join(" · ");
+        if (statusResumo) {
+          paragraph(`Situação das ações aprovadas — ${statusResumo}.`, 8);
+        }
+      } else {
+        paragraph("Nenhuma ação efetivamente aprovada até o momento pelo responsável técnico.", 8.5);
+      }
+
+      // Resumo discreto de pendências (MÉDIO / ALTO sem medida aprovada)
+      if (totalAguardando > 0) {
+        const detalheSetores = Array.from(aguardandoPorSetor.values())
+          .map((x) => `${x.setor}: ${x.count}`)
+          .join(" · ");
+        paragraph(
+          `Aguardando aprovação: ${totalAguardando} domínio(s) com criticidade Média/Alta aguardando definição de medida preventiva pelo responsável técnico (${detalheSetores}).`,
+          8,
+        );
+      }
+      y += 4;
 
       // Controles já existentes relevantes (quando registrados pelo responsável técnico)
       const controlesRelevantes = controlesRegs.filter(
@@ -807,33 +825,43 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
     const setoresComAlto = setoresAval.filter((s) => s.dominiosAltos.length > 0).map((s) => s.setorNome);
     const setoresComMedio = setoresAval.filter((s) => s.dominiosMedios.length > 0).map((s) => s.setorNome);
     const setoresAmostraRed = setoresAval.filter((s) => s.amostraReduzida).map((s) => s.setorNome);
-    const temConfirmado =
+    const totalConfirmadas =
       data.contagemNiveis.Crítico +
-        data.contagemNiveis.Alto +
-        data.contagemNiveis.Médio +
-        data.contagemNiveis.Baixo >
-      0;
+      data.contagemNiveis.Alto +
+      data.contagemNiveis.Médio +
+      data.contagemNiveis.Baixo;
+    const acoesConclusao = (opts.acoesAprovadas ?? []).filter((a) => a.status !== "cancelada");
+    const emAndamentoCnt = acoesConclusao.filter((a) => a.status === "em_andamento").length;
+    const implementadasCnt = acoesConclusao.filter((a) => a.status === "implementada").length;
+    const eficaciaCnt = acoesConclusao.filter((a) => a.status === "eficacia_verificada").length;
 
     const partesConclusao: string[] = [
-      `A avaliação psicossocial de ${data.empresaNome} abrangeu ${setoresAval.length} setor(es) e ${data.totalRespostas} resposta(s) válida(s).`,
+      `Na triagem psicossocial de ${data.empresaNome} (${setoresAval.length} setor(es), ${data.totalRespostas} resposta(s) válida(s)),`,
     ];
     if (setoresComAlto.length > 0) {
-      partesConclusao.push(`Os setores com maior criticidade preliminar (faixa Alta) são: ${setoresComAlto.join(", ")}.`);
+      partesConclusao.push(`foram identificados indícios de criticidade Alta nos setores: ${setoresComAlto.join(", ")}.`);
     } else if (setoresComMedio.length > 0) {
-      partesConclusao.push(`Foram observados indícios de criticidade Média nos setores: ${setoresComMedio.join(", ")}.`);
+      partesConclusao.push(`foram observados indícios de criticidade Média nos setores: ${setoresComMedio.join(", ")}.`);
     } else {
-      partesConclusao.push("Nenhum domínio avaliado apresentou criticidade acima da faixa Baixa no questionário.");
+      partesConclusao.push("todos os domínios avaliados permaneceram na faixa Baixa.");
     }
     if (setoresAmostraRed.length > 0) {
       partesConclusao.push(
-        `Os setores com menos de 3 respostas (${setoresAmostraRed.join(", ")}) tiveram resultados calculados com ressalva de amostra reduzida.`,
+        `Os setores com menos de 3 respostas (${setoresAmostraRed.join(", ")}) foram calculados com ressalva de amostra reduzida.`,
       );
     }
     partesConclusao.push(
-      temConfirmado
-        ? "Os riscos ocupacionais confirmados em campo integram o Inventário de Riscos e o Plano de Ação do PGR (NR-01)."
-        : "Como a avaliação ocupacional em campo permanece pendente, este relatório tem caráter preliminar e subsidiará o Inventário de Riscos e o Plano de Ação do PGR após verificação das atividades reais e controles existentes (NR-01 / NR-17).",
+      totalConfirmadas > 0
+        ? `Avaliações ocupacionais em campo: ${totalConfirmadas} risco(s) com P×S confirmado(s).`
+        : "Avaliações ocupacionais em campo: pendentes de confirmação P×S (documento preliminar).",
     );
+    if (acoesConclusao.length > 0) {
+      partesConclusao.push(
+        `Plano de Ação: ${acoesConclusao.length} medida(s) aprovada(s) (${emAndamentoCnt} em andamento, ${implementadasCnt} implementada(s), ${eficaciaCnt} com eficácia verificada).`,
+      );
+    } else {
+      partesConclusao.push("Plano de Ação: nenhuma medida preventiva aprovada até o momento.");
+    }
 
     paragraph(partesConclusao.join(" "), 9.5);
     y += 10;

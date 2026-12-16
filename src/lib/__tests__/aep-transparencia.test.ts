@@ -1054,7 +1054,7 @@ describe("revisão técnica dez/2026: auditoria de P, sigilo de GES < 3 e supres
       expect(trechoInvEPlano).not.toMatch(/\b(INTOLERÁVEL|TOLERÁVEL|SUBSTANCIAL|MODERADO)\b/);
       expect(trechoInvEPlano).toContain("Pendente em campo");
       expect(trechoInvEPlano).toContain(
-        "Aguardando definição de medida preventiva pelo responsável técnico",
+        "aguardando definição de medida preventiva pelo responsável técnico",
       );
       expect(pdfTexto).not.toContain("1ª — Imediata");
       expect(pdfTexto).not.toContain("Imediato (até 30 dias)");
