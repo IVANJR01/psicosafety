@@ -1053,7 +1053,9 @@ describe("revisão técnica dez/2026: auditoria de P, sigilo de GES < 3 e supres
       const trechoInvEPlano = pdfTexto.slice(posInv);
       expect(trechoInvEPlano).not.toMatch(/\b(INTOLERÁVEL|TOLERÁVEL|SUBSTANCIAL|MODERADO)\b/);
       expect(trechoInvEPlano).toContain("Pendente em campo");
-      expect(trechoInvEPlano).toContain("Definir após avaliação em campo");
+      expect(trechoInvEPlano).toContain(
+        "Aguardando definição de medida preventiva pelo responsável técnico",
+      );
       expect(pdfTexto).not.toContain("1ª — Imediata");
       expect(pdfTexto).not.toContain("Imediato (até 30 dias)");
       // Saúde e bem-estar não gera ação nem entra como perigo do inventário

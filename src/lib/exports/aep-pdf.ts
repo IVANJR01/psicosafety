@@ -11,9 +11,16 @@
 import { carregarJsPdf } from "@/lib/pdf-loader";
 import { toast } from "sonner";
 import {
-  getRecomendacoesPorCriticidade,
   getRecomendacoesPorFaixa,
 } from "@/lib/recomendacoes";
+import {
+  EFICACIA_CONTROLE_LABEL,
+  normalizarDominioId,
+  RESPOSTA_CONTROLE_LABEL,
+  STATUS_ACAO_LABEL,
+  type AcaoPreventivaAprovada,
+  type ControleExistenteRegistro,
+} from "@/lib/medidas-preventivas";
 import {
   type AepDataset,
   type LinhaFator,
@@ -76,6 +83,8 @@ export type AepPdfOptions = {
       status: string;
     }>
   >;
+  acoesAprovadas?: AcaoPreventivaAprovada[];
+  controlesExistentesRegistros?: ControleExistenteRegistro[];
 };
 
 export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions = {}) {
@@ -575,20 +584,36 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
       type PlanoRowItem = { ordem: number; pct: number; row: string[] };
       const itens: PlanoRowItem[] = [];
       const respPadrao = "Definir na devolutiva";
+      const normPlano = (v: string) =>
+        (v || "")
+          .normalize("NFD")
+          .replace(/[\u0300-\u036f]/g, "")
+          .trim()
+          .toUpperCase();
 
-      const formatAcoes = (acoes: Array<{ titulo: string; detalhe?: string }>) =>
-        acoes
-          .slice(0, 2)
-          .map((a) => (a.detalhe ? `• ${a.titulo}: ${a.detalhe}` : `• ${a.titulo}`))
-          .join("\n");
+      const acoesAprovadasAtivas = (opts.acoesAprovadas ?? []).filter(
+        (a) => a.status !== "cancelada",
+      );
+      const controlesRegs = opts.controlesExistentesRegistros ?? [];
+
+      // 1) Ações expressamente aprovadas pelo responsável técnico
+      acoesAprovadasAtivas.forEach((a) => {
+        itens.push({
+          ordem: 2,
+          pct: 100,
+          row: [
+            a.setor,
+            a.dominioTitulo,
+            a.fatorRisco,
+            a.medidaPreventiva,
+            a.responsavel || respPadrao,
+            a.prazo || "Definir após avaliação em campo",
+            STATUS_ACAO_LABEL[a.status],
+          ],
+        });
+      });
 
       setoresAval.forEach((st) => {
-        const normPlano = (v: string) =>
-          v
-            .normalize("NFD")
-            .replace(/[\u0300-\u036f]/g, "")
-            .trim()
-            .toUpperCase();
         const setorAlvoPlano = normPlano(st.setorNome);
         const gesSetor = data.setores.filter(
           (s) =>
@@ -605,10 +630,12 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
                   pct: 100,
                   row: [
                     st.setorNome,
-                    `${ex.perigo} (${s.ges})`,
-                    `• ${ap.medidaPreventiva}`,
+                    `Campo (${s.ges})`,
+                    ex.perigo,
+                    ap.medidaPreventiva,
                     ap.responsavel || respPadrao,
                     ap.prazo || NIVEL_PRAZO[ex.risco.nivel],
+                    "Aprovada em campo",
                   ],
                 });
               });
@@ -618,27 +645,32 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
               const medTxt = ex.medidas?.length
                 ? ex.medidas.map((m) => `• ${m}`).join("\n")
                 : acoes.length
-                  ? formatAcoes(acoes)
+                  ? acoes.slice(0, 2).map((a) => `• ${a.titulo}: ${a.detalhe}`).join("\n")
                   : `• Implementar e monitorar medidas de controle para "${ex.perigo}"`;
               itens.push({
                 ordem: ex.risco.valor,
                 pct: 100,
-                row: [st.setorNome, ex.perigo, medTxt, respPadrao, NIVEL_PRAZO[ex.risco.nivel]],
+                row: [
+                  st.setorNome,
+                  `Campo (${s.ges})`,
+                  ex.perigo,
+                  medTxt,
+                  respPadrao,
+                  NIVEL_PRAZO[ex.risco.nivel],
+                  "Aprovada em campo",
+                ],
               });
             }
           });
         });
 
-        if (st.semRespostas) {
-          return;
-        }
+        if (st.semRespostas) return;
 
+        // 2) Domínios MÉDIO ou ALTO sem ação aprovada nem controle existente eficaz
+        // Regra: BAIXO (0–49%) e descritivos nunca geram ação automática.
         st.fatoresConsolidados
           .filter((f) => f.n > 0 && !f.pendente && f.dim.id !== "saude")
           .forEach((f) => {
-            // Regra do Plano de Ação:
-            // - Ações automáticas da triagem psicossocial somente para MÉDIO (50–79%) ou ALTO (80–100%).
-            // - BAIXO (0–49%) não gera ação automática (preserva apenas perigos confirmados em campo).
             const confirmadoCampo = Boolean(f.avaliacaoOcupacionalConfirmada && f.riscoConfirmado);
             if (!confirmadoCampo && f.scorePct < 50) return;
 
@@ -647,43 +679,59 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
                 ? mteParaDim(f.dim.id, f.riscoConfirmado?.nivel)
                 : mteParaDimensao(f.dim);
             if (/perigo a identificar em campo/i.test(mte.perigo)) return;
-            const acoes = confirmadoCampo
-              ? getRecomendacoesPorFaixa(f.dim.id, f.riscoConfirmado!.nivel5)
-              : getRecomendacoesPorCriticidade(f.dim.id, f.scorePct);
-            const medTxt = acoes.length
-              ? formatAcoes(acoes)
-              : `• Verificar condições reais de trabalho e controles para "${mte.perigo}"`;
-            const prazo = confirmadoCampo
-              ? NIVEL_PRAZO[f.riscoConfirmado!.nivel]
-              : "Definir após avaliação em campo";
-            itens.push({
-              ordem: f.riscoConfirmado?.valor ?? 0,
-              pct: f.scorePct,
-              row: [
-                st.setorNome,
-                `${mte.perigo} (${f.dim.title})`,
-                medTxt,
-                respPadrao,
-                prazo,
-              ],
-            });
+
+            const domNorm = normalizarDominioId(f.dim.id);
+            const temAprovada = acoesAprovadasAtivas.some(
+              (a) =>
+                normPlano(a.setor) === setorAlvoPlano &&
+                normalizarDominioId(a.dominioId) === domNorm,
+            );
+            const temControleEficaz = controlesRegs.some(
+              (c) =>
+                normPlano(c.setor) === setorAlvoPlano &&
+                normalizarDominioId(c.dominioId) === domNorm &&
+                c.resposta === "sim_existe" &&
+                c.eficacia === "eficaz",
+            );
+
+            if (!temAprovada && !temControleEficaz) {
+              if (confirmadoCampo && f.riscoConfirmado) {
+                const acoesCampo = getRecomendacoesPorFaixa(f.dim.id, f.riscoConfirmado.nivel5);
+                if (acoesCampo.length > 0) {
+                  // Mesmo em campo, aguarda aprovação se não houver ação aprovada no módulo
+                }
+              }
+              itens.push({
+                ordem: f.riscoConfirmado?.valor ?? 1,
+                pct: f.scorePct,
+                row: [
+                  st.setorNome,
+                  f.dim.title,
+                  mte.perigo,
+                  "Aguardando definição de medida preventiva pelo responsável técnico",
+                  "—",
+                  "—",
+                  "Aguardando aprovação",
+                ],
+              });
+            }
           });
       });
 
       itens.sort((a, b) => b.ordem - a.ordem || b.pct - a.pct);
       const planoBody = itens.map((i) => i.row);
 
-      // 115 + 155 + 302 + 100 + 90 = 762pt
+      // 85 + 100 + 125 + 222 + 80 + 70 + 80 = 762pt
       autoTable(doc, {
         startY: y,
-        head: [["Setor", "Risco identificado", "Medida preventiva", "Responsável", "Prazo"]],
+        head: [["Setor", "Domínio", "Risco identificado", "Medida aprovada", "Responsável", "Prazo", "Status"]],
         body: planoBody.length
           ? planoBody
-          : [["—", "—", "Sem medidas aplicáveis no recorte selecionado", "—", "—"]],
-        headStyles: { fillColor: ACCENT, textColor: 255, fontSize: 8.5, halign: "center", fontStyle: "bold" },
+          : [["—", "—", "—", "Sem medidas aprovadas ou pendências no recorte selecionado", "—", "—", "—"]],
+        headStyles: { fillColor: ACCENT, textColor: 255, fontSize: 8.2, halign: "center", fontStyle: "bold" },
         styles: {
-          fontSize: 8,
-          cellPadding: 4.5,
+          fontSize: 7.8,
+          cellPadding: 4,
           valign: "top",
           overflow: "linebreak",
           lineColor: [226, 232, 240],
@@ -691,16 +739,62 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
         },
         alternateRowStyles: { fillColor: [248, 250, 252] },
         columnStyles: {
-          0: { cellWidth: 115, fontStyle: "bold", textColor: PRIMARY },
-          1: { cellWidth: 155 },
-          2: { cellWidth: 302 },
-          3: { cellWidth: 100, halign: "center" },
-          4: { cellWidth: 90, halign: "center" },
+          0: { cellWidth: 85, fontStyle: "bold", textColor: PRIMARY },
+          1: { cellWidth: 100 },
+          2: { cellWidth: 125 },
+          3: { cellWidth: 222 },
+          4: { cellWidth: 80, halign: "center" },
+          5: { cellWidth: 70, halign: "center" },
+          6: { cellWidth: 80, halign: "center" },
         },
         rowPageBreak: "avoid",
         margin: { left: margin, right: margin },
       });
       y = (doc as any).lastAutoTable.finalY + 10;
+
+      // Controles já existentes relevantes (quando registrados pelo responsável técnico)
+      const controlesRelevantes = controlesRegs.filter(
+        (c) => c.resposta === "sim_existe" || c.resposta === "existe_parcialmente",
+      );
+      if (controlesRelevantes.length > 0) {
+        ensure(70);
+        doc.setFont("helvetica", "bold");
+        doc.setFontSize(9.5);
+        doc.setTextColor(...PRIMARY);
+        doc.text("Controles já existentes identificados na empresa", margin, y);
+        y += 6;
+        autoTable(doc, {
+          startY: y,
+          head: [["Setor", "Domínio", "Controle existente", "Implementação / Eficácia", "Evidência"]],
+          body: controlesRelevantes.map((c) => [
+            c.setor,
+            c.dominioTitulo,
+            c.descricao || RESPOSTA_CONTROLE_LABEL[c.resposta],
+            `${RESPOSTA_CONTROLE_LABEL[c.resposta]} · ${c.implementado ? "Implementado" : "Não implementado"} · ${EFICACIA_CONTROLE_LABEL[c.eficacia]}`,
+            c.evidencia || "—",
+          ]),
+          headStyles: { fillColor: PRIMARY, textColor: 255, fontSize: 8, halign: "center", fontStyle: "bold" },
+          styles: {
+            fontSize: 7.6,
+            cellPadding: 4,
+            valign: "top",
+            overflow: "linebreak",
+            lineColor: [226, 232, 240],
+            lineWidth: 0.4,
+          },
+          alternateRowStyles: { fillColor: [248, 250, 252] },
+          columnStyles: {
+            0: { cellWidth: 95, fontStyle: "bold", textColor: PRIMARY },
+            1: { cellWidth: 125 },
+            2: { cellWidth: 232 },
+            3: { cellWidth: 170 },
+            4: { cellWidth: 140 },
+          },
+          rowPageBreak: "avoid",
+          margin: { left: margin, right: margin },
+        });
+        y = (doc as any).lastAutoTable.finalY + 10;
+      }
     }
 
     // ============== 4. CONCLUSÃO TÉCNICA (1 PARÁGRAFO CURTO) ==============

@@ -67,6 +67,14 @@ import {
   recorteDaVersao,
 } from "@/lib/versoes-respostas";
 import { NOTA_MEDIDAS_COLETIVAS, medidasDoDominio, severidadeFromScore } from "@/lib/recomendacoes";
+import { mteParaDim } from "@/lib/exports/aep-data";
+import { SugestoesPlanoAcaoPanel } from "@/components/admin/SugestoesPlanoAcaoPanel";
+import {
+  carregarMedidasStore,
+  criarEstadoInicialMedidas,
+  salvarMedidasStore,
+  type MedidasPreventivasState,
+} from "@/lib/medidas-preventivas-store";
 import { toast } from "sonner";
 import {
   AVALIACAO_PENDENTE,
@@ -251,6 +259,20 @@ function Relatorio() {
   const [corrigirOpen, setCorrigirOpen] = useState(false);
   const [pendentesSetor, setPendentesSetor] = useState<Resposta[]>([]);
   const [corrigirSetorOpen, setCorrigirSetorOpen] = useState(false);
+  const [medidasStore, setMedidasStore] = useState<MedidasPreventivasState>(criarEstadoInicialMedidas);
+
+  const empresaSelecionadaObj =
+    empresaSel !== ALL ? empresas.find((e) => e.codigo === empresaSel) ?? null : null;
+  const empresaStoreKey = empresaSelecionadaObj?.codigo || empresaSel || ALL;
+
+  useEffect(() => {
+    setMedidasStore(carregarMedidasStore(empresaStoreKey));
+  }, [empresaStoreKey]);
+
+  const handleChangeMedidasStore = (next: MedidasPreventivasState) => {
+    setMedidasStore(next);
+    salvarMedidasStore(empresaStoreKey, next);
+  };
 
   useEffect(() => {
     if (!dados) return;
@@ -1135,6 +1157,8 @@ function Relatorio() {
                   incluirAnexos: true,
                   throwOnError: true,
                   controlesMap: controlesMap as any,
+                  acoesAprovadas: medidasStore.acoes,
+                  controlesExistentesRegistros: medidasStore.controles,
                   contextoReavaliacao:
                     isReaval && campanhaObj
                       ? {
@@ -1907,6 +1931,11 @@ function Relatorio() {
             dimensoes={dimensoes}
             podeVerQualitativoSst={podeVerQualitativoSst}
             obterIndicadoresGes={obterIndicadoresGes}
+            medidasStore={medidasStore}
+            onChangeMedidasStore={handleChangeMedidasStore}
+            empresaId={empresaSelecionadaObj?.id ?? empresaStoreKey}
+            codigoEmpresa={empresaSelecionadaObj?.codigo ?? empresaStoreKey}
+            usuarioAtual={(empresaSelecionadaObj as any)?.responsavel_nome || "Responsável Técnico — SST"}
           />
         </TabsContent>
 
@@ -2383,11 +2412,21 @@ function PlanoTab({
   dimensoes,
   podeVerQualitativoSst,
   obterIndicadoresGes,
+  medidasStore,
+  onChangeMedidasStore,
+  empresaId,
+  codigoEmpresa,
+  usuarioAtual,
 }: {
   linhas: LinhaSetor[];
   dimensoes: Dimension[];
   podeVerQualitativoSst: boolean;
   obterIndicadoresGes: (s: LinhaSetor) => ReturnType<typeof calcularIndicadoresParticipacaoGes>;
+  medidasStore: MedidasPreventivasState;
+  onChangeMedidasStore: (next: MedidasPreventivasState) => void;
+  empresaId: string;
+  codigoEmpresa: string;
+  usuarioAtual: string;
 }) {
   if (linhas.length === 0) {
     return (
@@ -2427,8 +2466,7 @@ function PlanoTab({
             ...d,
             ...medidasDoDominio(dimRef(d.dimId, dimensoes), d.score),
             crit: criticidadeFromScorePct(d.score),
-          }))
-          .filter((d) => d.risco.label !== "TRIVIAL");
+          }));
         return (
           <Card key={p.setor}>
             <CardContent className="pt-6 space-y-3">
@@ -2477,37 +2515,22 @@ function PlanoTab({
                           </div>
                         </AccordionTrigger>
                         <AccordionContent>
-                          {acoes.length === 0 ? (
-                            <p className="text-sm text-muted-foreground">
-                              {d.enquadrado
-                                ? "Sem ações específicas. Manter verificação periódica em campo."
-                                : dominioDescritivo(d.dimId)
-                                  ? "Resultado descritivo do questionário, não perigo ocupacional: não gera medida própria. As medidas decorrem dos domínios enquadrados nos fatores do Guia MTE."
-                                  : "Domínio sem correspondência com os fatores de risco do Guia MTE: não gera medida."}
-                            </p>
-                          ) : (
-                            <ul className="space-y-3">
-                              {acoes.map((a, i) => (
-                                <li key={i} className="rounded-md border bg-card p-3">
-                                  <div className="flex items-start justify-between gap-3 flex-wrap">
-                                    <div className="flex items-start gap-2">
-                                      <ClipboardList className="h-4 w-4 mt-0.5 text-primary shrink-0" />
-                                      <div>
-                                        <div className="font-medium text-sm">{a.titulo}</div>
-                                        <p className="text-sm text-muted-foreground mt-0.5">
-                                          {a.detalhe}
-                                        </p>
-                                      </div>
-                                    </div>
-                                    <span className="inline-flex items-center gap-1 text-xs rounded bg-secondary px-2 py-0.5 whitespace-nowrap">
-                                      <AlertTriangle className="h-3 w-3" /> Prazo: definir após
-                                      validação em campo
-                                    </span>
-                                  </div>
-                                </li>
-                              ))}
-                            </ul>
-                          )}
+                          <SugestoesPlanoAcaoPanel
+                            store={medidasStore}
+                            onChangeStore={onChangeMedidasStore}
+                            empresaId={empresaId}
+                            codigoEmpresa={codigoEmpresa}
+                            setor={p.setor}
+                            ges={p.ges ?? p.setor}
+                            dominioId={d.dimId}
+                            dominioTitulo={d.dimTitle}
+                            scorePct={d.score}
+                            nRespostas={d.nResp}
+                            fatorRisco={mteParaDim(d.dimId).perigo || d.dimTitle}
+                            ehDescritivo={dominioDescritivo(d.dimId)}
+                            podeEditarSst={podeVerQualitativoSst}
+                            usuarioAtual={usuarioAtual}
+                          />
                         </AccordionContent>
                       </AccordionItem>
                     );
