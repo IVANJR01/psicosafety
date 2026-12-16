@@ -450,18 +450,14 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
     }
     linhasEmpresa.push([
       "Trabalhadores participantes / respondentes válidos",
-      temGesSigiloP2
-        ? "Omitido para preservação do sigilo de grupos < 3 resp."
-        : String(data.totalRespostas),
+      String(data.totalRespostas),
     ]);
     const vq = data.versaoQuestionario;
     if (vq) {
       linhasEmpresa.push(["Versão do questionário avaliada", vq.nome]);
       linhasEmpresa.push([
         "Respostas do recorte",
-        temGesSigiloP2
-          ? "Totais omitidos para preservação do sigilo de grupos < 3 resp."
-          : textoContagemRelatorio(vq.contagem),
+        textoContagemRelatorio(vq.contagem),
       ]);
     }
     if (!somenteAvaliados) {
@@ -565,7 +561,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
       );
     }
     paragraph(
-      "Sigilo e grupos reduzidos (NR-01 / Pergunta 11 MTE): grupos com menos de 3 respostas têm escores suprimidos exclusivamente para preservar o anonimato e são encaminhados para avaliação qualitativa em campo (observação, análise da atividade e diálogo com os trabalhadores).",
+      "Amostra reduzida (< 3 respostas) e sigilo: a NR-01, a NR-17 e o Guia MTE não estabelecem quantidade mínima de 3 respostas para cálculo ou apresentação de resultados. Grupos com 1 ou 2 respostas têm seus indicadores calculados normalmente com observação técnica sobre a limitação da amostra (sem expor identidade ou respostas individuais); a avaliação complementar em campo é recomendada como boa prática técnica.",
       9.5,
     );
 
@@ -635,14 +631,18 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
           ];
         }
         if (gesAvaliacaoQualitativa(s.n)) {
+          const supPeq = suprimirSubgruposFuncoes(s.funcoes);
+          if (supPeq.teveSupressao) teveSupressaoSubgrupo = true;
+          const partPctPeq =
+            s.participacaoPct !== null
+              ? `${s.participacaoPct}%${s.baixaParticipacao ? " (baixa)" : ""}`
+              : "—";
           return [
             formatLabelGes(s.label),
-            s.microEfetivo
-              ? "Grupo reduzido (1–2 trab.) — sigilo no questionário; priorizar observação, análise da atividade e diálogo"
-              : "Funções omitidas por sigilo (< 3 resp. no questionário) — não impede avaliação em campo",
+            `${supPeq.linhasExibicao.join("\n") || "Função(ões) omitida(s) por sigilo"} (amostra reduzida: ${s.n} resp.; interpretar com cautela)`,
             cadTrab,
-            "Omitido (sigilo)",
-            "Omitido (sigilo)",
+            String(s.n),
+            partPctPeq,
           ];
         }
         const sup = suprimirSubgruposFuncoes(s.funcoes);
@@ -1114,12 +1114,8 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
     if (data.setores.length > 0) {
       data.setores.forEach((s) => {
         const extrasCampo = s.riscosCampoExtras ?? [];
-        if (gesAvaliacaoQualitativa(s.n)) {
-          // Sigilo de questionário: não expõe percentuais/cargos quando 1..2 resp.,
-          // mas NÃO bloqueia riscos ocupacionais fundamentados por evidências de campo
-          // (nem quando n = 0 respostas no questionário).
-          const rotuloCelula =
-            s.n === 0 ? rotuloGes(s) : `${rotuloGes(s)}\n(funções omitidas por sigilo)`;
+        if (s.n === 0) {
+          const rotuloCelula = rotuloGes(s);
           extrasCampo.forEach((ex) => {
             invBody.push([
               rotuloCelula,
@@ -1163,23 +1159,23 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
           if (extrasCampo.length === 0 && confirmadosDom.length === 0) {
             invBody.push([
               rotuloCelula,
-              s.microEfetivo
-                ? "Avaliação complementar em campo (GES com 1–2 trabalhadores)"
-                : "Avaliação complementar em campo (sem evidência suficiente registrada)",
-              s.microEfetivo
-                ? "Priorizar observação das condições de trabalho, análise da atividade e diálogo com os trabalhadores (escores do questionário omitidos por sigilo)."
-                : "Ausência ou sigilo de escores do questionário (< 3 resp.) não significa ausência de perigo — registrar evidências de observação, entrevista ou análise da atividade.",
+              "Sem respostas no questionário — verificar condições reais em campo",
+              "Sem respostas no questionário neste GES — registrar evidências de observação, entrevista ou análise da atividade.",
               "A definir conforme perigos identificados em campo",
               CONTROLE_PADRAO,
-              "Avaliação complementar necessária.\nSem classificação artificial de P, S ou P×S.",
+              "Sem respostas no questionário.\nSem classificação artificial de P, S ou P×S.",
             ]);
           }
           return;
         }
 
         const supInv = suprimirSubgruposFuncoes(s.funcoes);
-        const funcoesTxt = supInv.nomesVisiveis.join(", ");
-        const gesAtivTxt = funcoesTxt ? `${rotuloGes(s)}\n${funcoesTxt}` : rotuloGes(s);
+        const funcoesTxt = s.n < 3 ? "" : supInv.nomesVisiveis.join(", ");
+        const notaAmostra =
+          s.n < 3
+            ? `\n[Amostra reduzida: ${s.n} resp. — interpretar considerando a limitação da amostra]`
+            : "";
+        const gesAtivTxt = (funcoesTxt ? `${rotuloGes(s)}\n${funcoesTxt}` : rotuloGes(s)) + notaAmostra;
 
         const perigosEmitidosGes = new Set<string>();
         extrasCampo.forEach((ex) => {
@@ -1473,7 +1469,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
           });
         });
 
-        if (gesAvaliacaoQualitativa(s.n)) {
+        if (s.n === 0) {
           const confirmadosDom = s.fatores.filter(
             (f) => f.avaliacaoOcupacionalConfirmada && f.prob !== null && f.riscoConfirmado,
           );

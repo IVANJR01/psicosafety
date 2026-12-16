@@ -422,8 +422,8 @@ describe("revisão técnica dez/2026: auditoria de P, sigilo de GES < 3 e supres
       // GES Apoio (< 3 respostas) aparece nas tabelas (Caracterização, Subsídios PGR e Recomendações) em modo qualitativo, sem cargo individual ou contagem/escore
       expect(conteudoCompleto).not.toContain("FuncaoPequenaGes");
       expect(conteudoNormalizado).toContain("Apoio");
-      expect(conteudoNormalizado).toContain("Grupo reduzido (1–2 trab.) — sigilo no questionário");
-      expect(conteudoNormalizado).toContain("Avaliação complementar (GES com 1–2 trabalhadores)");
+      expect(conteudoNormalizado).toContain("amostra reduzida: 2 resp.; interpretar com cautela");
+      expect(conteudoNormalizado).toContain("Amostra reduzida: 2 resp.");
       expect(conteudoNormalizado).not.toContain("2 respostas — resultado provisório");
       expect(conteudoNormalizado).not.toContain("20 respondentes");
       expect(conteudoCompleto).not.toContain("(15)");
@@ -1267,9 +1267,9 @@ describe("revisão técnica dez/2026: auditoria de P, sigilo de GES < 3 e supres
       // Risco fundamentado por observação/diálogo no GES 01 (1 trabalhador) entra no Inventário com P×S
       expect(pdfTexto).toContain("Observação direta da atividade");
       expect(pdfTexto).toContain("P4 × S4 = 16 (INTOLERÁVEL)");
-      // GES 02 (sem evidência suficiente) não gera classificação artificial
-      expect(pdfTexto).toContain("Avaliação complementar em campo (GES com 1–2 trabalhadores)");
-      expect(pdfTexto).toContain("Sem classificação artificial de P, S ou P×S.");
+      // GES 02 (1 resposta sem evidência de campo) apresenta resultado calculado com ressalva de amostra reduzida e P×S pendente
+      expect(pdfTexto).toContain("Amostra reduzida: 1 resp.");
+      expect(pdfTexto).toContain("Avaliação ocupacional (P×S): Pendente de verificação em campo.");
       // Advertência de baixa participação para GES 03 (20%) identificada como parâmetro metodológico interno (não MTE)
       expect(pdfTexto).toContain(
         "Advertência metodológica interna — baixa participação no questionário (< 50%, parâmetro interno do método, não exigido pelo MTE)",

@@ -143,4 +143,40 @@ describe("Adequação normativa AEP (NR-01 / NR-17 / Guia MTE)", () => {
 
     await expect(gerarRelatorioAEPpdf(ds)).resolves.toBeUndefined();
   });
+
+  it("calcula e apresenta normalmente resultados para 1 resposta, 2 respostas e >= 3 respostas com nota de amostra reduzida", async () => {
+    const r1 = makeResp("r1", "ADM", "ANALISTA", { o1: 1, r1: 2, i1: 1, i2: 5, i3: 5, s1: 4, of1: 1 });
+    const r2 = makeResp("r2", "LOJA", "VENDEDOR", { o1: 3, r1: 3, i1: 3, i2: 3, i3: 3, s1: 3, of1: 1 });
+    const r3 = makeResp("r3", "LOJA", "VENDEDOR", { o1: 3, r1: 3, i1: 3, i2: 3, i3: 3, s1: 3, of1: 1 });
+    const c1 = makeResp("c1", "COSTURA", "COSTUREIRA", { o1: 5, r1: 5, i1: 5, i2: 1, i3: 1, s1: 1, of1: 1 });
+    const c2 = makeResp("c2", "COSTURA", "COSTUREIRA", { o1: 5, r1: 5, i1: 5, i2: 1, i3: 1, s1: 1, of1: 1 });
+    const c3 = makeResp("c3", "COSTURA", "COSTUREIRA", { o1: 5, r1: 5, i1: 5, i2: 1, i3: 1, s1: 1, of1: 1 });
+
+    const ds = buildAepDataset({
+      empresa: null,
+      empresaNome: "M G HOLANDA",
+      setorFiltro: "Todos",
+      campanhaNome: "Campanha 2026",
+      responsavelTecnico: "Técnico SST",
+      respostas: [r1, r2, r3, c1, c2, c3],
+      agruparPorGes: true,
+      gesPorSetor: {
+        "TVPDDK|ADM": "GES 01",
+        "TVPDDK|LOJA": "GES 04",
+        "TVPDDK|COSTURA": "GES 02",
+      },
+    });
+
+    const g1 = ds.setores.find((s) => s.ges === "GES 01")!;
+    const g2 = ds.setores.find((s) => s.ges === "GES 04")!;
+    const g3 = ds.setores.find((s) => s.ges === "GES 02")!;
+    expect(g1.n).toBe(1);
+    expect(g1.fatorPrincipal).not.toBeNull();
+    expect(g2.n).toBe(2);
+    expect(g2.fatorPrincipal).not.toBeNull();
+    expect(g3.n).toBe(3);
+    expect(g3.fatorPrincipal).not.toBeNull();
+
+    await expect(gerarRelatorioAEPpdf(ds)).resolves.toBeUndefined();
+  });
 });
