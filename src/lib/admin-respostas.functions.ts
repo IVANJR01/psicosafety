@@ -12,6 +12,7 @@ import {
   type PainelAdminDados,
 } from "./admin-respostas-server";
 import type { Resposta } from "./respostas";
+import { fetchAllPaginado, filtroRespostasEmpresasPostgrest } from "./supabase-paginacao";
 import { grupoSelecionado, separarPorVersao } from "./versoes-respostas";
 
 /**
@@ -93,39 +94,41 @@ export const getDadosPainelAdmin = createServerFn({ method: "GET" })
 
     const empMap = new Map(empresas.map((e) => [e.id, e]));
 
+    const filtroEmpresas = !ehAdmin ? filtroRespostasEmpresasPostgrest(empresas) : null;
+
     async function fetchAllRespostas() {
-      const pageSize = 1000;
-      const rows: any[] = [];
-      for (let from = 0; ; from += pageSize) {
+      if (!ehAdmin && !filtroEmpresas) return [];
+      return fetchAllPaginado<any>((from, to) => {
         let q = supabaseAdmin
           .from("respostas")
-          .select("id,empresa_id,codigo_empresa,nome_empresa,setor,funcao,answers,created_at,campanha_id,versao_id")
+          .select(
+            "id,empresa_id,codigo_empresa,nome_empresa,setor,funcao,answers,created_at,campanha_id,versao_id",
+          )
           .order("created_at", { ascending: false })
-          .range(from, from + pageSize - 1);
-        if (!ehAdmin) {
-          q = q.in("empresa_id", empIds);
+          .order("id", { ascending: false })
+          .range(from, to);
+        if (!ehAdmin && filtroEmpresas) {
+          q = q.or(filtroEmpresas);
         }
-        const { data, error } = await q;
-        if (error) throw error;
-        const batch = data ?? [];
-        rows.push(...batch);
-        if (batch.length < pageSize) break;
-      }
-      return rows;
+        return q;
+      });
     }
 
-    const [{ data: campRows, error: campErr }, respRows, { data: versoesRows }] =
-      await Promise.all([
+    const [campRows, respRows, { data: versoesRows, error: versoesErr }] = await Promise.all([
+      fetchAllPaginado<any>((from, to) =>
         supabaseAdmin
           .from("campanhas")
           .select("*")
           .in("empresa_id", empIds)
-          .order("created_at", { ascending: false }),
-        fetchAllRespostas(),
-        supabaseAdmin.from("questionario_versoes").select("id,nome,codigo"),
-      ]);
+          .order("created_at", { ascending: false })
+          .order("id", { ascending: false })
+          .range(from, to),
+      ),
+      fetchAllRespostas(),
+      supabaseAdmin.from("questionario_versoes").select("id,nome,codigo"),
+    ]);
 
-    if (campErr) throw campErr;
+    if (versoesErr) throw versoesErr;
 
     const campanhas: CampanhaComEmpresa[] = (campRows ?? []).map((c: any) => {
       const emp = empMap.get(c.empresa_id);

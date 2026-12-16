@@ -983,6 +983,7 @@ export type Database = {
           p_created_at?: string;
           p_funcao: string;
           p_setor: string;
+          p_versao_id?: string | null;
         };
         Returns: string;
       };
@@ -1008,6 +1009,7 @@ export type Database = {
           p_funcao: string;
           p_setor: string;
           p_sig: string;
+          p_versao_id?: string | null;
         };
         Returns: string;
       };
@@ -1017,6 +1019,7 @@ export type Database = {
           p_codigo: string;
           p_funcao: string;
           p_setor: string;
+          p_versao_id?: string | null;
         };
         Returns: string;
       };
@@ -1027,6 +1030,7 @@ export type Database = {
           p_exp?: number;
           p_funcao: string;
           p_setor: string;
+          p_versao_id?: string | null;
         };
         Returns: string;
       };

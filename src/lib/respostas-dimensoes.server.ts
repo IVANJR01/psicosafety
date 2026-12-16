@@ -1,13 +1,29 @@
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import {
+  COPSOQ_II_BR_DIMENSOES_POR_DOMINIO,
   LIKERT_FREQ,
   LIKERT_GRAU,
+  VERSAO_COPSOQ_II_BR_CODIGO,
   type Dimension,
   type LikertOption,
   type Question,
 } from "./copsoq";
 
 export async function carregarDimensoesServidor(versaoId: string): Promise<Dimension[]> {
+  if (versaoId === VERSAO_COPSOQ_II_BR_CODIGO) {
+    return COPSOQ_II_BR_DIMENSOES_POR_DOMINIO;
+  }
+
+  const { data: versaoMeta } = await supabaseAdmin
+    .from("questionario_versoes")
+    .select("codigo")
+    .eq("id", versaoId)
+    .maybeSingle();
+
+  if (versaoMeta?.codigo === VERSAO_COPSOQ_II_BR_CODIGO) {
+    return COPSOQ_II_BR_DIMENSOES_POR_DOMINIO;
+  }
+
   const [dimsRes, qsRes, opsRes] = await Promise.all([
     supabaseAdmin
       .from("questionario_dimensoes")

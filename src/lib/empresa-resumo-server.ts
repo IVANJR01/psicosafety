@@ -33,7 +33,7 @@ export type DimAggResumo = {
   score: number;
   n: number;
   criticidade: ReturnType<typeof criticidadeFromScorePct>;
-  probPreliminar: Nivel;
+  probPreliminar: Nivel | null;
   sevReferencia: Nivel | null;
   classificacaoOcupacionalConfirmada: false;
   semClassificacaoMotivo: MotivoSemClassificacao | null;

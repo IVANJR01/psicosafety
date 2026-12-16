@@ -10,6 +10,14 @@
 // (relatórios, gráficos) continuem usando o array `DIMENSIONS` como antes.
 
 import { supabase } from "@/integrations/supabase/client";
+import {
+  COPSOQ_II_BR_DIMENSOES,
+  COPSOQ_II_BR_DIMENSOES_POR_DOMINIO,
+  ITEM_COPSOQ_BY_CODIGO,
+  VERSAO_COPSOQ_II_BR_CODIGO,
+} from "./copsoq-ii-br";
+
+export * from "./copsoq-ii-br";
 
 export type LikertOption = { value: number; label: string };
 
@@ -303,6 +311,14 @@ async function buscarEstrutura(
 }
 
 const cacheVersoes = new Map<string, Dimension[]>();
+const copsoqIIBrVersionIds = new Set<string>([VERSAO_COPSOQ_II_BR_CODIGO]);
+
+function registrarVersaoConhecida(v?: Pick<VersaoQuestionario, "id" | "codigo"> | null) {
+  if (!v) return;
+  if (v.codigo === VERSAO_COPSOQ_II_BR_CODIGO && v.id) {
+    copsoqIIBrVersionIds.add(v.id);
+  }
+}
 
 /**
  * Estrutura de uma versão específica, SEM mexer no DIMENSIONS global.
@@ -313,16 +329,51 @@ const cacheVersoes = new Map<string, Dimension[]>();
  * estrutura em vez de instalá-la.
  */
 export async function dimensoesDaVersao(versaoId: string): Promise<Dimension[]> {
+  if (ehVersaoCopsoqIIBr(versaoId)) {
+    return COPSOQ_II_BR_DIMENSOES_POR_DOMINIO;
+  }
   const emCache = cacheVersoes.get(versaoId);
   if (emCache) return emCache;
+
+  // Se `versaoId` for o UUID da versão `copsoq-ii-br-v1` cadastrada no banco,
+  // resolve pelo catálogo de versões para preservar escalas 0–4 / 0–3 e ordem
+  // imutável (CC BY-NC-ND 4.0), sem converter para `LIKERT_FREQ` (1–5).
+  try {
+    const versoes = await listarVersoes();
+    const alvo = versoes.find((v) => v.id === versaoId);
+    if (alvo && ehVersaoCopsoqIIBr(alvo)) {
+      cacheVersoes.set(versaoId, COPSOQ_II_BR_DIMENSOES_POR_DOMINIO);
+      return COPSOQ_II_BR_DIMENSOES_POR_DOMINIO;
+    }
+  } catch {
+    // Ambientes sem `questionario_versoes` seguem para `buscarEstrutura`.
+  }
+
   const dims = await buscarEstrutura(versaoId, false);
   cacheVersoes.set(versaoId, dims);
   return dims;
 }
 
+export function ehVersaoCopsoqIIBr(
+  versao?: Pick<VersaoQuestionario, "id" | "codigo"> | string | null,
+): boolean {
+  if (!versao) return false;
+  if (typeof versao === "string") {
+    return versao === VERSAO_COPSOQ_II_BR_CODIGO || copsoqIIBrVersionIds.has(versao);
+  }
+  registrarVersaoConhecida(versao);
+  return versao.codigo === VERSAO_COPSOQ_II_BR_CODIGO || versao.id === VERSAO_COPSOQ_II_BR_CODIGO;
+}
+
 export type VersaoQuestionario = { id: string; nome: string; codigo: string; vigente: boolean };
 
+let versaoVigenteAtual: VersaoQuestionario | null = null;
 let versoesPromise: Promise<VersaoQuestionario[]> | null = null;
+
+/** Retorna a versão vigente identificada para exibir claramente ao respondente e nos relatórios. */
+export function versaoVigenteInfo(): VersaoQuestionario | null {
+  return versaoVigenteAtual;
+}
 
 /** Versões cadastradas do instrumento (para rotular os grupos de respostas). */
 export function listarVersoes(): Promise<VersaoQuestionario[]> {
@@ -335,7 +386,9 @@ export function listarVersoes(): Promise<VersaoQuestionario[]> {
         versoesPromise = null;
         throw error;
       }
-      return (data ?? []) as VersaoQuestionario[];
+      const list = (data ?? []) as VersaoQuestionario[];
+      list.forEach(registrarVersaoConhecida);
+      return list;
     })();
   }
   return versoesPromise;
@@ -362,10 +415,35 @@ export async function loadDimensions(force = false, versaoId?: string): Promise<
       if (!versao) {
         const { data } = await supabase
           .from("questionario_versoes")
-          .select("id")
+          .select("id,nome,codigo,vigente")
           .eq("vigente", true)
           .maybeSingle();
-        versao = data?.id ?? null;
+        if (data) {
+          versao = data.id;
+          versaoVigenteAtual = data as VersaoQuestionario;
+          registrarVersaoConhecida(versaoVigenteAtual);
+        }
+      } else if (versao === VERSAO_COPSOQ_II_BR_CODIGO) {
+        versaoVigenteAtual = {
+          id: VERSAO_COPSOQ_II_BR_CODIGO,
+          nome: "COPSOQ II-Br (versão curta brasileira)",
+          codigo: VERSAO_COPSOQ_II_BR_CODIGO,
+          vigente: true,
+        };
+      } else {
+        try {
+          const versoes = await listarVersoes();
+          const alvo = versoes.find((v) => v.id === versao);
+          if (alvo) versaoVigenteAtual = alvo;
+        } catch {
+          // Segue sem metadado de catálogo.
+        }
+      }
+
+      if (ehVersaoCopsoqIIBr(versaoVigenteAtual) || ehVersaoCopsoqIIBr(versao)) {
+        applyDimensions(COPSOQ_II_BR_DIMENSOES_POR_DOMINIO);
+        loaded = true;
+        return DIMENSIONS;
       }
 
       const next = await buscarEstrutura(versao, true);
@@ -438,17 +516,34 @@ export function perguntasIndicadorPrincipal(
 
 /** Média de risco (0–100) sobre um conjunto específico de perguntas, ou `null` sem resposta. */
 export function escorePerguntasOuNulo(
-  questions: ReadonlyArray<Pick<Question, "id" | "reverse">>,
+  questions: ReadonlyArray<Pick<Question, "id" | "reverse"> & Partial<Pick<Question, "scale">>>,
   answers: Answers,
 ): number | null {
   const vals = questions
     .map((q) => {
       const v = answers[q.id];
+      if (typeof v !== "number" || !Number.isFinite(v)) return null;
+      const scaleValues =
+        q.scale?.map((o) => o.value).filter((n) => typeof n === "number" && Number.isFinite(n)) ??
+        [];
+      const minScale = scaleValues.length > 0 ? Math.min(...scaleValues) : 1;
+      const maxScale = scaleValues.length > 0 ? Math.max(...scaleValues) : 5;
+      const itemOficial = minScale === 0 ? ITEM_COPSOQ_BY_CODIGO.get(q.id) : undefined;
+      if (itemOficial) {
+        if (itemOficial.direcaoPontuacao === "sem_pontuacao_registro_ocorrencia") return null;
+        if (maxScale <= 0) return null;
+        const clamped = Math.max(0, Math.min(maxScale, v));
+        const risk =
+          itemOficial.direcaoPontuacao === "maior_ponto_menor_risco"
+            ? maxScale - clamped
+            : clamped;
+        return (risk / maxScale) * 100;
+      }
       if (!v) return null;
       const risk = q.reverse ? 6 - v : v;
       return ((risk - 1) / 4) * 100;
     })
-    .filter((x): x is number => x !== null);
+    .filter((x): x is number => x !== null && Number.isFinite(x));
   if (!vals.length) return null;
   return Math.round(vals.reduce((a, b) => a + b, 0) / vals.length);
 }
@@ -525,6 +620,292 @@ export function dimensionRiskScoreOuNulo(dim: Dimension, answers: Answers): numb
 /** Igual a `dimensionRiskScoreOuNulo`, com 0 no lugar de "não respondeu". Não use em médias. */
 export function dimensionRiskScore(dim: Dimension, answers: Answers): number {
   return dimensionRiskScoreOuNulo(dim, answers) ?? 0;
+}
+
+export function ehDimensaoPersonalidadeComplementar(
+  dim: Pick<Dimension, "id"> & { title?: string },
+): boolean {
+  const id = normTextoCopsoq(dim.id);
+  const title = normTextoCopsoq(dim.title ?? "");
+  return id === "personalidade" || title.includes("personalidade") || id === "autoeficacia";
+}
+
+export type ResultadoPontuacaoCopsoqOficial = {
+  valido: boolean;
+  /** Média na escala padronizada COPSOQ 0–100 (null se ausente além do limite). */
+  score0a100: number | null;
+  /** Média equivalente na escala Likert 1–5 (null se ausente além do limite). */
+  media1a5: number | null;
+  respondidas: number;
+  totalItens: number;
+  motivoInvalido: string | null;
+  /**
+   * Indica se a regra de corte para itens ausentes (`>= 50%`) é uma regra interna
+   * do PsicoSafety (true), visto que Sato et al. (2026) e Gonçalves (2019) não
+   * publicam esse corte nas fontes acessíveis.
+   */
+  regraInternaAusentes: boolean;
+  /** Esclarecimento metodológico sobre o método de escore utilizado. */
+  observacaoMetodologica: string;
+};
+
+const OBSERVACAO_ESCORE_INTERNO =
+  "Cálculo interno por média linear (0–100 e 1–5) aplicável ao instrumento interno-v1. Não equivale ao método oficial por soma de pontos e cortes específicos do COPSOQ II-Br (Sato et al., 2026, Quadro 3 e Tabela 1); regra >= 50% de itens válidos é regra interna do PsicoSafety.";
+
+/**
+ * Flag de validação integral do modelo COPSOQ II-Br no código (`copsoq-ii-br-v1`),
+ * alterada para `true` após conferência integral nas fontes primárias (Gonçalves, 2019;
+ * Gonçalves et al., 2021; Sato et al., 2026) e aprovação de todos os testes de fronteira.
+ */
+export const COPSOQ_II_BR_IMPLEMENTACAO_CONCLUIDA = true as const;
+
+export type CategoriaTabela1Copsoq = "Seguro" | "Atenção" | "Risco";
+
+export type RegraDimensaoTabela1Copsoq =
+  | {
+      id: string;
+      nome: string;
+      totalItens: number;
+      escalaSoma: readonly [number, number];
+      invertida: boolean;
+      semClassificacaoSemaforo?: false;
+      /** Intervalos fechados [min, max] conferidos diretamente na Tabela 1 (Sato et al., 2026). */
+      faixas: {
+        seguro: readonly [number, number];
+        atencao: readonly [number, number] | null;
+        risco: readonly [number, number];
+      };
+      fonteVerificada: string;
+    }
+  | {
+      id:
+        | "comportamentos_ofensivos"
+        | "atencao_sexual_indesejada"
+        | "ameacas_violencia"
+        | "violencia_fisica"
+        | "bullying";
+      nome: string;
+      totalItens: number;
+      escalaSoma?: undefined;
+      invertida?: undefined;
+      /** Quadro 3 / Tabela 1 (Sato et al., 2026): não há classificação semafórica por soma. */
+      semClassificacaoSemaforo: true;
+      motivoSemSemaforo: string;
+      fonteVerificada: string;
+    };
+
+const MOTIVO_SEM_SEMAFORO_OFENSIVOS =
+  "Quadro 3 / Tabela 1 (Sato et al., 2026): ocorrências registradas de forma protegida, sem classificação Seguro/Atenção/Risco por soma; requerem acolhimento imediato, canal protegido e prevenção.";
+
+/**
+ * Regras completas das 23 dimensões da Tabela 1 e Quadro 3 de Sato et al. (2026),
+ * derivadas diretamente de `COPSOQ_II_BR_DIMENSOES` (mais aliases compatíveis).
+ */
+export const LIMITES_TABELA1_CONFERIDOS_COPSOQ_II_BR: Record<
+  string,
+  RegraDimensaoTabela1Copsoq
+> = (() => {
+  const mapa: Record<string, RegraDimensaoTabela1Copsoq> = {};
+  for (const dim of COPSOQ_II_BR_DIMENSOES) {
+    if (dim.semClassificacaoSemaforo) {
+      mapa[dim.id] = {
+        id: dim.id,
+        nome: dim.titulo,
+        totalItens: dim.codigosItens.length,
+        semClassificacaoSemaforo: true,
+        motivoSemSemaforo: MOTIVO_SEM_SEMAFORO_OFENSIVOS,
+        fonteVerificada: "Sato et al. (2026), RBSO — Quadro 3 e Tabela 1",
+      };
+    } else {
+      mapa[dim.id] = {
+        id: dim.id,
+        nome: dim.titulo,
+        totalItens: dim.codigosItens.length,
+        escalaSoma: dim.escalaSoma,
+        invertida: dim.direcaoPontuacao === "maior_ponto_menor_risco",
+        faixas: dim.faixas,
+        fonteVerificada: "Sato et al. (2026), RBSO — Tabela 1",
+      };
+    }
+  }
+  // Aliases de compatibilidade
+  mapa.conflito_trabalho_familia = mapa.conflitos_trabalho_familia;
+  mapa.comportamentos_ofensivos = {
+    id: "comportamentos_ofensivos",
+    nome: "Comportamentos ofensivos",
+    totalItens: 4,
+    semClassificacaoSemaforo: true,
+    motivoSemSemaforo: MOTIVO_SEM_SEMAFORO_OFENSIVOS,
+    fonteVerificada: "Sato et al. (2026), RBSO — Quadro 3 e Tabela 1",
+  };
+  return mapa;
+})();
+
+export type ResultadoClassificacaoTabela1 =
+  | {
+      status: "classificado";
+      dimId: string;
+      soma: number;
+      categoria: CategoriaTabela1Copsoq;
+      fonte: string;
+    }
+  | {
+      status: "sem_classificacao_semaforo";
+      dimId: string;
+      motivo: string;
+      fonte: string;
+    }
+  | {
+      status: "soma_incompleta";
+      dimId: string;
+      motivo: string;
+    }
+  | {
+      status: "pendente_verificacao_tabela1";
+      dimId: string;
+      motivo: string;
+    };
+
+/**
+ * Classifica uma dimensão oficial do COPSOQ II-Br exclusivamente por soma de pontos
+ * segundo os cortes específicos da Tabela 1 de Sato et al. (2026).
+ * - Recusa somas incompletas (quando `itensRespondidos < totalItens`), sem regra universal de 50%.
+ * - Recusa classificação semafórica para `comportamentos_ofensivos` e suas 4 dimensões.
+ * - Trata `satisfacao_trabalho` sem categoria intermediária (`atencao: null`).
+ */
+export function classificarSomaDimensaoCopsoqIIBr(
+  dimId: string,
+  soma: number,
+  itensRespondidos: number,
+  totalItens: number,
+): ResultadoClassificacaoTabela1 {
+  const regra = LIMITES_TABELA1_CONFERIDOS_COPSOQ_II_BR[dimId];
+  if (!regra) {
+    return {
+      status: "pendente_verificacao_tabela1",
+      dimId,
+      motivo:
+        "Dimensão não encontrada no catálogo oficial da Tabela 1 de Sato et al. (2026); não utilizar percentuais genéricos.",
+    };
+  }
+
+  if (regra.semClassificacaoSemaforo) {
+    return {
+      status: "sem_classificacao_semaforo",
+      dimId,
+      motivo: regra.motivoSemSemaforo,
+      fonte: regra.fonteVerificada,
+    };
+  }
+
+  if (itensRespondidos < regra.totalItens || totalItens !== regra.totalItens) {
+    return {
+      status: "soma_incompleta",
+      dimId,
+      motivo: `A pontuação oficial por soma exige todos os ${regra.totalItens} itens válidos da dimensão (${itensRespondidos}/${regra.totalItens} informados); não há regra oficial de imputação de >= 50% em Sato et al. (2026).`,
+    };
+  }
+
+  const [minEscala, maxEscala] = regra.escalaSoma;
+  if (!Number.isFinite(soma) || soma < minEscala || soma > maxEscala) {
+    return {
+      status: "soma_incompleta",
+      dimId,
+      motivo: `Soma ${soma} fora do intervalo válido [${minEscala}, ${maxEscala}] para ${regra.nome}.`,
+    };
+  }
+
+  const inRange = (val: number, faixa: readonly [number, number] | null) =>
+    faixa !== null && val >= faixa[0] && val <= faixa[1];
+  let categoria: CategoriaTabela1Copsoq = "Risco";
+  if (inRange(soma, regra.faixas.seguro)) categoria = "Seguro";
+  else if (inRange(soma, regra.faixas.atencao)) categoria = "Atenção";
+  else if (inRange(soma, regra.faixas.risco)) categoria = "Risco";
+
+  return {
+    status: "classificado",
+    dimId,
+    soma,
+    categoria,
+    fonte: regra.fonteVerificada,
+  };
+}
+
+/**
+ * Pontuação do instrumento interno (`interno-v1`) por média linear:
+ * - Cada item na escala `min..max` (padrão 1..5) é convertido linearmente para 0–100.
+ * - A inversão é aplicada exclusivamente nos itens marcados com `reverse: true`.
+ * - Regra interna de completude (`>= 50%` dos itens respondidos): adotada pelo PsicoSafety
+ *   para o questionário interno; não corresponde a regra validada de ausentes no
+ *   COPSOQ II-Br por soma de pontos (Sato et al., 2026).
+ */
+export function pontuarDimensaoCopsoqOficial(
+  dim: Pick<Dimension, "id" | "questions"> & { title?: string },
+  answers: Answers,
+  opcoes?: { ignorarFiltroPrincipal?: boolean },
+): ResultadoPontuacaoCopsoqOficial {
+  const itens = opcoes?.ignorarFiltroPrincipal
+    ? [...dim.questions]
+    : perguntasIndicadorPrincipal(dim);
+  const totalItens = itens.length;
+  if (totalItens === 0) {
+    return {
+      valido: false,
+      score0a100: null,
+      media1a5: null,
+      respondidas: 0,
+      totalItens: 0,
+      motivoInvalido: "Dimensão sem itens configurados.",
+      regraInternaAusentes: true,
+      observacaoMetodologica: OBSERVACAO_ESCORE_INTERNO,
+    };
+  }
+
+  const escores100: number[] = [];
+  const escores1a5: number[] = [];
+  for (const q of itens) {
+    const raw = answers[q.id];
+    if (typeof raw !== "number" || !Number.isFinite(raw)) continue;
+    const valoresEscala = (q.scale ?? []).map((s) => s.value);
+    const minVal = valoresEscala.length > 0 ? Math.min(...valoresEscala) : 1;
+    const maxVal = valoresEscala.length > 0 ? Math.max(...valoresEscala) : 5;
+    if (raw < minVal || raw > maxVal || maxVal === minVal) continue;
+    const base100 = ((raw - minVal) / (maxVal - minVal)) * 100;
+    const final100 = q.reverse ? 100 - base100 : base100;
+    const base1a5 = 1 + (final100 / 100) * 4;
+    escores100.push(final100);
+    escores1a5.push(base1a5);
+  }
+
+  const respondidas = escores100.length;
+  if (respondidas === 0 || respondidas * 2 < totalItens) {
+    return {
+      valido: false,
+      score0a100: null,
+      media1a5: null,
+      respondidas,
+      totalItens,
+      motivoInvalido:
+        respondidas === 0
+          ? "Nenhuma resposta válida informada para esta dimensão."
+          : `Respostas insuficientes pela regra interna (${respondidas}/${totalItens}; mínimo interno >= 50% dos itens).`,
+      regraInternaAusentes: true,
+      observacaoMetodologica: OBSERVACAO_ESCORE_INTERNO,
+    };
+  }
+
+  const media100 = escores100.reduce((a, b) => a + b, 0) / respondidas;
+  const media1a5Raw = escores1a5.reduce((a, b) => a + b, 0) / respondidas;
+  return {
+    valido: true,
+    score0a100: Math.round(media100 * 10) / 10,
+    media1a5: Math.round(media1a5Raw * 100) / 100,
+    respondidas,
+    totalItens,
+    motivoInvalido: null,
+    regraInternaAusentes: true,
+    observacaoMetodologica: OBSERVACAO_ESCORE_INTERNO,
+  };
 }
 
 export function riskLabel(score: number): { label: string; color: string } {

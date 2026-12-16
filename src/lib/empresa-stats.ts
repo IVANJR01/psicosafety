@@ -100,7 +100,6 @@ export function riscoDaDimensao(dim: DimRef, scorePct: number) {
  */
 export function triagemDaDimensao(dim: DimRef, scorePct: number) {
   const criticidade = criticidadeFromScorePct(scorePct);
-  const probPreliminar = probFromScore(scorePct);
   const sevReferencia = severidadeEfetiva(dim);
   const status =
     sevReferencia === null
@@ -108,7 +107,7 @@ export function triagemDaDimensao(dim: DimRef, scorePct: number) {
       : `Triagem ${criticidade.label} — P×S pendente em campo`;
   return {
     ...criticidade,
-    probPreliminar,
+    probPreliminar: null as Nivel | null,
     sevReferencia,
     avaliacaoOcupacionalConfirmada: false as const,
     status,
@@ -161,15 +160,15 @@ export type DimAgg = {
   score: number;
   /** Faixa de triagem psicossocial do questionário (BAIXO / MÉDIO / ALTO). */
   criticidade: ReturnType<typeof criticidadeFromScorePct>;
-  /** Faixa preliminar P1–P5 (triagem do questionário, não é P ocupacional definitivo). */
-  probPreliminar: Nivel;
+  /** Sem avaliação em campo, P não é atribuída pelo questionário (`null`). */
+  probPreliminar: Nivel | null;
   /** Severidade de referência metodológica (condicionada à confirmação do perigo em campo). */
   sevReferencia: Nivel | null;
   /** Indica explicitamente que P×S ocupacional não foi confirmado apenas pelo questionário. */
   classificacaoOcupacionalConfirmada: false;
   severidade: Severidade;
-  /** @deprecated Simulação preliminar da matriz; não apresentar como P×S definitivo do PGR. */
-  prob: Nivel;
+  /** @deprecated Sem avaliação em campo, permanece `null`. */
+  prob: Nivel | null;
   /** @deprecated Alias de `sevReferencia`. */
   sev: Nivel | null;
   /** @deprecated Simulação preliminar P×S; não apresentar como P×S definitivo do PGR. */
@@ -188,18 +187,18 @@ export function aggregateDimensions(respostas: Resposta[], dimensoes: Dimension[
       .filter((v): v is number => v !== null);
     const score = scores.length ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length) : 0;
     const sev = severidadeEfetiva(d);
-    const prob = probFromScore(score);
     return {
       dim: d,
       score,
       criticidade: criticidadeFromScorePct(score),
-      probPreliminar: prob,
+      probPreliminar: null,
       sevReferencia: sev,
       classificacaoOcupacionalConfirmada: false,
       severidade: severidadeFromScore(score),
-      prob,
+      prob: null,
       sev,
-      risco: classifyRisco(prob, sev),
+      // Sem avaliação ocupacional confirmada em campo, não há classificação P×S definitiva.
+      risco: classifyRisco(1, null),
       n: scores.length,
     };
   });

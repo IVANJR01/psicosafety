@@ -4,6 +4,7 @@ import Stripe from "stripe";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { getRequestHost } from "@tanstack/react-start/server";
+import { validarCheckoutElegibilidade } from "./plan-limits-server";
 
 function stripeClient() {
   const key = process.env.STRIPE_SECRET_KEY;
@@ -43,20 +44,40 @@ export const createCheckoutSession = createServerFn({ method: "POST" })
     const { userId } = context;
     const stripe = stripeClient();
 
-    const { data: plan } = await supabaseAdmin
-      .from("plans" as any)
-      .select("*")
-      .eq("id", data.planId)
-      .maybeSingle();
-    if (!plan || !(plan as any).stripe_price_id) {
-      throw new Error("Plano sem stripe_price_id configurado. Avise o administrador.");
+    const [{ data: plan }, { data: profile }] = await Promise.all([
+      supabaseAdmin
+        .from("plans" as any)
+        .select("*")
+        .eq("id", data.planId)
+        .maybeSingle(),
+      supabaseAdmin
+        .from("profiles")
+        .select("email, account_type, status, stripe_customer_id, stripe_subscription_id")
+        .eq("user_id", userId)
+        .maybeSingle(),
+    ]);
+
+    let stripeSubscriptionStatus: string | null = null;
+    const subId = (profile as any)?.stripe_subscription_id as string | null | undefined;
+    if (subId) {
+      try {
+        const sub = await stripe.subscriptions.retrieve(subId);
+        stripeSubscriptionStatus = sub.status ?? null;
+      } catch (err: any) {
+        if (err?.code !== "resource_missing" && err?.statusCode !== 404) {
+          throw err;
+        }
+      }
     }
 
-    const { data: profile } = await supabaseAdmin
-      .from("profiles")
-      .select("email, stripe_customer_id")
-      .eq("user_id", userId)
-      .maybeSingle();
+    const elegibilidade = validarCheckoutElegibilidade({
+      plan: plan as any,
+      profile: profile as any,
+      stripeSubscriptionStatus,
+    });
+    if (!elegibilidade.ok) {
+      throw new Error(elegibilidade.motivo);
+    }
 
     let customerId = (profile as any)?.stripe_customer_id as string | null;
     if (!customerId) {

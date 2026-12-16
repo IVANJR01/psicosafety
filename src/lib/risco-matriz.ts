@@ -57,6 +57,7 @@ export const SEVERIDADE_DIM: Record<string, Nivel> = {
   seguranca: 4,
   reconhecimento: 4,
   justica: 4,
+  valores: 4,
 };
 
 /**
@@ -86,16 +87,19 @@ const ALIASES_DOMINIO: Record<string, readonly string[]> = {
   relacoes: [
     "relacoes",
     "relacoes_sociais",
+    "relacoes_interpessoais",
     "relacoes_lideranca",
     "relacoes_sociais_lideranca",
     "relacoes_sociais_e_lideranca",
   ],
   interface: ["interface", "interface_trabalho_individuo", "interface_trabalho_vida"],
   saude: ["saude", "saude_bem_estar", "saude_e_bem_estar", "bem_estar"],
+  personalidade: ["personalidade", "autoeficacia", "auto_eficacia"],
   ofensivos: ["ofensivos", "comportamentos_ofensivos"],
   seguranca: ["seguranca"],
   reconhecimento: ["reconhecimento"],
   justica: ["justica", "justica_organizacional"],
+  valores: ["valores", "valores_do_local_de_trabalho", "valores_local_trabalho"],
 };
 
 const normalizarSlug = (v: string) =>
@@ -137,7 +141,7 @@ export function severidadeDaDimensao(dimId: string): Nivel | null {
  * ocupacional (decisão do responsável técnico — nomenclatura do Guia MTE).
  * Não têm S, não geram linha de inventário nem de plano.
  */
-const DOMINIOS_DESCRITIVOS = new Set(["saude"]);
+const DOMINIOS_DESCRITIVOS = new Set(["saude", "personalidade"]);
 
 export function dominioDescritivo(dimId: string): boolean {
   const c = dimensaoCanonica(dimId);
@@ -164,6 +168,16 @@ export const ITENS_INTERFACE_SOBRECARGA: ReadonlyArray<{ codigo: string; texto: 
   {
     codigo: "i3",
     texto: "Você sente que o trabalho exige tempo que faria falta para a vida pessoal?",
+  },
+  {
+    codigo: "14A",
+    texto:
+      "Você sente que o seu trabalho consome tanto sua energia que ele tem um efeito negativo na sua vida particular?",
+  },
+  {
+    codigo: "14B",
+    texto:
+      "Você sente que o seu trabalho ocupa tanto tempo que ele tem um efeito negativo na sua vida particular?",
   },
 ];
 
@@ -258,6 +272,158 @@ export const NOTA_TRIAGEM_PRELIMINAR =
   "(0–49% BAIXO · 50–79% MÉDIO · 80–100% ALTO). A probabilidade ocupacional (P), a severidade " +
   "confirmada (S) e a classificação P×S definitiva dependem da avaliação em campo das exigências " +
   "reais da atividade, controles existentes e confirmação dos perigos (NR-01 item 1.5.4 / Guia MTE).";
+
+/**
+ * Critérios internos de Probabilidade (P1–P5) para avaliação ocupacional (Parte 7).
+ * Metodologia interna da organização compatível com a NR-01 — NÃO constitui
+ * escala numérica imposta pelo MTE e NÃO deve ser derivada do % do questionário.
+ */
+export const CRITERIOS_PROBABILIDADE_INTERNA: Readonly<
+  Record<
+    Nivel,
+    {
+      nivel: Nivel;
+      titulo: string;
+      criterio: string;
+    }
+  >
+> = {
+  1: {
+    nivel: 1,
+    titulo: "P1 — Muito baixa",
+    criterio:
+      "Exposição eventual ou controlada, com exigências organizacionais compatíveis e medidas de prevenção implementadas e comprovadamente eficazes.",
+  },
+  2: {
+    nivel: 2,
+    titulo: "P2 — Baixa",
+    criterio:
+      "Exposição pontual ou intermitente de baixa intensidade, com controles existentes implementados que mitigam significativamente a ocorrência de falhas.",
+  },
+  3: {
+    nivel: 3,
+    titulo: "P3 — Média",
+    criterio:
+      "Exposição intermitente ou recorrente às exigências identificadas, com controles parcialmente implementados ou sem comprovação plena de eficácia.",
+  },
+  4: {
+    nivel: 4,
+    titulo: "P4 — Alta",
+    criterio:
+      "Exposição habitual na rotina de trabalho, com exigências elevadas e controles ausentes, insuficientes ou com falhas identificadas.",
+  },
+  5: {
+    nivel: 5,
+    titulo: "P5 — Muito alta",
+    criterio:
+      "Exposição contínua e intensa às exigências críticas, sem controles eficazes ou com exposição grave evidenciada em campo.",
+  },
+};
+
+/**
+ * Escala detalhada de Severidade (S1–S5 — Parte 8).
+ * Vinculada exclusivamente à magnitude das consequências plausíveis do perigo:
+ * não depende da quantidade de respondentes, do % do questionário nem de controles.
+ */
+export const ESCALA_SEVERIDADE_DETALHADA: Readonly<
+  Record<
+    Nivel,
+    {
+      nivel: Nivel;
+      titulo: string;
+      descritor: string;
+    }
+  >
+> = {
+  1: {
+    nivel: 1,
+    titulo: "S1 — Leve",
+    descritor:
+      "Desconforto transitório ou incômodo organizacional leve, sem repercussão clínica relevante nem afastamento.",
+  },
+  2: {
+    nivel: 2,
+    titulo: "S2 — Moderada",
+    descritor:
+      "Fadiga mental moderada ou desgaste reversível com ajustes organizacionais, sem incapacidade funcional.",
+  },
+  3: {
+    nivel: 3,
+    titulo: "S3 — Significativa",
+    descritor:
+      "Estresse ocupacional persistente ou agravo funcional reversível com potencial de afastamento temporário.",
+  },
+  4: {
+    nivel: 4,
+    titulo: "S4 — Grave",
+    descritor:
+      "Transtorno mental relacionado ao trabalho, DORT ou agravo com afastamento prolongado ou impacto severo à saúde.",
+  },
+  5: {
+    nivel: 5,
+    titulo: "S5 — Muito grave",
+    descritor:
+      "Adoecimento grave com incapacidade permanente, evento traumático severo ou violência de alto impacto à integridade.",
+  },
+};
+
+export type ClassificacaoRiscoCompleta = {
+  /** Risco inerente estimado sem considerar os controles existentes. */
+  riscoSemControles: ReturnType<typeof classifyRisco> | null;
+  /** Risco atual considerando os controles existentes verificados e sua eficácia. */
+  riscoAtual: ReturnType<typeof classifyRisco>;
+  /** Risco residual projetado após novas medidas (quando aplicável). */
+  riscoResidual: ReturnType<typeof classifyRisco> | null;
+  inconsistencias: string[];
+};
+
+/**
+ * Calcula risco sem controles, risco atual e risco residual mantendo
+ * integridade entre P, S e a eficácia comprovada dos controles existentes.
+ */
+export function classificarRiscoCompleto(params: {
+  probSemControles?: Nivel | null;
+  probAtual: Nivel;
+  sev: Nivel;
+  probResidual?: Nivel | null;
+  sevResidual?: Nivel | null;
+  permiteReducaoPorControles?: boolean;
+}): ClassificacaoRiscoCompleta {
+  const inconsistencias: string[] = [];
+  const riscoAtual = classifyRisco(params.probAtual, params.sev);
+  const riscoSemControles = params.probSemControles
+    ? classifyRisco(params.probSemControles, params.sev)
+    : null;
+  const riscoResidual =
+    params.probResidual != null
+      ? classifyRisco(params.probResidual, params.sevResidual ?? params.sev)
+      : null;
+
+  if (
+    params.probSemControles != null &&
+    params.probAtual < params.probSemControles &&
+    params.permiteReducaoPorControles === false
+  ) {
+    inconsistencias.push(
+      "Probabilidade atual inferior à probabilidade sem controles sem nenhum controle implementado/comprovado.",
+    );
+  }
+  if (
+    params.sevResidual != null &&
+    params.sevResidual < params.sev
+  ) {
+    inconsistencias.push(
+      "A severidade potencial do dano não deve ser reduzida apenas pela existência de controles administrativos ou organizacionais.",
+    );
+  }
+
+  return {
+    riscoSemControles,
+    riscoAtual,
+    riscoResidual,
+    inconsistencias,
+  };
+}
 
 /**
  * Criticidade psicossocial do questionário (triagem em 3 faixas, idêntica à seção 06 do AEP):
@@ -364,32 +530,40 @@ import type { DIMENSIONS } from "./copsoq";
 export type ApuLinha = {
   dim: (typeof DIMENSIONS)[number];
   score: number;
-  prob: Nivel;
+  prob: Nivel | null;
   sev: Nivel | null;
   risco: ReturnType<typeof classifyRisco>;
+  avaliacaoOcupacionalConfirmada: boolean;
   n: number;
 };
 
 /**
- * Linha da apuração (telas do admin). `n` = respostas válidas DO DOMÍNIO, não
- * do GES: a tela usava o total do GES e um domínio sem nenhuma resposta saía
- * como 0% → P1 × S4 = TOLERÁVEL.
+ * Linha da apuração (telas do admin). `n` = respostas válidas DO DOMÍNIO.
+ * Sem avaliação ocupacional confirmada em campo, `prob` permanece `null` e
+ * `risco` permanece como "Avaliação pendente" (não converte % em P).
  */
 export function linhaApuracao(
   dim: (typeof DIMENSIONS)[number],
   score: number,
   nResp: number,
+  avaliacaoConfirmada?: { prob: Nivel; sev?: Nivel | null },
 ): ApuLinha {
-  const sev = severidadeEfetiva(dim);
-  const prob = probFromScorePct(score);
-  return { dim, score, prob, sev, risco: classifyRisco(prob, sev), n: nResp };
+  const confirmada = Boolean(avaliacaoConfirmada);
+  const sev =
+    confirmada && avaliacaoConfirmada?.sev !== undefined
+      ? avaliacaoConfirmada.sev
+      : severidadeEfetiva(dim);
+  const prob = confirmada && avaliacaoConfirmada ? avaliacaoConfirmada.prob : null;
+  const risco = confirmada && prob !== null ? classifyRisco(prob, sev) : classifyRisco(1, null);
+  return { dim, score, prob, sev, risco, avaliacaoOcupacionalConfirmada: confirmada, n: nResp };
 }
 
-/** Textos das células da apuração: sem respostas e pendente não viram faixa. */
+/** Textos das células da apuração: sem respostas e pendente não viram faixa nem P×S. */
 export function celulasApuracao(l: ApuLinha): {
   pct: string;
   p: string;
   s: string;
+  sRef: string;
   nivel: string;
   semRespostas: boolean;
   pendente: boolean;
@@ -399,6 +573,7 @@ export function celulasApuracao(l: ApuLinha): {
       pct: "Sem respostas",
       p: "—",
       s: "—",
+      sRef: "—",
       nivel: "—",
       semRespostas: true,
       pendente: false,
@@ -408,15 +583,17 @@ export function celulasApuracao(l: ApuLinha): {
       pct: `${l.score}%`,
       p: "—",
       s: "—",
+      sRef: "—",
       nivel: rotuloSemClassificacao(l.dim),
       semRespostas: false,
       pendente: true,
     };
   return {
     pct: `${l.score}%`,
-    p: String(l.prob),
-    s: String(l.sev),
-    nivel: l.risco.label,
+    p: l.avaliacaoOcupacionalConfirmada && l.prob !== null ? String(l.prob) : "—",
+    s: l.avaliacaoOcupacionalConfirmada && l.sev !== null ? String(l.sev) : "—",
+    sRef: String(l.sev),
+    nivel: l.avaliacaoOcupacionalConfirmada ? l.risco.label : "Pendente em campo",
     semRespostas: false,
     pendente: false,
   };
@@ -424,6 +601,8 @@ export function celulasApuracao(l: ApuLinha): {
 
 export type LinhaSetor = {
   setor: string;
+  ges?: string | null;
+  setorBruto?: string;
   n: number;
   porDim: {
     dimId: string;

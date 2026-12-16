@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -14,9 +14,32 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
-import { Plus, Trash2, Save, Loader2, ClipboardList, ChevronDown, ChevronUp, Download, FileText } from "lucide-react";
+import {
+  Plus,
+  Trash2,
+  Save,
+  Loader2,
+  ClipboardList,
+  ChevronDown,
+  ChevronUp,
+  Download,
+  FileText,
+  Lock,
+  ShieldCheck,
+} from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { loadDimensions } from "@/lib/copsoq";
+import {
+  FILTRO_VERSAO_SEM_VERSAO,
+  assertMutacaoPermitidaVersao,
+  construirVisualizacaoOficialCopsoqIIBr,
+  escolherVersaoInicialAdmin,
+  filtrarDimensoesPorVersao,
+  filtrarPerguntasPorVersao,
+  montarExportacaoOficialCopsoqIIBr,
+  montarOpcoesVersaoAdmin,
+  versaoEhProtegidaCopsoqIIBr,
+} from "@/lib/questionario-admin";
 import {
   baixarCsvQuestionario,
   gerarPdfQuestionario,
@@ -59,6 +82,7 @@ function QuestionarioAdmin() {
   const [pergs, setPergs] = useState<Perg[]>([]);
   const [opcs, setOpcs] = useState<Opc[]>([]);
   const [versoes, setVersoes] = useState<VersaoExport[]>([]);
+  const [versaoSel, setVersaoSel] = useState<string>("");
   const [exportandoPdf, setExportandoPdf] = useState(false);
   const [loading, setLoading] = useState(true);
   const [savingId, setSavingId] = useState<string | null>(null);
@@ -68,6 +92,28 @@ function QuestionarioAdmin() {
     id: string;
     nome: string;
   } | null>(null);
+
+  const opcoesVersao = useMemo(
+    () => montarOpcoesVersaoAdmin(versoes, dims),
+    [versoes, dims],
+  );
+  const versaoAtivaObj = useMemo(
+    () => opcoesVersao.find((v) => v.id === versaoSel) ?? null,
+    [opcoesVersao, versaoSel],
+  );
+  const ehOficialProtegida = useMemo(
+    () => versaoEhProtegidaCopsoqIIBr(versaoAtivaObj ?? versaoSel, versoes),
+    [versaoAtivaObj, versaoSel, versoes],
+  );
+  const dimsFiltradas = useMemo(
+    () => filtrarDimensoesPorVersao(dims, versaoSel),
+    [dims, versaoSel],
+  );
+  const pergsFiltradas = useMemo(
+    () => filtrarPerguntasPorVersao(dimsFiltradas, pergs),
+    [dimsFiltradas, pergs],
+  );
+  const dominiosOficiais = useMemo(() => construirVisualizacaoOficialCopsoqIIBr(), []);
 
   const reload = async () => {
     setLoading(true);
@@ -80,10 +126,17 @@ function QuestionarioAdmin() {
     if (d.error || p.error || o.error) {
       toast.error("Erro ao carregar questionário");
     } else {
-      setDims(d.data as Dim[]);
+      const nextDims = d.data as Dim[];
+      const nextVersoes = (v.data ?? []) as VersaoExport[];
+      setDims(nextDims);
       setPergs(p.data as Perg[]);
       setOpcs(o.data as Opc[]);
-      setVersoes((v.data ?? []) as VersaoExport[]);
+      setVersoes(nextVersoes);
+      setVersaoSel((prev) => {
+        const opts = montarOpcoesVersaoAdmin(nextVersoes, nextDims);
+        if (prev && opts.some((x) => x.id === prev)) return prev;
+        return escolherVersaoInicialAdmin(opts);
+      });
     }
     setLoading(false);
   };
@@ -92,7 +145,14 @@ function QuestionarioAdmin() {
     reload();
   }, []);
 
+  const versaoDaDimensao = (dimId: string) => dims.find((x) => x.id === dimId)?.versao_id ?? null;
+
   const saveDim = async (d: Dim) => {
+    try {
+      assertMutacaoPermitidaVersao({ versaoId: d.versao_id ?? versaoSel, versoes });
+    } catch (err: any) {
+      return toast.error(err?.message ?? "Versão oficial imutável.");
+    }
     setSavingId(d.id);
     const { error } = await supabase
       .from("questionario_dimensoes")
@@ -111,6 +171,15 @@ function QuestionarioAdmin() {
   };
 
   const savePerg = async (p: Perg) => {
+    try {
+      assertMutacaoPermitidaVersao({
+        versaoId: versaoDaDimensao(p.dimensao_id) ?? versaoSel,
+        versoes,
+        escala: p.escala,
+      });
+    } catch (err: any) {
+      return toast.error(err?.message ?? "Versão oficial imutável.");
+    }
     setSavingId(p.id);
     const { error } = await supabase
       .from("questionario_perguntas")
@@ -130,6 +199,16 @@ function QuestionarioAdmin() {
   };
 
   const saveOpc = async (o: Opc) => {
+    const perg = pergs.find((x) => x.id === o.pergunta_id);
+    try {
+      assertMutacaoPermitidaVersao({
+        versaoId: perg ? versaoDaDimensao(perg.dimensao_id) : versaoSel,
+        versoes,
+        opcoesValores: [o.valor],
+      });
+    } catch (err: any) {
+      return toast.error(err?.message ?? "Versão oficial imutável.");
+    }
     const { error } = await supabase
       .from("questionario_opcoes")
       .update({
@@ -144,15 +223,22 @@ function QuestionarioAdmin() {
   };
 
   const addDim = async () => {
+    try {
+      assertMutacaoPermitidaVersao({ versaoId: versaoSel, versoes });
+    } catch (err: any) {
+      return toast.error(err?.message ?? "Versão oficial imutável.");
+    }
     const slug = prompt("Slug da nova dimensão (ex.: nova-dimensao):")?.trim();
     if (!slug) return;
-    const ordem = Math.max(0, ...dims.map((d) => d.ordem)) + 1;
+    const ordem = Math.max(0, ...dimsFiltradas.map((d) => d.ordem)) + 1;
+    const versaoInsert = versaoSel === FILTRO_VERSAO_SEM_VERSAO ? null : versaoSel || null;
     const { error } = await supabase.from("questionario_dimensoes").insert({
       slug,
       titulo: "Nova dimensão",
       descricao: "",
       ordem,
       ativo: true,
+      versao_id: versaoInsert,
     });
     if (error) return toast.error(error.message);
     await reload();
@@ -160,6 +246,14 @@ function QuestionarioAdmin() {
   };
 
   const addPerg = async (dimId: string) => {
+    try {
+      assertMutacaoPermitidaVersao({
+        versaoId: versaoDaDimensao(dimId) ?? versaoSel,
+        versoes,
+      });
+    } catch (err: any) {
+      return toast.error(err?.message ?? "Versão oficial imutável.");
+    }
     const codigo = prompt("Código único da pergunta (ex.: d5):")?.trim();
     if (!codigo) return;
     const ord =
@@ -179,7 +273,17 @@ function QuestionarioAdmin() {
   };
 
   const addOpcsForCustom = async (pergId: string) => {
-    // cria 5 opções padrão para uma pergunta custom recém-mudada
+    const perg = pergs.find((x) => x.id === pergId);
+    try {
+      assertMutacaoPermitidaVersao({
+        versaoId: perg ? versaoDaDimensao(perg.dimensao_id) : versaoSel,
+        versoes,
+        opcoesValores: [5, 4, 3, 2, 1],
+      });
+    } catch (err: any) {
+      return toast.error(err?.message ?? "Versão oficial imutável.");
+    }
+    // cria 5 opções padrão para uma pergunta custom recém-mudada (exclusivo interno-v1)
     const existing = opcs.filter((o) => o.pergunta_id === pergId);
     if (existing.length > 0) return;
     const rows = [5, 4, 3, 2, 1].map((v, i) => ({
@@ -196,6 +300,19 @@ function QuestionarioAdmin() {
 
   const removeItem = async () => {
     if (!confirmDel) return;
+    const targetVersao =
+      confirmDel.kind === "dim"
+        ? versaoDaDimensao(confirmDel.id)
+        : (() => {
+            const perg = pergs.find((x) => x.id === confirmDel.id);
+            return perg ? versaoDaDimensao(perg.dimensao_id) : versaoSel;
+          })();
+    try {
+      assertMutacaoPermitidaVersao({ versaoId: targetVersao ?? versaoSel, versoes });
+    } catch (err: any) {
+      setConfirmDel(null);
+      return toast.error(err?.message ?? "Versão oficial imutável.");
+    }
     const table = confirmDel.kind === "dim" ? "questionario_dimensoes" : "questionario_perguntas";
     const { error } = await supabase.from(table).delete().eq("id", confirmDel.id);
     setConfirmDel(null);
@@ -206,14 +323,24 @@ function QuestionarioAdmin() {
   };
 
   const exportarCsv = () => {
-    baixarCsvQuestionario(dims, pergs, opcs, versoes);
+    if (ehOficialProtegida) {
+      const exp = montarExportacaoOficialCopsoqIIBr(versaoAtivaObj);
+      baixarCsvQuestionario(exp.dims, exp.pergs, exp.opcs, exp.versoes);
+    } else {
+      baixarCsvQuestionario(dimsFiltradas, pergsFiltradas, opcs, versoes);
+    }
     toast.success("CSV das perguntas exportado");
   };
 
   const exportarPdf = async () => {
     setExportandoPdf(true);
     try {
-      await gerarPdfQuestionario(dims, pergs, opcs, versoes);
+      if (ehOficialProtegida) {
+        const exp = montarExportacaoOficialCopsoqIIBr(versaoAtivaObj);
+        await gerarPdfQuestionario(exp.dims, exp.pergs, exp.opcs, exp.versoes);
+      } else {
+        await gerarPdfQuestionario(dimsFiltradas, pergsFiltradas, opcs, versoes);
+      }
       toast.success("PDF das perguntas exportado");
     } catch (err: any) {
       toast.error("Erro ao exportar PDF: " + (err?.message ?? String(err)));
@@ -248,13 +375,17 @@ function QuestionarioAdmin() {
         }
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <Button variant="outline" onClick={exportarCsv} disabled={pergs.length === 0}>
+            <Button
+              variant="outline"
+              onClick={exportarCsv}
+              disabled={!ehOficialProtegida && pergsFiltradas.length === 0}
+            >
               <Download className="h-4 w-4 mr-1" /> Exportar CSV
             </Button>
             <Button
               variant="outline"
               onClick={exportarPdf}
-              disabled={pergs.length === 0 || exportandoPdf}
+              disabled={(!ehOficialProtegida && pergsFiltradas.length === 0) || exportandoPdf}
             >
               {exportandoPdf ? (
                 <Loader2 className="h-4 w-4 mr-1 animate-spin" />
@@ -263,19 +394,146 @@ function QuestionarioAdmin() {
               )}
               Exportar PDF
             </Button>
-            <Button onClick={addDim}>
-              <Plus className="h-4 w-4 mr-1" /> Nova dimensão
-            </Button>
+            {!ehOficialProtegida && (
+              <Button onClick={addDim}>
+                <Plus className="h-4 w-4 mr-1" /> Nova dimensão
+              </Button>
+            )}
           </div>
         }
       />
 
-      {dims.map((d) => {
-        const dimPergs = pergs
-          .filter((p) => p.dimensao_id === d.id)
-          .sort((a, b) => a.ordem - b.ordem);
-        const open = openDim[d.id] ?? true;
-        return (
+      <Card>
+        <CardContent className="pt-5 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+          <div className="space-y-1.5 flex-1 max-w-lg">
+            <Label htmlFor="filtro-versao-admin">Versão do questionário</Label>
+            <Select value={versaoSel} onValueChange={setVersaoSel}>
+              <SelectTrigger id="filtro-versao-admin">
+                <SelectValue placeholder="Selecione a versão..." />
+              </SelectTrigger>
+              <SelectContent>
+                {opcoesVersao.map((v) => (
+                  <SelectItem key={v.id} value={v.id}>
+                    {v.nome} ({v.codigo}){v.vigente ? " — VIGENTE" : ""}
+                    {v.somentLeitura ? " [Protegida]" : ""}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            {versaoAtivaObj?.vigente ? (
+              <Badge className="bg-emerald-600 text-white">Vigente na coleta</Badge>
+            ) : (
+              <Badge variant="outline">Inativa / Homologação</Badge>
+            )}
+            {ehOficialProtegida ? (
+              <Badge variant="secondary" className="gap-1">
+                <Lock className="h-3 w-3" /> Somente leitura (CC BY-NC-ND 4.0)
+              </Badge>
+            ) : (
+              <Badge variant="outline">
+                {dimsFiltradas.length} dimensão(ões) • {pergsFiltradas.length} pergunta(s)
+              </Badge>
+            )}
+          </div>
+        </CardContent>
+      </Card>
+
+      {ehOficialProtegida ? (
+        <div className="space-y-4">
+          <Card className="border-primary/30 bg-primary/5">
+            <CardContent className="pt-5 space-y-2">
+              <div className="flex items-center gap-2 font-semibold text-sm text-primary">
+                <ShieldCheck className="h-4 w-4" />
+                Instrumento Oficial Protegido — COPSOQ II-Br (versão curta brasileira)
+              </div>
+              <p className="text-xs text-muted-foreground leading-relaxed">
+                Esta versão contém exatamente 40 itens, 23 dimensões operacionais e 7 domínios
+                conforme Gonçalves (2019), Gonçalves et al. (2021) e Sato et al. (2026), com
+                codificação oficial do Quadro 3 (0–4, 0–3, item 1B invertido e itens 20–23 sem
+                classificação semafórica). Para preservar validade científica e conformidade com a
+                licença CC BY-NC-ND 4.0, enunciados, alternativas, pontuações, exclusões e escalas
+                1–5 são bloqueados nesta interface.
+              </p>
+            </CardContent>
+          </Card>
+
+          {dominiosOficiais.map((dom) => {
+            const open = openDim[dom.id] ?? true;
+            return (
+              <Card key={dom.id} className="overflow-hidden">
+                <CardHeader className="bg-secondary/40">
+                  <div className="flex items-center justify-between gap-3 flex-wrap">
+                    <div className="flex items-center gap-3">
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        onClick={() => setOpenDim({ ...openDim, [dom.id]: !open })}
+                      >
+                        {open ? (
+                          <ChevronUp className="h-4 w-4" />
+                        ) : (
+                          <ChevronDown className="h-4 w-4" />
+                        )}
+                      </Button>
+                      <div>
+                        <CardTitle className="text-base">
+                          Domínio {dom.ordem} — {dom.titulo}
+                        </CardTitle>
+                        <p className="text-xs text-muted-foreground mt-0.5">
+                          {dom.itens.length} item(ns) oficial(is) imutável(is)
+                        </p>
+                      </div>
+                    </div>
+                    <Badge variant="outline" className="gap-1 text-xs">
+                      <Lock className="h-3 w-3" /> Protegido
+                    </Badge>
+                  </div>
+                </CardHeader>
+                {open && (
+                  <CardContent className="pt-4 space-y-3">
+                    {dom.itens.map((it) => (
+                      <div key={it.codigoOriginal} className="rounded-lg border p-3 space-y-2 bg-card">
+                        <div className="flex items-start justify-between gap-2 flex-wrap">
+                          <div className="flex items-start gap-2">
+                            <Badge variant="outline" className="font-mono text-xs mt-0.5">
+                              {it.codigoOriginal}
+                            </Badge>
+                            <div>
+                              <p className="text-sm font-medium">{it.enunciado}</p>
+                              <p className="text-xs text-muted-foreground mt-0.5">
+                                Dimensão: <strong>{it.dimensao}</strong> · Grupo Quadro 3:{" "}
+                                <span className="font-mono">{it.grupoCodificacao}</span>
+                                {it.codificacaoInvertidaNaEscala && " · Codificação invertida (Sempre = 0 … Nunca = 4)"}
+                                {it.permiteFontesExposicao && " · Sem semáforo (registro de ocorrências e fontes)"}
+                              </p>
+                            </div>
+                          </div>
+                          <Lock className="h-3.5 w-3.5 text-muted-foreground shrink-0 mt-1" />
+                        </div>
+                        <div className="flex flex-wrap gap-1.5 pt-1">
+                          {it.opcoes.map((opt) => (
+                            <Badge key={opt.rotulo} variant="secondary" className="text-[11px] font-normal">
+                              {opt.valor !== null ? `${opt.valor} = ${opt.rotulo}` : opt.rotulo}
+                            </Badge>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                  </CardContent>
+                )}
+              </Card>
+            );
+          })}
+        </div>
+      ) : (
+        dimsFiltradas.map((d) => {
+          const dimPergs = pergsFiltradas
+            .filter((p) => p.dimensao_id === d.id)
+            .sort((a, b) => a.ordem - b.ordem);
+          const open = openDim[d.id] ?? true;
+          return (
           <Card key={d.id} className="overflow-hidden">
             <CardHeader className="bg-secondary/40">
               <div className="flex items-start gap-3 flex-wrap">
@@ -550,7 +808,16 @@ function QuestionarioAdmin() {
             )}
           </Card>
         );
-      })}
+      })
+      )}
+
+      {!ehOficialProtegida && dimsFiltradas.length === 0 && (
+        <Card>
+          <CardContent className="py-10 text-center text-sm text-muted-foreground">
+            Nenhuma dimensão cadastrada nesta versão do questionário.
+          </CardContent>
+        </Card>
+      )}
 
       <ConfirmDialog
         open={!!confirmDel}

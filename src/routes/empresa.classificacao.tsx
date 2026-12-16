@@ -81,7 +81,7 @@ function ClassificacaoEmpresa() {
                           className="px-2 py-0.5 rounded-full text-xs font-bold"
                           style={{ background: a.criticidade.color, color: a.criticidade.texto }}
                         >
-                          {a.criticidade.label} (P{a.probPreliminar} prelim.)
+                          {a.criticidade.label}
                         </span>
                       ) : (
                         <span className="text-xs text-muted-foreground">Sem dados</span>

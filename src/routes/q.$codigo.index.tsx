@@ -8,7 +8,22 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
-import { DIMENSIONS, loadDimensions, type Answers, type Dimension } from "@/lib/copsoq";
+import {
+  COPSOQ_II_BR_DIMENSOES_POR_DOMINIO,
+  DIMENSIONS,
+  FONTES_EXPOSICAO_OFENSIVOS,
+  ITEM_COPSOQ_BY_CODIGO,
+  ORIENTACOES_APENDICE_VIII_COPSOQ_II_BR,
+  chaveFontesOfensivo,
+  ehDimensaoPersonalidadeComplementar,
+  ehVersaoCopsoqIIBr,
+  loadDimensions,
+  normalizarFontesExposicao,
+  normalizarOpcaoOfensivo,
+  versaoVigenteInfo,
+  type Dimension,
+  type VersaoQuestionario,
+} from "@/lib/copsoq";
 import { getEmpresa, saveResposta } from "@/lib/storage";
 import { toast } from "sonner";
 
@@ -82,13 +97,23 @@ function Questionario() {
     (async () => setEmpresa((await getEmpresa(codigo)) ?? null))();
   }, [codigo]);
   const [dims, setDims] = useState<Dimension[]>(DIMENSIONS);
+  const [versaoInfo, setVersaoInfo] = useState<VersaoQuestionario | null>(null);
+  const ehCopsoqIIBr = ehVersaoCopsoqIIBr(versaoInfo);
   useEffect(() => {
-    loadDimensions().then((d) => setDims([...d]));
+    loadDimensions().then((d) => {
+      const info = versaoVigenteInfo();
+      setVersaoInfo(info);
+      if (ehVersaoCopsoqIIBr(info)) {
+        setDims(COPSOQ_II_BR_DIMENSOES_POR_DOMINIO);
+      } else {
+        setDims([...d]);
+      }
+    });
   }, []);
   const [step, setStep] = useState(0);
   const [setor, setSetor] = useState(search.setor ?? "");
   const [cargo, setCargo] = useState(search.funcao ?? "");
-  const [answers, setAnswers] = useState<Answers>({});
+  const [answers, setAnswers] = useState<Record<string, unknown>>({});
   const [submitting, setSubmitting] = useState(false);
   const setorLocked = !!search.setor;
   const cargoLocked = !!search.funcao;
@@ -143,6 +168,8 @@ function Questionario() {
         exp: search.exp,
         sig: search.sig,
         campanhaCodigo: empresa.campanhaCodigo,
+        versaoId: versaoInfo?.id ?? undefined,
+        versaoCodigo: versaoInfo?.codigo ?? undefined,
       });
       navigate({ to: "/q/$codigo/obrigado", params: { codigo } });
     } catch (err) {
@@ -153,9 +180,17 @@ function Questionario() {
         msg === "Link inválido" ||
         msg === "Campanha encerrada" ||
         msg === "Campanha inativa" ||
-        msg === "Campanha ainda não iniciada"
+        msg === "Campanha ainda não iniciada" ||
+        msg.includes("Este setor/GES")
       ) {
-        toast.error(msg + ". Solicite um novo link à sua empresa.");
+        toast.error(msg + (msg.includes("setor/GES") ? "" : ". Solicite um novo link à sua empresa."));
+      } else if (
+        msg.includes("versao_invalida") ||
+        msg.includes("versao_incompativel") ||
+        msg.includes("incompatíveis") ||
+        msg.includes("versão")
+      ) {
+        toast.error(msg);
       } else {
         toast.error("Erro ao enviar respostas. Tente novamente.");
       }
@@ -206,16 +241,39 @@ function Questionario() {
         <Card>
           <CardContent className="pt-6">
             <h1 className="text-2xl font-bold">{STEPS[step]}</h1>
+            {step > 0 && currentDim && ehDimensaoPersonalidadeComplementar(currentDim) && (
+              <p className="mt-1 text-xs text-muted-foreground">
+                Bloco complementar interno (não compõe o inventário de perigos ocupacionais nem o
+                COPSOQ II-Br).
+              </p>
+            )}
 
             {step === 0 ? (
               <div className="mt-6 space-y-4">
-                <div className="rounded-lg border bg-secondary/40 p-4 text-sm">
+                <div className="rounded-lg border bg-secondary/40 p-4 text-sm space-y-1.5">
                   <p>
                     Este questionário avalia{" "}
                     <strong>fatores de risco psicossociais relacionados ao trabalho</strong>{" "}
                     conforme a NR-01. Suas respostas são <strong>anônimas</strong> — não solicitamos
                     nome, CPF ou e-mail. Os dados serão usados apenas de forma agregada.
                   </p>
+                  <p className="text-xs text-muted-foreground">
+                    Instrumento aplicado:{" "}
+                    <strong>
+                      {versaoInfo
+                        ? `${versaoInfo.nome} (${versaoInfo.codigo})`
+                        : "Instrumento PsicoSafety (interno-v1)"}
+                    </strong>{" "}
+                    — questionário psicossocial organizacional (não substitui avaliação clínica nem
+                    avaliação ocupacional em campo).
+                  </p>
+                  {ehCopsoqIIBr && (
+                    <ul className="text-xs text-muted-foreground list-disc pl-4 space-y-0.5 pt-1">
+                      {ORIENTACOES_APENDICE_VIII_COPSOQ_II_BR.introducaoEtica.map((regra) => (
+                        <li key={regra}>{regra}</li>
+                      ))}
+                    </ul>
+                  )}
                 </div>
                 <div>
                   <Label htmlFor="setor">
@@ -342,42 +400,156 @@ function Questionario() {
               <div className="mt-2">
                 <p className="text-sm text-muted-foreground">{currentDim!.description}</p>
                 <div className="mt-6 space-y-6">
-                  {currentDim!.questions.map((q, idx) => (
-                    <div key={q.id} className="rounded-lg border bg-card p-4">
-                      <div className="font-medium">
-                        <span className="text-muted-foreground mr-2">{idx + 1}.</span>
-                        {q.text}
-                      </div>
-                      <RadioGroup
-                        className="mt-3 flex flex-col gap-2"
-                        value={answers[q.id]?.toString() ?? ""}
-                        onValueChange={(v) => setAnswers({ ...answers, [q.id]: Number(v) })}
-                      >
-                        {[...q.scale]
-                          .sort((a, b) => a.value - b.value)
-                          .map((opt) => {
-                            const id = `${q.id}-${opt.value}`;
-                            const checked = answers[q.id] === opt.value;
-                            return (
-                              <Label
-                                key={opt.value}
-                                htmlFor={id}
-                                className={`cursor-pointer rounded-md border px-3 py-2 text-sm flex items-center gap-2 transition-colors ${
-                                  checked
-                                    ? "border-primary bg-primary/10 text-foreground"
-                                    : "hover:bg-secondary"
-                                }`}
+                  {currentDim!.questions.map((q, idx) => {
+                    const itemOficial = ehCopsoqIIBr ? ITEM_COPSOQ_BY_CODIGO.get(q.id) : undefined;
+                    const ehOfensivoOficial = Boolean(itemOficial?.permiteFontesExposicao);
+                    const opcoesOrdenadas = ehCopsoqIIBr
+                      ? q.scale
+                      : [...q.scale].sort((a, b) => a.value - b.value);
+                    const valorStr =
+                      answers[q.id] !== undefined && answers[q.id] !== null
+                        ? String(answers[q.id])
+                        : "";
+                    const fontesSelecionadas = ehOfensivoOficial
+                      ? normalizarFontesExposicao(answers[chaveFontesOfensivo(q.id)])
+                      : [];
+                    const opOfensivoSel = ehOfensivoOficial
+                      ? normalizarOpcaoOfensivo(answers[q.id])
+                      : null;
+                    return (
+                      <div key={q.id} className="space-y-3">
+                        {ehCopsoqIIBr && q.id === "14A" && (
+                          <p className="text-xs text-muted-foreground bg-secondary/50 rounded-md px-3 py-2">
+                            {ORIENTACOES_APENDICE_VIII_COPSOQ_II_BR.instrucaoConflitoTrabalhoFamilia}
+                          </p>
+                        )}
+                        {ehCopsoqIIBr && q.id === "15A" && (
+                          <p className="text-xs text-muted-foreground bg-secondary/50 rounded-md px-3 py-2">
+                            {ORIENTACOES_APENDICE_VIII_COPSOQ_II_BR.instrucaoValoresEmpresa}
+                          </p>
+                        )}
+                        {ehCopsoqIIBr && q.id === "17" && (
+                          <p className="text-xs text-muted-foreground bg-secondary/50 rounded-md px-3 py-2">
+                            {ORIENTACOES_APENDICE_VIII_COPSOQ_II_BR.instrucaoSaudeBemEstar}
+                          </p>
+                        )}
+                        {ehCopsoqIIBr && q.id === "23" && (
+                          <p className="text-xs text-muted-foreground bg-secondary/50 rounded-md px-3 py-2">
+                            {ORIENTACOES_APENDICE_VIII_COPSOQ_II_BR.definicaoBullying}
+                          </p>
+                        )}
+                        <div className="rounded-lg border bg-card p-4">
+                          <div className="font-medium">
+                            <span className="text-muted-foreground mr-2">
+                              {itemOficial ? `${itemOficial.codigoOriginal})` : `${idx + 1}.`}
+                            </span>
+                            {q.text}
+                          </div>
+                          {ehOfensivoOficial ? (
+                            <>
+                              <RadioGroup
+                                className="mt-3 flex flex-col gap-2"
+                                value={valorStr}
+                                onValueChange={(v) => {
+                                  const nextAnswers: Record<string, unknown> = {
+                                    ...answers,
+                                    [q.id]: v,
+                                  };
+                                  if (v === "Não") {
+                                    delete nextAnswers[chaveFontesOfensivo(q.id)];
+                                  }
+                                  setAnswers(nextAnswers);
+                                }}
                               >
-                                <RadioGroupItem id={id} value={opt.value.toString()} />
-                                <span>
-                                  {opt.value}- {opt.label}
-                                </span>
-                              </Label>
-                            );
-                          })}
-                      </RadioGroup>
-                    </div>
-                  ))}
+                                {opcoesOrdenadas.map((opt) => {
+                                  const id = `${q.id}-${opt.label}`;
+                                  const checked = valorStr === opt.label;
+                                  return (
+                                    <Label
+                                      key={opt.label}
+                                      htmlFor={id}
+                                      className={`cursor-pointer rounded-md border px-3 py-2 text-sm flex items-center gap-2 transition-colors ${
+                                        checked
+                                          ? "border-primary bg-primary/10 text-foreground"
+                                          : "hover:bg-secondary"
+                                      }`}
+                                    >
+                                      <RadioGroupItem id={id} value={opt.label} />
+                                      <span>{opt.label}</span>
+                                    </Label>
+                                  );
+                                })}
+                              </RadioGroup>
+                              {opOfensivoSel && opOfensivoSel !== "Não" && (
+                                <div className="mt-3 pt-3 border-t space-y-2">
+                                  <p className="text-xs font-medium text-muted-foreground">
+                                    Se sim, de quem? (Você pode assinalar mais de uma opção)
+                                  </p>
+                                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                    {FONTES_EXPOSICAO_OFENSIVOS.map((fonte) => {
+                                      const ativo = fontesSelecionadas.includes(fonte.id);
+                                      return (
+                                        <label
+                                          key={fonte.id}
+                                          className={`cursor-pointer rounded-md border px-3 py-2 text-xs flex items-center gap-2 ${
+                                            ativo
+                                              ? "border-primary bg-primary/10 font-medium"
+                                              : "hover:bg-secondary"
+                                          }`}
+                                        >
+                                          <input
+                                            type="checkbox"
+                                            checked={ativo}
+                                            onChange={(e) => {
+                                              const nextSet = new Set(fontesSelecionadas);
+                                              if (e.target.checked) nextSet.add(fonte.id);
+                                              else nextSet.delete(fonte.id);
+                                              setAnswers({
+                                                ...answers,
+                                                [chaveFontesOfensivo(q.id)]: [...nextSet],
+                                              });
+                                            }}
+                                          />
+                                          <span>{fonte.rotulo}</span>
+                                        </label>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+                              )}
+                            </>
+                          ) : (
+                            <RadioGroup
+                              className="mt-3 flex flex-col gap-2"
+                              value={valorStr}
+                              onValueChange={(v) => setAnswers({ ...answers, [q.id]: Number(v) })}
+                            >
+                              {opcoesOrdenadas.map((opt) => {
+                                const id = `${q.id}-${opt.value}`;
+                                const checked = answers[q.id] === opt.value;
+                                return (
+                                  <Label
+                                    key={opt.value}
+                                    htmlFor={id}
+                                    className={`cursor-pointer rounded-md border px-3 py-2 text-sm flex items-center gap-2 transition-colors ${
+                                      checked
+                                        ? "border-primary bg-primary/10 text-foreground"
+                                        : "hover:bg-secondary"
+                                    }`}
+                                  >
+                                    <RadioGroupItem id={id} value={opt.value.toString()} />
+                                    <span>
+                                      {opt.value}- {opt.label}
+                                    </span>
+                                  </Label>
+                                );
+                              })}
+                            </RadioGroup>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
             )}

@@ -1,6 +1,13 @@
 import { supabase } from "@/integrations/supabase/client";
+import { criarEmpresaComLimite } from "./plan-limits.functions";
 
-export type SetorRow = { id: string; nome: string; ges?: string | null; status?: string };
+export type SetorRow = {
+  id: string;
+  nome: string;
+  ges?: string | null;
+  status?: string;
+  num_trabalhadores?: number | null;
+};
 export type FuncaoRow = { id: string; nome: string; setor_id: string | null };
 
 export type Empresa = {
@@ -152,38 +159,13 @@ export async function getEmpresa(codigo: string): Promise<Empresa | null> {
 }
 
 export async function createEmpresa(nome: string, extra?: Partial<Empresa>): Promise<Empresa> {
-  const { data: u } = await supabase.auth.getUser();
-  const ownerId = u.user?.id ?? null;
-  const payload: any = {
-    nome,
-    owner_user_id: ownerId,
-    cnpj: extra?.cnpj ?? null,
-    razao_social: extra?.razao_social ?? null,
-    telefone: extra?.telefone ?? null,
-    email: extra?.email ?? null,
-    endereco: extra?.endereco ?? null,
-    cidade: extra?.cidade ?? null,
-    estado: extra?.estado ?? null,
-    responsavel_nome: extra?.responsavel_nome ?? null,
-    responsavel_cargo: extra?.responsavel_cargo ?? null,
-    cnae: extra?.cnae ?? null,
-    grau_risco: extra?.grau_risco ?? null,
-    num_trabalhadores: extra?.num_trabalhadores ?? null,
-    resp_formacao: extra?.resp_formacao ?? null,
-    resp_registro: extra?.resp_registro ?? null,
-    logo_url: extra?.logo_url ?? null,
-  };
-  for (let i = 0; i < 5; i++) {
-    const codigo = genCodigo();
-    const { data, error } = await supabase
-      .from("empresas")
-      .insert({ ...payload, codigo })
-      .select()
-      .single();
-    if (!error && data) return hydrateEmpresa(data);
-    if (error && !String(error.message).includes("duplicate")) throw error;
-  }
-  throw new Error("Não foi possível gerar um código único");
+  const data = await criarEmpresaComLimite({
+    data: {
+      nome,
+      extra: (extra ?? {}) as Record<string, unknown>,
+    },
+  });
+  return hydrateEmpresa(data);
 }
 
 export async function updateEmpresa(codigo: string, patch: Partial<Empresa>): Promise<void> {

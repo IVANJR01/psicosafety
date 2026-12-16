@@ -91,11 +91,13 @@ describe("PGR e painéis: usam o questionário carregado (DIMENSIONS)", () => {
     expect(itf.risco.label).toBe(AVALIACAO_PENDENTE);
   });
 
-  it("versão padrão: Interface classificada normalmente (S4)", () => {
+  it("versão padrão: Interface enquadrada (S4 de referência), com P×S pendente até campo", () => {
     const itf = aggregateDimensions([resposta()], DIMENSIONS).find(
       (a) => a.dim.id === "interface",
     )!;
-    expect(itf.sev).toBe(4);
-    expect(itf.risco.label).toBe("INTOLERÁVEL");
+    expect(itf.sevReferencia).toBe(4);
+    expect(itf.criticidade.label).toBe("ALTO");
+    expect(itf.classificacaoOcupacionalConfirmada).toBe(false);
+    expect(itf.risco.label).toBe(AVALIACAO_PENDENTE);
   });
 });

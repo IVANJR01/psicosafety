@@ -2,9 +2,9 @@ import {
   AVALIACAO_PENDENTE,
   classifyRisco,
   dimensaoCanonica,
-  probFromScorePct,
   severidadeEfetiva,
   type DimRef,
+  type Nivel,
 } from "./risco-matriz";
 
 // Banco de recomendações de medidas de controle por dimensão COPSOQ.
@@ -340,11 +340,32 @@ export function severidadeFromScore(score: number): Severidade {
 }
 
 /**
- * Medidas pela faixa P×S do inventário — a mesma que define prazo e
- * prioridade no plano. Antes as medidas vinham das faixas do percentual
- * (30/50/70) e um risco TOLERÁVEL podia receber medida de risco alto
- * (ex.: avaliação 360°). TRIVIAL não recebe medida: a matriz do relatório diz
- * "nenhuma ação" — mantém as práticas e reavalia no próximo ciclo.
+ * Mapeia o percentual de criticidade do questionário para a intensidade das
+ * sugestões preliminares, sem derivar nem pressupor classificação P×S.
+ */
+export function criticidadeTierFromScorePct(scorePct: number): Severidade {
+  if (scorePct >= 80) return "critico";
+  if (scorePct >= 65) return "alto";
+  if (scorePct >= 50) return "moderado";
+  return "baixo";
+}
+
+/**
+ * Seleciona recomendações preliminares diretamente pela criticidade do
+ * questionário (0–100%), sem converter o percentual em matriz P×S.
+ */
+export function getRecomendacoesPorCriticidade(dimId: string, scorePct: number): Acao[] {
+  const canonica = dimensaoCanonica(dimId);
+  if (!canonica) return [];
+  const r = RECOMENDACOES.find((x) => x.dimId === canonica);
+  if (!r) return [];
+  return r.acoes[criticidadeTierFromScorePct(scorePct)];
+}
+
+/**
+ * Medidas pela faixa P×S ocupacional confirmada em campo.
+ * TRIVIAL não recebe medida: mantém as práticas e reavalia no próximo ciclo.
+ * Quando a avaliação em campo ainda estiver pendente, usar `getRecomendacoesPorCriticidade`.
  */
 export function getRecomendacoesPorFaixa(
   dimId: string,
@@ -366,15 +387,27 @@ export function getRecomendacoesPorFaixa(
 }
 
 /**
- * Regra ÚNICA de seleção de medidas, para telas e relatórios: faixa P×S do
- * domínio (P pelo percentual × S do domínio) → medidas daquela faixa. É a
- * mesma do plano do AEP. A tela do admin escolhia pelo percentual (30/50/70)
- * e podia sugerir medidas diferentes das do PDF para o mesmo GES.
- * Domínio não mapeado: avaliação técnica pendente, sem medidas.
+ * Regra ÚNICA de seleção de medidas para telas e relatórios.
+ * Sem avaliação ocupacional confirmada em campo (`P` e `S` validados),
+ * `risco` permanece como "Avaliação pendente" e as sugestões preliminares
+ * são selecionadas exclusivamente pela criticidade do questionário.
  */
-export function medidasDoDominio(dim: DimRef, scorePct: number) {
-  const risco = classifyRisco(probFromScorePct(scorePct), severidadeEfetiva(dim));
-  const acoes =
-    risco.label === AVALIACAO_PENDENTE ? [] : getRecomendacoesPorFaixa(dim.id, risco.label);
-  return { risco, acoes };
+export function medidasDoDominio(
+  dim: DimRef,
+  scorePct: number,
+  avaliacaoConfirmada?: { prob: Nivel; sev: Nivel | null },
+) {
+  const sevRef = severidadeEfetiva(dim);
+  const enquadrado = sevRef !== null;
+  if (avaliacaoConfirmada) {
+    const risco = classifyRisco(avaliacaoConfirmada.prob, avaliacaoConfirmada.sev);
+    const acoes =
+      !enquadrado || risco.label === AVALIACAO_PENDENTE
+        ? []
+        : getRecomendacoesPorFaixa(dim.id, risco.label);
+    return { enquadrado, risco, acoes };
+  }
+  const risco = classifyRisco(1, null);
+  const acoes = enquadrado ? getRecomendacoesPorCriticidade(dim.id, scorePct) : [];
+  return { enquadrado, risco, acoes };
 }

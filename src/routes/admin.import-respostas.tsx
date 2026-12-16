@@ -1,10 +1,19 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Upload, FileText, AlertCircle, CheckCircle2, Download, History } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { toast } from "sonner";
+import { listarVersoes, type VersaoQuestionario } from "@/lib/copsoq";
 import {
   bulkImportRespostas,
   type ImportRespostaRow,
@@ -45,6 +54,14 @@ function ImportRespostasPage() {
   const [preview, setPreview] = useState<ImportRespostaRow[] | null>(null);
   const [running, setRunning] = useState(false);
   const [result, setResult] = useState<ImportRespostasResult | null>(null);
+  const [versoes, setVersoes] = useState<VersaoQuestionario[]>([]);
+  const [versaoSel, setVersaoSel] = useState<string>("__sem_versao__");
+
+  useEffect(() => {
+    listarVersoes()
+      .then((vs) => setVersoes(vs))
+      .catch(() => setVersoes([]));
+  }, []);
 
   const handleFile = async (file: File) => {
     if (!file) return;
@@ -72,6 +89,8 @@ function ImportRespostasPage() {
           funcao: r.funcao ?? r.cargo ?? undefined,
           answers: r.answers,
           criadoEm: r.criadoEm ?? r.created_at ?? undefined,
+          versaoId: r.versaoId ?? r.versao_id ?? undefined,
+          versaoCodigo: r.versaoCodigo ?? r.versao_codigo ?? undefined,
         };
       });
       setPreview(data);
@@ -85,8 +104,22 @@ function ImportRespostasPage() {
     if (!preview || preview.length === 0) return;
     setRunning(true);
     setResult(null);
+    const versaoObj = versoes.find((v) => v.id === versaoSel) ?? null;
+    const rowsComVersao = preview.map((row) => ({
+      ...row,
+      versaoId:
+        row.versaoId !== undefined
+          ? row.versaoId
+          : versaoSel === "__sem_versao__"
+            ? null
+            : versaoSel,
+      versaoCodigo:
+        row.versaoCodigo !== undefined
+          ? row.versaoCodigo
+          : versaoObj?.codigo ?? null,
+    }));
     try {
-      const r = await bulkImportRespostas(preview);
+      const r = await bulkImportRespostas(rowsComVersao);
       setResult(r);
       if (r.erros.length === 0) toast.success(`${r.inseridas} resposta(s) importada(s).`);
       else toast.warning(`Importação concluída com ${r.erros.length} erro(s).`);
@@ -142,6 +175,29 @@ function ImportRespostasPage() {
             <Button variant="outline" onClick={downloadTemplate}>
               <Download className="h-4 w-4 mr-2" /> Baixar modelo
             </Button>
+          </div>
+
+          <div className="max-w-md space-y-1.5">
+            <Label htmlFor="versao-import">Versão do questionário para os registros importados</Label>
+            <Select value={versaoSel} onValueChange={setVersaoSel}>
+              <SelectTrigger id="versao-import">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__sem_versao__">
+                  Sem versão (histórico legado — preserva sem pontuação)
+                </SelectItem>
+                {versoes.map((v) => (
+                  <SelectItem key={v.id} value={v.id}>
+                    {v.nome} ({v.codigo})
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <p className="text-xs text-muted-foreground">
+              Registros sem versão permanecem identificados como histórico legado e não são
+              convertidos automaticamente para outra versão.
+            </p>
           </div>
 
           <div>

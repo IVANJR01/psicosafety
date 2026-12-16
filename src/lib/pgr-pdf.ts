@@ -138,7 +138,7 @@ async function renderPgrPdfDocument(input: PgrRenderInput) {
           ? "Sem dados"
           : ehDescritivo
             ? `${a.criticidade.label} (descritivo)`
-            : `${a.criticidade.label} (P${a.probPreliminar} prelim.)`;
+            : a.criticidade.label;
       const psTxt =
         a.n === 0
           ? "—"
@@ -255,7 +255,7 @@ async function renderPgrPdfDocument(input: PgrRenderInput) {
     if (a.n === 0 || a.sevReferencia === null) return;
     acoes.push([
       a.dimTitle,
-      `${a.score}% — ${a.criticidade.label} (P${a.probPreliminar} prelim.)`,
+      `${a.score}% — ${a.criticidade.label}`,
       "Avaliar exigências reais da atividade, controles existentes e escuta protegida para confirmar P e S em campo.",
       "Definir no PGR após avaliação em campo (RH / SESMT)",
     ]);

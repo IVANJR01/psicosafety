@@ -1,5 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 import { dimensionRiskScore, dimensoesDaVersao, type Answers } from "@/lib/copsoq";
+import { criarCampanhaComLimite } from "./plan-limits.functions";
 
 export type CampaignType = "general" | "sector_reassessment" | "complementary";
 export type ScopeMode = "all_sectors" | "selected_sectors";
@@ -139,33 +140,8 @@ export async function createCampanha(input: CampanhaInput): Promise<Campanha> {
   if (input.scope_mode === "selected_sectors" && input.setor_ids.length === 0) {
     throw new Error("Selecione pelo menos 1 setor/GES para a campanha.");
   }
-  for (let i = 0; i < 5; i++) {
-    const codigo = genCodigo();
-    const { data, error } = await supabase
-      .from("campanhas")
-      .insert({
-        empresa_id: input.empresa_id,
-        nome: input.nome,
-        inicio: input.inicio,
-        fim: input.fim,
-        ativa: input.ativa,
-        campaign_type: input.campaign_type,
-        scope_mode: input.scope_mode,
-        parent_campaign_id: input.parent_campaign_id,
-        notes: input.notes,
-        codigo,
-      })
-      .select()
-      .single();
-    if (!error && data) {
-      if (input.scope_mode === "selected_sectors") {
-        await replaceCampaignSectors(data.id, input.empresa_id, input.setor_ids);
-      }
-      return mapCampanhaRow(data);
-    }
-    if (error && !String(error.message).includes("duplicate")) throw error;
-  }
-  throw new Error("Não foi possível gerar um código único");
+  const data = await criarCampanhaComLimite({ data: input });
+  return mapCampanhaRow(data);
 }
 
 export async function updateCampanha(

@@ -10,6 +10,7 @@ import {
   type ResumoGerencialEmpresa,
 } from "./empresa-resumo-server";
 import type { Resposta } from "./respostas";
+import { fetchAllPaginado, filtroRespostasEmpresasPostgrest } from "./supabase-paginacao";
 import { grupoSelecionado, separarPorVersao } from "./versoes-respostas";
 
 /**
@@ -74,16 +75,28 @@ export const getResumoGerencialEmpresa = createServerFn({ method: "GET" })
       throw new Response(`Forbidden: ${authCheck.motivo}`, { status: 403 });
     }
 
-    const [{ data: respRows, error: respErr }, { data: versoesRows }] = await Promise.all([
-      supabaseAdmin
-        .from("respostas")
-        .select("id,empresa_id,codigo_empresa,nome_empresa,setor,funcao,answers,created_at,campanha_id,versao_id")
-        .eq("empresa_id", targetEmpresaId)
-        .order("created_at", { ascending: false }),
+    const filtroEmpresa = filtroRespostasEmpresasPostgrest([
+      { id: empresaRow.id, codigo: (empresaRow as { codigo?: string | null }).codigo ?? null },
+    ]);
+
+    const [respRows, { data: versoesRows, error: versoesErr }] = await Promise.all([
+      fetchAllPaginado<any>((from, to) => {
+        let q = supabaseAdmin
+          .from("respostas")
+          .select(
+            "id,empresa_id,codigo_empresa,nome_empresa,setor,funcao,answers,created_at,campanha_id,versao_id",
+          )
+          .order("created_at", { ascending: false })
+          .order("id", { ascending: false })
+          .range(from, to);
+        if (filtroEmpresa) q = q.or(filtroEmpresa);
+        else q = q.eq("empresa_id", targetEmpresaId);
+        return q;
+      }),
       supabaseAdmin.from("questionario_versoes").select("id,nome,codigo"),
     ]);
 
-    if (respErr) throw respErr;
+    if (versoesErr) throw versoesErr;
 
     const todasRespostas: Resposta[] = (respRows ?? []).map((r) => ({
       id: r.id,

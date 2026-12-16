@@ -57,9 +57,13 @@ describe("aggregateDimensions — média inclui quem respondeu 'sem risco' (PR #
     expect(agg.score).toBe(3); // (95×0 + 5×50) / 100 = 2,5 → 3
   });
 
-  it("classifica pela matriz com essa média (P1 × S4 = 4, TOLERÁVEL)", () => {
-    expect(agg.risco.nivel).toBe(4);
-    expect(agg.risco.label).toBe("TOLERÁVEL");
+  it("mantém classificação P×S pendente enquanto não houver avaliação ocupacional em campo", () => {
+    expect(agg.criticidade.label).toBe("BAIXO");
+    expect(agg.probPreliminar).toBeNull();
+    expect(agg.sevReferencia).toBe(4);
+    expect(agg.classificacaoOcupacionalConfirmada).toBe(false);
+    expect(agg.risco.nivel).toBe(0);
+    expect(agg.risco.label).toBe("AVALIAÇÃO PENDENTE");
   });
 
   it("dimensão sem nenhuma resposta fica com n = 0", () => {
@@ -111,11 +115,10 @@ describe("matriz P×S", () => {
     expect(riscoDaDimensao(dimRef("relacoes", DIMENSIONS), 85).label).toBe("INTOLERÁVEL");
   });
 
-  it("distribFaixas só conta dimensões com respostas", () => {
+  it("distribFaixas permanece zerada até confirmação ocupacional em campo", () => {
     const aggs = aggregateDimensions([respostaCom("ofensivos", 1)], DIMENSIONS);
     const total = distribFaixas(aggs).reduce((s, f) => s + f.value, 0);
-    // Saúde e bem-estar é descritivo (sem faixa P×S) e fica fora da contagem.
-    expect(total).toBe(aggs.filter((a) => a.n > 0 && a.sev !== null).length);
+    expect(total).toBe(0);
   });
 });
 

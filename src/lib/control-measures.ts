@@ -93,7 +93,9 @@ export async function listControlMeasures(
   if (filtros.control_type) q = q.eq("control_type", filtros.control_type);
   const { data, error } = await q;
   if (error) throw error;
-  return (data ?? []) as ControlMeasure[];
+  return ((data ?? []) as ControlMeasure[]).filter(
+    (row) => !String(row.status ?? "").startsWith("__"),
+  );
 }
 
 export async function createControlMeasure(input: ControlMeasureInput): Promise<ControlMeasure> {
