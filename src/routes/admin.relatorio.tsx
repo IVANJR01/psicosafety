@@ -883,12 +883,31 @@ function Relatorio() {
                 }
 
                 etapa = "carregar_avaliacoes_campo";
-                const campoData = await getRegistrosCampoEmpresa({
-                  data: {
-                    empresaId: empresaObj.id,
-                    campanhaId: campanhaObj?.id ?? null,
-                  },
-                });
+                let campoData: Awaited<ReturnType<typeof getRegistrosCampoEmpresa>> = {
+                  efetivos: [],
+                  avaliacoes: [],
+                  armazenamento: "tabelas_dedicadas",
+                };
+                try {
+                  campoData = await getRegistrosCampoEmpresa({
+                    data: {
+                      empresaId: empresaObj.id,
+                      campanhaId: campanhaObj?.id ?? null,
+                    },
+                  });
+                } catch (campoErr: any) {
+                  const msgCampo = String(campoErr?.message ?? campoErr ?? "");
+                  if (
+                    msgCampo.includes("SUPABASE_SERVICE_ROLE_KEY") &&
+                    filtradasTodas.length > 0
+                  ) {
+                    console.warn(
+                      "[AEP-PDF] SUPABASE_SERVICE_ROLE_KEY ausente no ambiente; prosseguindo sem registros de campo.",
+                    );
+                  } else {
+                    throw campoErr;
+                  }
+                }
                 if (filtradasTodas.length === 0 && campoData.avaliacoes.length === 0) {
                   throw new Error(
                     "Não existem respostas nem avaliações ocupacionais registradas no recorte atual. Registre respostas ou evidências de campo na aba 'Campo & P×S'.",
