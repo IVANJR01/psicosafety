@@ -1559,29 +1559,30 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
 
     // Próxima seção só ganha página nova SE existir (evita página em branco).
     if (incluirPlanoAcao) {
-      doc.addPage("a4", "portrait");
+      doc.addPage("a4", "landscape");
       y = 60;
     }
 
-    // ============== 10. RECOMENDAÇÕES PRELIMINARES PARA VERIFICAÇÃO EM CAMPO ==============
+    // ============== 10. PLANO DE AÇÃO — MEDIDAS PREVENTIVAS E CORRETIVAS (NR-01) ==============
     if (incluirPlanoAcao) {
-      sectionTitle("Recomendações Preliminares para Verificação em Campo");
+      sectionTitle("Plano de Ação — Medidas Preventivas e Corretivas (NR-01)");
       paragraph(
-        "As medidas abaixo são SUGESTÕES técnicas de verificação em campo, derivadas dos indícios apontados " +
-          "pelo questionário em cada GES. Não são obrigações e não substituem a decisão da empresa: cabe à " +
-          "organização, na devolutiva técnica, escolher as medidas que vai adotar e definir, para cada uma, o " +
-          "responsável formal, a data prevista, a forma de acompanhamento e a evidência esperada (NR-01, item 1.5.5).",
-      );
-      paragraph(
-        "Os prazos, responsáveis e prioridades definitivos devem ser definidos somente após a avaliação ocupacional fundamentada em campo (exigências reais da atividade, P, S e eficácia dos controles).",
+        "O Plano de Ação abaixo consolida as medidas preventivas e corretivas derivadas dos resultados por setor/GES " +
+          "e das avaliações em campo (alinhado à aba Plano de Ação do sistema). Enquanto a avaliação ocupacional em campo " +
+          "estiver pendente, as medidas têm caráter preliminar e cabe à organização, na devolutiva técnica, confirmar o " +
+          "responsável formal, o prazo definitivo, a forma de acompanhamento e a evidência esperada (NR-01, item 1.5.5).",
       );
 
       const planoBody: any[] = [];
-      // Linhas sem perigo identificado ("A avaliar") vão para o fim do plano:
-      // não têm prioridade definida e não devem aparecer acima das que têm.
       const planoAvaliar: typeof planoBody = [];
       type PlanoItem = { ordemValor: number; scorePct: number; row: string[] };
       const planoItens: PlanoItem[] = [];
+      const formatarAcoesDetalhadas = (acoes: Array<{ titulo: string; detalhe?: string }>) =>
+        acoes
+          .slice(0, 2)
+          .map((a) => (a.detalhe ? `• ${a.titulo}: ${a.detalhe}` : `• ${a.titulo}`))
+          .join("\n");
+
       const montarAcaoPlano = (fp: LinhaFator, semPerigo: boolean) => {
         if (semPerigo) {
           return "• Identificar em campo o perigo e a consequência potencial; classificar pela matriz P×S só depois";
@@ -1589,29 +1590,21 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
         if (fp.avaliacaoOcupacionalConfirmada && fp.riscoConfirmado) {
           const acoes = getRecomendacoesPorFaixa(fp.dim.id, fp.riscoConfirmado.nivel5);
           if (fp.riscoConfirmado.nivel5 === "TOLERÁVEL" || fp.riscoConfirmado.nivel5 === "TRIVIAL") {
-            return "• Verificar autonomia e organização da atividade em campo";
+            return acoes.length
+              ? formatarAcoesDetalhadas(acoes)
+              : "• Manter práticas atuais e verificar autonomia e organização da atividade em campo";
           }
           return acoes.length
-            ? acoes
-                .slice(0, 2)
-                .map((a) => "• " + a.titulo)
-                .join("\n")
+            ? formatarAcoesDetalhadas(acoes)
             : "• Verificar condições de trabalho e controles em campo";
-        }
-        if (fp.scorePct < 50) {
-          const mtePerigo = mteParaDimensao(fp.dim).perigo;
-          return fp.dim.id === "organizacao"
-            ? "• Verificar autonomia e organização da atividade em campo"
-            : `• Verificar em campo condições reais e controles para "${mtePerigo}"`;
         }
         const acoes = getRecomendacoesPorCriticidade(fp.dim.id, fp.scorePct);
         return acoes.length
-          ? acoes
-              .slice(0, 2)
-              .map((a) => "• " + a.titulo)
-              .join("\n")
+          ? formatarAcoesDetalhadas(acoes)
           : "• Verificar condições de trabalho e controles em campo";
       };
+
+      const respPadrao = "Definir na devolutiva";
 
       data.setores.forEach((s) => {
         const extrasCampo = s.riscosCampoExtras ?? [];
@@ -1626,7 +1619,8 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
                 row: [
                   rotuloGes(s),
                   ex.perigo,
-                  `• ${ap.medidaPreventiva}\nResp.: ${ap.responsavel} · Indic.: ${ap.indicador}\nSit.: ${ap.situacao}`,
+                  `• ${ap.medidaPreventiva}\nIndic.: ${ap.indicador} · Sit.: ${ap.situacao}`,
+                  ap.responsavel || respPadrao,
                   ap.prazo || "Definir em campo",
                   ap.prioridade || NIVEL_PRIORIDADE[ex.risco.nivel],
                 ],
@@ -1637,10 +1631,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
           const acaoTxt = ex.medidas?.length
             ? ex.medidas.map((m) => `• ${m}`).join("\n")
             : acoes.length
-              ? acoes
-                  .slice(0, 2)
-                  .map((a) => "• " + a.titulo)
-                  .join("\n")
+              ? formatarAcoesDetalhadas(acoes)
               : `• Implementar e monitorar medidas de controle para "${ex.perigo}"`;
           planoItens.push({
             ordemValor: ex.risco.valor,
@@ -1649,6 +1640,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
               rotuloGes(s),
               ex.perigo,
               acaoTxt,
+              respPadrao,
               NIVEL_PRAZO[ex.risco.nivel],
               NIVEL_PRIORIDADE[ex.risco.nivel],
             ],
@@ -1666,8 +1658,9 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
               scorePct: fp.scorePct,
               row: [
                 rotuloGes(s),
-                mte.perigo,
+                `${fp.dim.title}\n(${mte.perigo})`,
                 montarAcaoPlano(fp, false),
+                respPadrao,
                 NIVEL_PRAZO[fp.riscoConfirmado!.nivel],
                 NIVEL_PRIORIDADE[fp.riscoConfirmado!.nivel],
               ],
@@ -1692,7 +1685,8 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
             : fp.avaliacaoOcupacionalConfirmada && fp.riscoConfirmado
               ? NIVEL_PRIORIDADE[fp.riscoConfirmado.nivel]
               : "Pendente de avaliação ocupacional";
-          const row = [rotuloGes(s), mte.perigo, acaoBase, prazo, prioridade];
+          const dominioFator = `${fp.dim.title}\n(${mte.perigo})`;
+          const row = [rotuloGes(s), dominioFator, acaoBase, respPadrao, prazo, prioridade];
           if (semPerigo) {
             planoAvaliar.push(row);
           } else {
@@ -1722,7 +1716,14 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
             planoItens.push({
               ordemValor: f.riscoConfirmado?.valor ?? 0,
               scorePct: f.scorePct,
-              row: [data.empresaNome, mte.perigo, acaoTxt, prazo, prioridade],
+              row: [
+                data.empresaNome,
+                `${f.dim.title}\n(${mte.perigo})`,
+                acaoTxt,
+                respPadrao,
+                prazo,
+                prioridade,
+              ],
             });
           });
       }
@@ -1747,6 +1748,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
             s.microEfetivo
               ? "• Priorizar observação das condições de trabalho, análise da atividade e diálogo com os trabalhadores"
               : "• Observação das condições reais de trabalho, análise da atividade, controles existentes e escuta protegida",
+            respPadrao,
             "Definir após avaliação em campo",
             "Complementar evidências em campo",
           ]);
@@ -1757,49 +1759,44 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
           .forEach((f) =>
             planoAvaliar.push([
               data.empresaNome,
-              mteParaDim(f.dim.id).perigo,
+              `${f.dim.title}\n(${mteParaDim(f.dim.id).perigo})`,
               "• Identificar em campo o perigo e a consequência potencial; classificar pela matriz P×S só depois",
+              respPadrao,
               "Após identificar o perigo em campo",
               "A avaliar",
             ]),
           );
       planoBody.push(...planoAvaliar);
 
-      // Cinco colunas. Saíram quatro que não informavam nada:
-      //   Item        — numeração decorativa; o GES já identifica a linha
-      //   Responsável — o mesmo texto ("A definir pela empresa…") em TODAS as
-      //                 linhas; dito uma vez no parágrafo acima
-      //   Status      — "A iniciar" em todas; é campo de controle do plano da
-      //                 empresa, que ainda nem foi pactuado
-      //   Evid.       — "—" em todas; coluna vazia ocupando largura
-      // O que sobrou cabe sem espremer: 110+96+169+70+70 = 515pt (a área útil
-      // do A4 retrato: 595,28 − 80 de margens).
+      // Paisagem A4: 842 − 80 = 762pt úteis (115+125+282+85+75+80 = 762pt).
       autoTable(doc, {
         startY: y,
         head: [
           [
-            "GES / Setores",
-            "Fator a verificar",
-            "Medidas sugeridas",
-            "Prazo\nsugerido",
-            "Prioridade\nsugerida",
+            "Setor / GES",
+            "Domínio / Fator de risco",
+            "Medidas preventivas / corretivas",
+            "Responsável",
+            "Prazo",
+            "Prioridade",
           ],
         ],
         body: planoBody.length
           ? planoBody
-          : [["—", "—", "Sem medidas quantitativas aplicáveis no recorte", "—", "—"]],
+          : [["—", "—", "Sem medidas quantitativas aplicáveis no recorte", "—", "—", "—"]],
         headStyles: { fillColor: ACCENT, textColor: 255, fontSize: 8.5, halign: "center" },
-        styles: { fontSize: 8.5, cellPadding: 5, valign: "top", overflow: "linebreak" },
+        styles: { fontSize: 8, cellPadding: 4.5, valign: "top", overflow: "linebreak" },
         alternateRowStyles: { fillColor: [248, 250, 252] },
         columnStyles: {
-          0: { cellWidth: 110, fontStyle: "bold" },
-          1: { cellWidth: 96 },
-          2: { cellWidth: 169 },
-          3: { cellWidth: 70, halign: "center" },
-          4: { cellWidth: 70, halign: "center", fontStyle: "bold" },
+          0: { cellWidth: 115, fontStyle: "bold" },
+          1: { cellWidth: 125 },
+          2: { cellWidth: 282 },
+          3: { cellWidth: 85, halign: "center" },
+          4: { cellWidth: 75, halign: "center" },
+          5: { cellWidth: 80, halign: "center", fontStyle: "bold" },
         },
         rowPageBreak: "avoid",
-        didParseCell: colorirNivel(4, true),
+        didParseCell: colorirNivel(5, true),
         margin: { left: margin, right: margin },
       });
       y = (doc as any).lastAutoTable.finalY + 12;
@@ -1815,6 +1812,9 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
       }
       if (planoBody.length) paragraph(NOTA_MEDIDAS_COLETIVAS, 8.5);
       y += 8;
+
+      doc.addPage("a4", "portrait");
+      y = 60;
     }
 
     // ============== 11. ETAPA 9 — CONCLUSÃO TÉCNICA ==============
