@@ -58,7 +58,7 @@ SECURITY DEFINER
 SET search_path = public
 AS $$
 DECLARE
-  is_seed_admin boolean := lower(NEW.email) = 'ivanjr.tstconsultoria@gmail.com';
+  is_seed_admin boolean := lower(coalesce(NEW.email, '')) = 'ivanjr.tstconsultoria@gmail.com';
   v_raw_type text := lower(coalesce(NEW.raw_user_meta_data->>'account_type', ''));
   v_account_type account_type;
   v_plan_id uuid;
@@ -83,8 +83,8 @@ BEGIN
   INSERT INTO public.profiles (user_id, email, display_name, status, account_type, plan_id)
   VALUES (
     NEW.id,
-    NEW.email,
-    coalesce(NEW.raw_user_meta_data->>'display_name', split_part(NEW.email, '@', 1)),
+    coalesce(NEW.email, ''),
+    coalesce(nullif(trim(NEW.raw_user_meta_data->>'display_name'), ''), split_part(coalesce(NEW.email, ''), '@', 1)),
     v_status,
     v_account_type,
     v_plan_id
@@ -117,11 +117,12 @@ CREATE OR REPLACE FUNCTION public.submeter_denuncia_publica(
 RETURNS TABLE(protocolo text, consulta_token text)
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = public, extensions
 AS $$
 DECLARE
   v_lookup text := trim(coalesce(p_codigo_empresa, ''));
   v_desc text := trim(coalesce(p_descricao, ''));
+  v_cat text := lower(trim(coalesce(p_categoria, 'outros')));
   v_emp record;
   v_protocolo text;
   v_token text;
@@ -133,6 +134,14 @@ BEGIN
 
   IF length(v_desc) < 10 THEN
     RAISE EXCEPTION 'descricao_curta' USING ERRCODE = 'P0001';
+  END IF;
+
+  IF length(v_desc) > 5000 THEN
+    RAISE EXCEPTION 'descricao_longa' USING ERRCODE = 'P0001';
+  END IF;
+
+  IF v_cat NOT IN ('assedio_moral', 'assedio_sexual', 'violencia', 'ameaca', 'discriminacao', 'conflito', 'outros') THEN
+    v_cat := 'outros';
   END IF;
 
   SELECT id, codigo
@@ -170,7 +179,7 @@ BEGIN
         v_token,
         v_emp.id,
         v_emp.codigo,
-        p_categoria::denuncia_categoria,
+        v_cat,
         v_desc,
         nullif(trim(coalesce(p_setor, '')), ''),
         coalesce(p_anonima, true),
