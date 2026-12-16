@@ -98,16 +98,21 @@ describe("Apuração por GES / Setores sem bloqueio por amostra pequena", () => 
     });
   });
 
-  it("admin.relatorio.tsx removeu bloqueio de supressão < 3 na Apuração por GES / Setores e preservou sigilo gerencial", () => {
+  it("admin.relatorio.tsx e RelatorioApuracaoTable removem bloqueio de supressão < 3 na Apuração por GES / Setores e preservam sigilo gerencial", () => {
     const src = fs.readFileSync(
       path.resolve(process.cwd(), "src/routes/admin.relatorio.tsx"),
+      "utf8",
+    );
+    const tableSrc = fs.readFileSync(
+      path.resolve(process.cwd(), "src/components/admin/RelatorioApuracaoTable.tsx"),
       "utf8",
     );
     expect(src).not.toContain(
       "Amostra com menos de 3 respostas válidas. Resultados quantitativos suprimidos para preservar o sigilo individual",
     );
+    expect(src).toContain("RelatorioApuracaoTable");
     expect(src).toContain("calcularIndicadoresParticipacaoGes");
-    expect(src).toContain("rotuloTriagemQuestionario");
+    expect(tableSrc).toContain("rotuloTriagemQuestionario");
     expect(src).toContain("AVISO_CONFIDENCIALIDADE_APURACAO_GES");
     expect(AVISO_CONFIDENCIALIDADE_APURACAO_GES).toContain("nenhum nome de respondente");
   });

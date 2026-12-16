@@ -156,6 +156,7 @@ export function AvaliacaoOcupacionalPanel({
   const [excluindoId, setExcluindoId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [formAberto, setFormAberto] = useState(true);
+  const [etapaForm, setEtapaForm] = useState<1 | 2 | 3>(1);
 
   const [armazenamento, setArmazenamento] = useState<string | null>(null);
   const [efetivos, setEfetivos] = useState<RegistroEfetivoGes[]>([]);
@@ -335,6 +336,7 @@ export function AvaliacaoOcupacionalPanel({
 
   const limparFormulario = () => {
     setEditingId(null);
+    setEtapaForm(1);
     setAtividade("");
     setFonteIdentificacao(FONTES_IDENTIFICACAO[0]);
     setOrigemPerigo("catalogo_mte");
@@ -370,6 +372,7 @@ export function AvaliacaoOcupacionalPanel({
 
   const iniciarEdicaoAvaliacao = (av: RegistroAvaliacaoOcupacional) => {
     setFormAberto(true);
+    setEtapaForm(1);
     setEditingId(av.id);
     setGesSel(av.ges);
     setSetorManual(av.setorNome ?? "");
@@ -735,88 +738,145 @@ export function AvaliacaoOcupacionalPanel({
 
           {formAberto && (
             <>
-          {/* Campos essenciais visíveis: GES, Setor, Perigo, Situação, Matriz 5×5, Evidências, Controles, Justificativa */}
-          <div className="grid gap-4 md:grid-cols-2">
-            <div className="space-y-1.5">
-              <Label>GES avaliado</Label>
-              {gesOpcoes.length > 0 ? (
-                <Select
-                  value={gesSel}
-                  onValueChange={(v) => {
-                    setGesSel(v);
-                    const found = gesOpcoes.find((o) => o.ges === v);
-                    if (found) setSetorManual(found.setorNome);
-                  }}
-                >
-                  <SelectTrigger>
-                    <SelectValue placeholder="Selecione o GES" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {gesOpcoes.map((o) => (
-                      <SelectItem key={`${o.ges}|${o.setorNome}`} value={o.ges}>
-                        {o.ges} — {o.setorNome} ({o.nRespostas} resp.)
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              ) : (
-                <Input
-                  value={gesSel}
-                  onChange={(e) => setGesSel(e.target.value)}
-                  placeholder="Ex.: GES 01"
-                />
+              <div
+                className="grid grid-cols-1 sm:grid-cols-3 gap-1.5 rounded-lg border bg-muted/30 p-1"
+                role="tablist"
+                aria-label="Etapas do registro da avaliação ocupacional"
+              >
+                {[
+                  { step: 1 as const, label: "1. Perigo & Local" },
+                  { step: 2 as const, label: "2. Controles & Matriz P×S" },
+                  { step: 3 as const, label: "3. Evidências & Justificativa" },
+                ].map((item) => {
+                  const active = etapaForm === item.step;
+                  return (
+                    <button
+                      key={item.step}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      onClick={() => setEtapaForm(item.step)}
+                      className={`px-3 py-2 rounded-md text-xs font-medium text-left sm:text-center transition ${
+                        active
+                          ? "bg-background text-foreground shadow-sm border"
+                          : "text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      {item.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {etapaForm !== 1 && (
+                <div className="flex flex-wrap items-center gap-2 rounded-md border bg-muted/20 px-3 py-2 text-xs">
+                  <span className="font-medium text-foreground">
+                    {gesSel || setorManual || "GES não selecionado"}
+                  </span>
+                  <span className="text-muted-foreground">·</span>
+                  <span className="text-muted-foreground truncate max-w-[280px]">
+                    {origemPerigo === "catalogo_mte" ? perigoCatalogo : perigoCustom || "Perigo em campo"}
+                  </span>
+                  <Badge variant="outline" className="ml-auto text-[11px] font-semibold">
+                    P{prob} × S{sev} = {riscoPreview.valor} ({riscoPreview.nivel5})
+                  </Badge>
+                </div>
               )}
-            </div>
 
-            <div className="space-y-1.5">
-              <Label>Setor / Atividade vinculada</Label>
-              <Input
-                value={setorManual}
-                onChange={(e) => setSetorManual(e.target.value)}
-                placeholder="Ex.: Administrativo / Costura"
-              />
-            </div>
-          </div>
+              {etapaForm === 1 && (
+                <div className="space-y-4">
+                  {/* Etapa 1: GES, Setor, Perigo e Situação real */}
+                  <div className="grid gap-4 md:grid-cols-2">
+                    <div className="space-y-1.5">
+                      <Label>GES avaliado</Label>
+                      {gesOpcoes.length > 0 ? (
+                        <Select
+                          value={gesSel}
+                          onValueChange={(v) => {
+                            setGesSel(v);
+                            const found = gesOpcoes.find((o) => o.ges === v);
+                            if (found) setSetorManual(found.setorNome);
+                          }}
+                        >
+                          <SelectTrigger>
+                            <SelectValue placeholder="Selecione o GES" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {gesOpcoes.map((o) => (
+                              <SelectItem key={`${o.ges}|${o.setorNome}`} value={o.ges}>
+                                {o.ges} — {o.setorNome} ({o.nRespostas} resp.)
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      ) : (
+                        <Input
+                          value={gesSel}
+                          onChange={(e) => setGesSel(e.target.value)}
+                          placeholder="Ex.: GES 01"
+                        />
+                      )}
+                    </div>
 
-          <div className="grid gap-4 md:grid-cols-2">
-            {origemPerigo === "catalogo_mte" ? (
-              <div className="space-y-1.5">
-                <Label>Perigo ocupacional (Guia MTE)</Label>
-                <Select value={perigoCatalogo} onValueChange={aplicarCatalogo}>
-                  <SelectTrigger>
-                    <SelectValue placeholder="Selecione o perigo do Guia MTE" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {MTE_MAPA.map((f) => (
-                      <SelectItem key={f.perigo} value={f.perigo}>
-                        {f.perigo} ({f.dominio})
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            ) : (
-              <div className="space-y-1.5">
-                <Label>Perigo identificado em campo</Label>
-                <Input
-                  value={perigoCustom}
-                  onChange={(e) => setPerigoCustom(e.target.value)}
-                  placeholder="Ex.: Pressão temporal e metas incompatíveis em pico de produção"
-                />
-              </div>
-            )}
+                    <div className="space-y-1.5">
+                      <Label>Setor / Atividade vinculada</Label>
+                      <Input
+                        value={setorManual}
+                        onChange={(e) => setSetorManual(e.target.value)}
+                        placeholder="Ex.: Administrativo / Costura"
+                      />
+                    </div>
+                  </div>
 
-            <div className="space-y-1.5">
-              <Label>Situação / exigência real observada em campo</Label>
-              <Input
-                value={agente}
-                onChange={(e) => setAgente(e.target.value)}
-                placeholder="Condições reais, ritmo, organização, autonomia..."
-              />
-            </div>
-          </div>
+                  <div className="grid gap-4 md:grid-cols-2">
+                    {origemPerigo === "catalogo_mte" ? (
+                      <div className="space-y-1.5">
+                        <Label>Perigo ocupacional (Guia MTE)</Label>
+                        <Select value={perigoCatalogo} onValueChange={aplicarCatalogo}>
+                          <SelectTrigger>
+                            <SelectValue placeholder="Selecione o perigo do Guia MTE" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {MTE_MAPA.map((f) => (
+                              <SelectItem key={f.perigo} value={f.perigo}>
+                                {f.perigo} ({f.dominio})
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    ) : (
+                      <div className="space-y-1.5">
+                        <Label>Perigo identificado em campo</Label>
+                        <Input
+                          value={perigoCustom}
+                          onChange={(e) => setPerigoCustom(e.target.value)}
+                          placeholder="Ex.: Pressão temporal e metas incompatíveis em pico de produção"
+                        />
+                      </div>
+                    )}
 
-          {/* Probabilidade atual e Severidade atual */}
+                    <div className="space-y-1.5">
+                      <Label>Situação / exigência real observada em campo</Label>
+                      <Input
+                        value={agente}
+                        onChange={(e) => setAgente(e.target.value)}
+                        placeholder="Condições reais, ritmo, organização, autonomia..."
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex justify-end pt-1">
+                    <Button type="button" onClick={() => setEtapaForm(2)}>
+                      Próxima etapa: Controles &amp; Matriz P×S →
+                    </Button>
+                  </div>
+                </div>
+              )}
+
+              {etapaForm === 2 && (
+                <div className="space-y-4">
+                  {/* Etapa 2: Probabilidade atual, Severidade atual, Controles e Matriz 5x5 */}
           <div className="grid gap-4 md:grid-cols-2">
             <div className="space-y-1.5">
               <Label>Probabilidade ocupacional (P)</Label>
@@ -874,28 +934,6 @@ export function AvaliacaoOcupacionalPanel({
                   ))}
                 </SelectContent>
               </Select>
-            </div>
-          </div>
-
-          {/* Fontes de evidência e controles existentes */}
-          <div className="space-y-2">
-            <Label>Fontes de evidência utilizadas (selecione ao menos uma)</Label>
-            <div className="flex flex-wrap gap-4 rounded-lg border p-3 bg-muted/20">
-              {FONTES_EVIDENCIA_CAMPO.map((fonte) => {
-                const checked = evidencias.includes(fonte);
-                return (
-                  <label
-                    key={fonte}
-                    className="flex items-center gap-2 text-xs cursor-pointer select-none"
-                  >
-                    <Checkbox
-                      checked={checked}
-                      onCheckedChange={(v) => toggleEvidencia(fonte, v === true)}
-                    />
-                    <span>{fonte}</span>
-                  </label>
-                );
-              })}
             </div>
           </div>
 
@@ -1350,6 +1388,41 @@ export function AvaliacaoOcupacionalPanel({
             </div>
           </div>
 
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    <Button type="button" variant="outline" onClick={() => setEtapaForm(1)}>
+                      ← Voltar: Perigo &amp; Local
+                    </Button>
+                    <Button type="button" onClick={() => setEtapaForm(3)}>
+                      Próxima etapa: Evidências &amp; Justificativa →
+                    </Button>
+                  </div>
+                </div>
+              )}
+
+              {etapaForm === 3 && (
+                <div className="space-y-4">
+                  {/* Etapa 3: Fontes de evidência, Exposição, Anexos e Justificativa */}
+                  <div className="space-y-2">
+                    <Label>Fontes de evidência utilizadas (selecione ao menos uma)</Label>
+                    <div className="flex flex-wrap gap-4 rounded-lg border p-3 bg-muted/20">
+                      {FONTES_EVIDENCIA_CAMPO.map((fonte) => {
+                        const checked = evidencias.includes(fonte);
+                        return (
+                          <label
+                            key={fonte}
+                            className="flex items-center gap-2 text-xs cursor-pointer select-none"
+                          >
+                            <Checkbox
+                              checked={checked}
+                              onCheckedChange={(v) => toggleEvidencia(fonte, v === true)}
+                            />
+                            <span>{fonte}</span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </div>
+
           {/* Anexos, local, exposição e eficácia recolhidos para manter a tela limpa */}
           <details className="rounded-lg border bg-muted/10 p-3.5 space-y-3">
             <summary className="cursor-pointer text-xs font-semibold select-none">
@@ -1543,28 +1616,35 @@ export function AvaliacaoOcupacionalPanel({
             </div>
           </div>
 
-          <div className="flex justify-end gap-2">
-            {editingId && (
-              <Button type="button" variant="outline" onClick={limparFormulario}>
-                Cancelar
-              </Button>
-            )}
-            <Button type="button" disabled={!podeEditar || salvandoAv} onClick={handleSalvarAvaliacao}>
-              {salvandoAv ? (
-                <>
-                  <Loader2 className="h-4 w-4 mr-1.5 animate-spin" /> Salvando...
-                </>
-              ) : editingId ? (
-                <>
-                  <CheckCircle2 className="h-4 w-4 mr-1.5" /> Atualizar Avaliação Ocupacional
-                </>
-              ) : (
-                <>
-                  <Plus className="h-4 w-4 mr-1.5" /> Salvar Avaliação Ocupacional
-                </>
-              )}
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <Button type="button" variant="outline" onClick={() => setEtapaForm(2)}>
+              ← Voltar: Controles &amp; P×S
             </Button>
+            <div className="flex flex-wrap justify-end gap-2">
+              {editingId && (
+                <Button type="button" variant="outline" onClick={limparFormulario}>
+                  Cancelar
+                </Button>
+              )}
+              <Button type="button" disabled={!podeEditar || salvandoAv} onClick={handleSalvarAvaliacao}>
+                {salvandoAv ? (
+                  <>
+                    <Loader2 className="h-4 w-4 mr-1.5 animate-spin" /> Salvando...
+                  </>
+                ) : editingId ? (
+                  <>
+                    <CheckCircle2 className="h-4 w-4 mr-1.5" /> Atualizar Avaliação Ocupacional
+                  </>
+                ) : (
+                  <>
+                    <Plus className="h-4 w-4 mr-1.5" /> Salvar Avaliação Ocupacional
+                  </>
+                )}
+              </Button>
+            </div>
           </div>
+                </div>
+              )}
             </>
           )}
         </CardContent>
@@ -1586,126 +1666,217 @@ export function AvaliacaoOcupacionalPanel({
               registradas, o PDF manterá P×S como pendente de verificação em campo.
             </p>
           ) : (
-            <div className="overflow-x-auto rounded-lg border">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>GES / Setor</TableHead>
-                    <TableHead>Perigo & Origem</TableHead>
-                    <TableHead>Evidências & Controles</TableHead>
-                    <TableHead className="text-center">P × S</TableHead>
-                    <TableHead>Responsável / Data</TableHead>
-                    <TableHead className="text-right">Ações</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {avaliacoes.map((av) => {
-                    const r = classificarRisco(av.prob, av.sev);
-                    return (
-                      <TableRow key={av.id}>
-                        <TableCell className="align-top">
-                          <div className="font-medium text-sm">{av.ges}</div>
+            <>
+              <div className="hidden md:block overflow-x-auto rounded-lg border">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>GES / Setor</TableHead>
+                      <TableHead>Perigo &amp; Origem</TableHead>
+                      <TableHead>Evidências &amp; Controles</TableHead>
+                      <TableHead className="text-center">P × S</TableHead>
+                      <TableHead>Responsável / Data</TableHead>
+                      <TableHead className="text-right">Ações</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {avaliacoes.map((av) => {
+                      const r = classificarRisco(av.prob, av.sev);
+                      return (
+                        <TableRow key={av.id}>
+                          <TableCell className="align-top">
+                            <div className="font-medium text-sm">{av.ges}</div>
+                            {av.setorNome && (
+                              <div className="text-xs text-muted-foreground">{av.setorNome}</div>
+                            )}
+                          </TableCell>
+                          <TableCell className="align-top max-w-[240px]">
+                            <div className="text-sm font-medium">{av.perigo}</div>
+                            <Badge variant="outline" className="mt-1 text-[10px]">
+                              {av.origemPerigo === "campo_exclusivo"
+                                ? "Exclusivo em campo"
+                                : "Catálogo Guia MTE"}
+                            </Badge>
+                            <div className="text-xs text-muted-foreground mt-1 line-clamp-2">
+                              {av.agente}
+                            </div>
+                          </TableCell>
+                          <TableCell className="align-top max-w-[260px]">
+                            <div className="flex flex-wrap gap-1">
+                              {av.evidencias.map((ev) => (
+                                <Badge key={ev} variant="secondary" className="text-[10px]">
+                                  {ev}
+                                </Badge>
+                              ))}
+                            </div>
+                            <div className="text-xs text-muted-foreground mt-1 line-clamp-2">
+                              Controles: {av.controlesExistentes}
+                            </div>
+                          </TableCell>
+                          <TableCell className="text-center align-top whitespace-nowrap">
+                            <Badge variant="outline" className="font-semibold">
+                              P{av.prob} × S{av.sev} = {r.valor} ({r.nivel5})
+                            </Badge>
+                            <div className="text-[11px] text-muted-foreground mt-1">
+                              {av.statusAvaliacao === "revisada"
+                                ? "Revisada"
+                                : av.statusAvaliacao === "em_andamento"
+                                  ? "Em andamento"
+                                  : "Concluída"}
+                              {(av.anexos?.length ?? 0) > 0 ? ` · ${av.anexos!.length} anexo(s)` : ""}
+                            </div>
+                            {av.historico && av.historico.length > 0 && (
+                              <div className="mt-1">
+                                <button
+                                  type="button"
+                                  className="inline-flex items-center gap-1 text-[11px] text-primary underline"
+                                  onClick={() =>
+                                    setHistoricoAbertoId(historicoAbertoId === av.id ? null : av.id)
+                                  }
+                                >
+                                  <History className="h-3 w-3" /> Histórico ({av.historico.length})
+                                </button>
+                                {historicoAbertoId === av.id && (
+                                  <div className="mt-1 text-left rounded border bg-muted/20 p-2 text-[11px] space-y-1 max-w-[260px] whitespace-normal">
+                                    {av.historico.map((h) => (
+                                      <div key={h.id}>
+                                        <strong>{new Date(h.data).toLocaleString("pt-BR")}</strong> ·{" "}
+                                        {h.usuario}: P{h.prob}×S{h.sev}={h.valorPxS} ({h.classificacao})
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                          </TableCell>
+                          <TableCell className="align-top text-xs whitespace-nowrap">
+                            <div className="font-medium">{av.responsavelNome}</div>
+                            <div className="text-muted-foreground">
+                              {formatarDataCampoBr(av.dataAvaliacao)}
+                            </div>
+                          </TableCell>
+                          <TableCell className="text-right align-top whitespace-nowrap">
+                            <div className="flex justify-end gap-1">
+                              <Button
+                                size="icon"
+                                variant="ghost"
+                                disabled={!podeEditar}
+                                onClick={() => iniciarEdicaoAvaliacao(av)}
+                                title="Editar avaliação"
+                              >
+                                <Pencil className="h-4 w-4" />
+                              </Button>
+                              <Button
+                                size="icon"
+                                variant="ghost"
+                                disabled={!podeEditar || excluindoId === av.id}
+                                onClick={() => setConfirmDeleteId(av.id)}
+                                title="Excluir avaliação"
+                              >
+                                {excluindoId === av.id ? (
+                                  <Loader2 className="h-4 w-4 animate-spin" />
+                                ) : (
+                                  <Trash2 className="h-4 w-4 text-destructive" />
+                                )}
+                              </Button>
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })}
+                  </TableBody>
+                </Table>
+              </div>
+
+              <div className="md:hidden space-y-3">
+                {avaliacoes.map((av) => {
+                  const r = classificarRisco(av.prob, av.sev);
+                  return (
+                    <div key={`m-${av.id}`} className="rounded-lg border bg-card p-3.5 space-y-2.5 text-xs">
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="font-semibold text-sm">{av.ges}</div>
                           {av.setorNome && (
-                            <div className="text-xs text-muted-foreground">{av.setorNome}</div>
+                            <div className="text-muted-foreground">{av.setorNome}</div>
                           )}
-                        </TableCell>
-                        <TableCell className="align-top max-w-[240px]">
-                          <div className="text-sm font-medium">{av.perigo}</div>
-                          <Badge variant="outline" className="mt-1 text-[10px]">
+                        </div>
+                        <Badge variant="outline" className="font-semibold shrink-0 tabular-nums">
+                          P{av.prob} × S{av.sev} = {r.valor} ({r.nivel5})
+                        </Badge>
+                      </div>
+
+                      <div className="space-y-1">
+                        <div className="font-medium text-sm">{av.perigo}</div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Badge variant="outline" className="text-[10px]">
                             {av.origemPerigo === "campo_exclusivo"
                               ? "Exclusivo em campo"
                               : "Catálogo Guia MTE"}
                           </Badge>
-                          <div className="text-xs text-muted-foreground mt-1 line-clamp-2">
-                            {av.agente}
-                          </div>
-                        </TableCell>
-                        <TableCell className="align-top max-w-[260px]">
-                          <div className="flex flex-wrap gap-1">
-                            {av.evidencias.map((ev) => (
-                              <Badge key={ev} variant="secondary" className="text-[10px]">
-                                {ev}
-                              </Badge>
-                            ))}
-                          </div>
-                          <div className="text-xs text-muted-foreground mt-1 line-clamp-2">
-                            Controles: {av.controlesExistentes}
-                          </div>
-                        </TableCell>
-                        <TableCell className="text-center align-top whitespace-nowrap">
-                          <Badge variant="outline" className="font-semibold">
-                            P{av.prob} × S{av.sev} = {r.valor} ({r.nivel5})
-                          </Badge>
-                          <div className="text-[11px] text-muted-foreground mt-1">
+                          <span className="text-[11px] text-muted-foreground">
                             {av.statusAvaliacao === "revisada"
                               ? "Revisada"
                               : av.statusAvaliacao === "em_andamento"
                                 ? "Em andamento"
                                 : "Concluída"}
                             {(av.anexos?.length ?? 0) > 0 ? ` · ${av.anexos!.length} anexo(s)` : ""}
-                          </div>
-                          {av.historico && av.historico.length > 0 && (
-                            <div className="mt-1">
-                              <button
-                                type="button"
-                                className="inline-flex items-center gap-1 text-[11px] text-primary underline"
-                                onClick={() =>
-                                  setHistoricoAbertoId(historicoAbertoId === av.id ? null : av.id)
-                                }
-                              >
-                                <History className="h-3 w-3" /> Histórico ({av.historico.length})
-                              </button>
-                              {historicoAbertoId === av.id && (
-                                <div className="mt-1 text-left rounded border bg-muted/20 p-2 text-[11px] space-y-1 max-w-[260px] whitespace-normal">
-                                  {av.historico.map((h) => (
-                                    <div key={h.id}>
-                                      <strong>{new Date(h.data).toLocaleString("pt-BR")}</strong> ·{" "}
-                                      {h.usuario}: P{h.prob}×S{h.sev}={h.valorPxS} ({h.classificacao})
-                                    </div>
-                                  ))}
-                                </div>
-                              )}
-                            </div>
-                          )}
-                        </TableCell>
-                        <TableCell className="align-top text-xs whitespace-nowrap">
-                          <div className="font-medium">{av.responsavelNome}</div>
-                          <div className="text-muted-foreground">
-                            {formatarDataCampoBr(av.dataAvaliacao)}
-                          </div>
-                        </TableCell>
-                        <TableCell className="text-right align-top whitespace-nowrap">
-                          <div className="flex justify-end gap-1">
-                            <Button
-                              size="icon"
-                              variant="ghost"
-                              disabled={!podeEditar}
-                              onClick={() => iniciarEdicaoAvaliacao(av)}
-                              title="Editar avaliação"
-                            >
-                              <Pencil className="h-4 w-4" />
-                            </Button>
-                            <Button
-                              size="icon"
-                              variant="ghost"
-                              disabled={!podeEditar || excluindoId === av.id}
-                              onClick={() => setConfirmDeleteId(av.id)}
-                              title="Excluir avaliação"
-                            >
-                              {excluindoId === av.id ? (
-                                <Loader2 className="h-4 w-4 animate-spin" />
-                              ) : (
-                                <Trash2 className="h-4 w-4 text-destructive" />
-                              )}
-                            </Button>
-                          </div>
-                        </TableCell>
-                      </TableRow>
-                    );
-                  })}
-                </TableBody>
-              </Table>
-            </div>
+                          </span>
+                        </div>
+                        <p className="text-muted-foreground">{av.agente}</p>
+                      </div>
+
+                      {av.evidencias.length > 0 && (
+                        <div className="flex flex-wrap gap-1">
+                          {av.evidencias.map((ev) => (
+                            <Badge key={ev} variant="secondary" className="text-[10px]">
+                              {ev}
+                            </Badge>
+                          ))}
+                        </div>
+                      )}
+
+                      {av.controlesExistentes && (
+                        <div className="text-muted-foreground">
+                          <span className="font-medium text-foreground">Controles: </span>
+                          {av.controlesExistentes}
+                        </div>
+                      )}
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-2">
+                        <div className="text-muted-foreground">
+                          <span className="font-medium text-foreground">{av.responsavelNome}</span> ·{" "}
+                          {formatarDataCampoBr(av.dataAvaliacao)}
+                        </div>
+                        <div className="flex items-center gap-1">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-8 text-xs"
+                            disabled={!podeEditar}
+                            onClick={() => iniciarEdicaoAvaliacao(av)}
+                          >
+                            <Pencil className="h-3.5 w-3.5 mr-1" /> Editar
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="h-8 text-xs text-destructive"
+                            disabled={!podeEditar || excluindoId === av.id}
+                            onClick={() => setConfirmDeleteId(av.id)}
+                          >
+                            {excluindoId === av.id ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <Trash2 className="h-3.5 w-3.5" />
+                            )}
+                          </Button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </>
           )}
         </CardContent>
       </Card>

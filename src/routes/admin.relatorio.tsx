@@ -70,6 +70,14 @@ import { NOTA_MEDIDAS_COLETIVAS, medidasDoDominio, severidadeFromScore } from "@
 import { mteParaDim } from "@/lib/exports/aep-data";
 import { RelatorioPlanoTab } from "@/components/admin/RelatorioPlanoTab";
 import {
+  RelatorioApuracaoTable,
+  RelatorioApuracaoTableInner,
+} from "@/components/admin/RelatorioApuracaoTable";
+import {
+  analisarQualidadeColeta,
+  type RelatorioQualidadeColeta,
+} from "@/lib/coleta-qualidade";
+import {
   getMedidasPreventivasEmpresa,
   salvarMedidasPreventivasEmpresa,
 } from "@/lib/medidas-preventivas.functions";
@@ -84,11 +92,8 @@ import {
 import { toast } from "sonner";
 import {
   AVALIACAO_PENDENTE,
-  NOTA_TRIAGEM_PRELIMINAR,
-  criticidadeFromScorePct,
   dominioDescritivo,
   rotuloSemClassificacao,
-  celulasApuracao,
   linhaApuracao,
   type ApuLinha,
   type LinhaSetor,
@@ -97,7 +102,6 @@ import {
 import {
   AVISO_CONFIDENCIALIDADE_APURACAO_GES,
   calcularIndicadoresParticipacaoGes,
-  rotuloTriagemQuestionario,
 } from "@/lib/apuracao-ges";
 import {
   extrairFatoresProtetivos,
@@ -110,7 +114,6 @@ import {
   formatSetorLabel,
   formatGes,
   validarSetorGes,
-  mteParaDimensao,
   MSG_RELATORIO_GES_BLOQUEADO,
   type GesMap,
 } from "@/lib/exports/aep-data";
@@ -551,6 +554,11 @@ function Relatorio() {
     () => (modoAgregado ? [] : extrairFatoresProtetivos(dimensoes, filtradas)),
     [modoAgregado, dimensoes, filtradas],
   );
+
+  const qualidadeColeta = useMemo(() => {
+    if (modoAgregado || filtradas.length === 0) return null;
+    return analisarQualidadeColeta(filtradas, dimensoes);
+  }, [modoAgregado, filtradas, dimensoes]);
 
   const copsoqIIBrGeral = useMemo(() => {
     if (modoAgregado || filtradas.length === 0) return null;
@@ -1747,6 +1755,7 @@ function Relatorio() {
         )}
 
         <TabsContent value="apuracao" className="space-y-6">
+          {!recorteSigiloInsuficiente && <QualidadeColetaAlert qualidade={qualidadeColeta} />}
           {recorteSigiloInsuficiente ? (
             <Card className="border-amber-200 bg-amber-50/40">
               <CardContent className="pt-6 text-sm space-y-1">
@@ -1782,7 +1791,7 @@ function Relatorio() {
               </CardContent>
             </Card>
           ) : (
-            <ApuracaoTabela titulo="GERAL" linhas={apuracaoGeral} />
+            <RelatorioApuracaoTable titulo="GERAL" linhas={apuracaoGeral} />
           )}
           {fatoresProtetivosGeral.length > 0 && !recorteSigiloInsuficiente && (
             <Card>
@@ -1897,7 +1906,7 @@ function Relatorio() {
                           })}
                         />
                       ) : (
-                        <ApuracaoTabelaInner linhas={linhasSetor} />
+                        <RelatorioApuracaoTableInner linhas={linhasSetor} />
                       )}
                     </div>
                   );
@@ -1917,7 +1926,8 @@ function Relatorio() {
           )}
         </TabsContent>
 
-        <TabsContent value="respostas">
+        <TabsContent value="respostas" className="space-y-4">
+          {!recorteSigiloInsuficiente && <QualidadeColetaAlert qualidade={qualidadeColeta} />}
           <RespostasTab
             setores={apuracaoSetores}
             historicasCount={pv.respostasSemVersao.length}
@@ -1996,7 +2006,7 @@ function Relatorio() {
             <CopsoqIIBrColetivoTables apuracao={copsoqIIBrGeral} />
           </div>
         ) : (
-          <ApuracaoTabela titulo="GERAL" linhas={apuracaoGeral} />
+          <RelatorioApuracaoTable titulo="GERAL" linhas={apuracaoGeral} />
         )}
         {apuracaoSetores.map((s) => {
           if (!podeVerQualitativoSst && gesAvaliacaoQualitativa(s.n)) {
@@ -2031,7 +2041,7 @@ function Relatorio() {
                   })}
                 />
               ) : (
-                <ApuracaoTabelaInner linhas={linhasSetor} />
+                <RelatorioApuracaoTableInner linhas={linhasSetor} />
               )}
             </div>
           );
@@ -2137,132 +2147,54 @@ function CopsoqIIBrColetivoTables({
   );
 }
 
-function ApuracaoTabela({ titulo, linhas }: { titulo: string; linhas: ApuLinha[] }) {
-  return (
-    <Card className="overflow-hidden">
-      <CardContent className="pt-6">
-        <h3 className="font-bold text-primary uppercase tracking-wide text-sm mb-3">{titulo}</h3>
-        <ApuracaoTabelaInner linhas={linhas} />
-      </CardContent>
-    </Card>
-  );
-}
+function QualidadeColetaAlert({ qualidade }: { qualidade: RelatorioQualidadeColeta | null }) {
+  if (!qualidade) return null;
+  const nStraight = qualidade.suspeitasStraightLiningIds.length;
+  const nIncompletas = qualidade.respostasIncompletasIds.length;
+  const nSetores = qualidade.sugestoesUnificacaoSetor.length;
+  const totalSinais =
+    (nStraight > 0 ? 1 : 0) + (nIncompletas > 0 ? 1 : 0) + (nSetores > 0 ? 1 : 0);
+  if (totalSinais === 0) return null;
 
-function ApuracaoTabelaInner({ linhas }: { linhas: ApuLinha[] }) {
-  if (linhas.every((l) => l.n === 0)) {
-    return (
-      <p className="text-sm text-muted-foreground py-6 text-center">Sem respostas no recorte.</p>
-    );
-  }
   return (
-    <div className="space-y-2">
-      <div className="overflow-x-auto rounded-lg border">
-        <table className="w-full text-sm border-collapse">
-          <thead>
-            <tr className="bg-primary text-primary-foreground">
-              <Th className="w-[13%]">DOMÍNIO</Th>
-              <Th className="w-[7%] text-center">
-                CRITICIDADE<div className="text-[10px] font-normal opacity-80">(Etapa 1)</div>
-              </Th>
-              <Th className="w-[14%] text-center">
-                TRIAGEM QUESTIONÁRIO<div className="text-[10px] font-normal opacity-80">(não é P×S)</div>
-              </Th>
-              <Th className="w-[15%]">
-                AGENTE / SITUAÇÃO<div className="text-[10px] font-normal opacity-80">(Etapa 2)</div>
-              </Th>
-              <Th className="w-[14%]">
-                FATOR A VERIFICAR<div className="text-[10px] font-normal opacity-80">(Guia MTE)</div>
-              </Th>
-              <Th className="w-[13%]">
-                POSSÍVEL CONSEQUÊNCIA
-                <div className="text-[10px] font-normal opacity-80">(ref. Guia MTE)</div>
-              </Th>
-              <Th className="w-[8%] text-center">
-                P OCUP.<div className="text-[10px] font-normal opacity-80">(Etapa 3)</div>
-              </Th>
-              <Th className="w-[7%] text-center">
-                S REF. / CAMPO<div className="text-[10px] font-normal opacity-80">(catálogo)</div>
-              </Th>
-              <Th className="w-[9%] text-center">CLASSIF. P×S</Th>
-            </tr>
-          </thead>
-          <tbody>
-            {linhas.map((l) => {
-              const meta = mteParaDimensao(l.dim);
-              const c = celulasApuracao(l);
-              const crit = criticidadeFromScorePct(l.score);
-              const pctCls = c.semRespostas ? "bg-muted text-muted-foreground" : crit.soft;
-              return (
-                <tr key={l.dim.id} className="border-t align-top">
-                  <Td className="font-medium">{l.dim.title}</Td>
-                  <Td className="text-center">
-                    <span
-                      className={`inline-block px-2 py-1 rounded font-bold tabular-nums ${pctCls}`}
-                    >
-                      {c.pct}
-                    </span>
-                  </Td>
-                  <Td className="text-center">
-                    {c.semRespostas ? (
-                      <span className="text-xs text-muted-foreground">—</span>
-                    ) : c.pendente ? (
-                      <span className="text-xs text-muted-foreground">{c.nivel}</span>
-                    ) : (
-                      <span className={`inline-block px-2 py-0.5 rounded text-xs font-bold ${crit.soft}`}>
-                        {rotuloTriagemQuestionario(crit.label)}
-                      </span>
-                    )}
-                  </Td>
-                  <Td className="text-muted-foreground">{meta.agente}</Td>
-                  <Td className="font-medium">{meta.perigo}</Td>
-                  <Td className="text-muted-foreground">{meta.consequencia}</Td>
-                  <Td className="text-center text-xs text-muted-foreground">
-                    {c.semRespostas || c.pendente
-                      ? "—"
-                      : c.p !== "—"
-                        ? `P${c.p} (campo)`
-                        : "A definir em campo"}
-                  </Td>
-                  <Td className="text-center text-xs text-muted-foreground">
-                    {c.semRespostas || c.pendente
-                      ? "—"
-                      : c.s !== "—"
-                        ? `S${c.s} (campo)`
-                        : `S${c.sRef} (ref. met. — não atribuído)`}
-                  </Td>
-                  <Td className="text-center">
-                    {c.semRespostas ? (
-                      <span className="text-xs text-muted-foreground">—</span>
-                    ) : l.avaliacaoOcupacionalConfirmada ? (
-                      <span className={`inline-block px-2 py-1 rounded font-semibold text-xs ${l.risco.soft}`}>
-                        {l.risco.nivel} — {c.nivel}
-                      </span>
-                    ) : (
-                      <span className="inline-block px-2 py-1 rounded font-medium text-xs bg-muted text-muted-foreground">
-                        {c.pendente ? c.nivel : "Pendente em campo"}
-                      </span>
-                    )}
-                  </Td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+    <details className="rounded-lg border border-amber-200/80 bg-amber-50/40 dark:bg-amber-950/15 px-3.5 py-2.5 text-xs">
+      <summary className="cursor-pointer select-none font-medium text-amber-900 dark:text-amber-200 flex items-center gap-2">
+        <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-600" />
+        <span>
+          Qualidade da coleta: {totalSinais} ponto(s) informativo(s) para revisão técnica (
+          {qualidade.totalRespostas} resp. no recorte)
+        </span>
+      </summary>
+      <div className="mt-2 pt-2 border-t border-amber-200/60 space-y-1.5 text-amber-950/90 dark:text-amber-100/90">
+        <p className="text-[11px] text-muted-foreground">
+          Sinais determinísticos apenas para auditoria de preenchimento; nenhuma resposta foi
+          excluída ou alterada nos cálculos abaixo.
+        </p>
+        {nStraight > 0 && (
+          <p>
+            • <strong>Padrão uniforme (straight-lining):</strong> {nStraight} resposta(s) (
+            {qualidade.taxaStraightLiningPct}%) com todos os itens preenchidos com o mesmo valor.
+          </p>
+        )}
+        {nIncompletas > 0 && (
+          <p>
+            • <strong>Preenchimento parcial:</strong> {nIncompletas} resposta(s) com menos de 70%
+            dos itens previstos respondidos.
+          </p>
+        )}
+        {nSetores > 0 && (
+          <p>
+            • <strong>Sugestão de unificação de grafia de setores:</strong>{" "}
+            {qualidade.sugestoesUnificacaoSetor
+              .slice(0, 5)
+              .map((s) => s.variacoes.join(" / "))
+              .join(" · ")}
+            {nSetores > 5 ? ` (+${nSetores - 5} grupos)` : ""}.
+          </p>
+        )}
       </div>
-      <p className="text-xs text-muted-foreground">{NOTA_TRIAGEM_PRELIMINAR}</p>
-    </div>
+    </details>
   );
-}
-
-function Th({ children, className = "" }: { children: React.ReactNode; className?: string }) {
-  return (
-    <th className={`text-left text-xs font-bold uppercase tracking-wide px-3 py-2.5 ${className}`}>
-      {children}
-    </th>
-  );
-}
-function Td({ children, className = "" }: { children: React.ReactNode; className?: string }) {
-  return <td className={`px-3 py-3 text-sm ${className}`}>{children}</td>;
 }
 
 function RespostasTab({
