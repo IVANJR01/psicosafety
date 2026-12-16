@@ -537,16 +537,20 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
                 y,
               );
               y += 10;
-              const rowsGes = g.fatores.filter((f) => f.n > 0).map(linhaTabelaDeFator);
+              const rowsGes = g.fatores
+                .filter((f) => f.n > 0 && f.dim.id !== "saude" && !f.pendente)
+                .map(linhaTabelaDeFator);
               if (rowsGes.length > 0) renderTabela8Colunas(rowsGes);
             });
           if (extrasRows.length > 0) renderTabela8Colunas(extrasRows);
         } else {
           const baseRows =
             gesOriginais.length === 1 && gesOriginais[0].fatores.length > 0
-              ? gesOriginais[0].fatores.filter((f) => f.n > 0).map(linhaTabelaDeFator)
+              ? gesOriginais[0].fatores
+                  .filter((f) => f.n > 0 && f.dim.id !== "saude" && !f.pendente)
+                  .map(linhaTabelaDeFator)
               : st.quadroTecnico
-                  .filter((q) => q.criticidadePct !== null)
+                  .filter((q) => q.criticidadePct !== null && !q.ehDescritivo)
                   .map((q) => [
                   q.ehDescritivo ? `${q.dominio} (descritivo)` : q.dominio,
                   q.criticidadePct !== null ? `${q.criticidadePct}%` : "—",
