@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { DIMENSIONS } from "@/lib/copsoq";
 import * as recomendacoes from "@/lib/recomendacoes";
-import { getRecomendacoesPorFaixa, medidasDoDominio } from "@/lib/recomendacoes";
+import {
+  getRecomendacoesPorCriticidade,
+  getRecomendacoesPorFaixa,
+  medidasDoDominio,
+} from "@/lib/recomendacoes";
 import {
   AVALIACAO_PENDENTE,
   celulasApuracao,
@@ -89,7 +93,41 @@ describe("domínio não mapeado: sem classificação P×S automática", () => {
       false,
     );
     const total = Object.values(ds.contagemNiveis).reduce((a, b) => a + b, 0);
-    expect(total).toBe(2); // organização: geral + setor; o pendente não conta
+    expect(total).toBe(0);
+    expect(ds.imp).toMatchObject({ score: null, nivel: "Avaliação pendente" });
+
+    // Sem `avaliacoesOcupacionais` de campo, mesmo com `avaliacaoOcupacionalConfirmada: true`,
+    // percentual do questionário NÃO vira Probabilidade (P) automaticamente.
+    const dsSemCampo = buildAepDataset({
+      empresa: null,
+      empresaNome: "T",
+      setorFiltro: "",
+      campanhaNome: "",
+      responsavelTecnico: "",
+      respostas: [r],
+      agruparPorGes: false,
+      dimensoes: dims as typeof DIMENSIONS,
+      avaliacaoOcupacionalConfirmada: true,
+    });
+    expect(Object.values(dsSemCampo.contagemNiveis).reduce((a, b) => a + b, 0)).toBe(0);
+
+    // Quando há avaliação ocupacional em campo (`avaliacoesOcupacionais`), somente o mapeado entra na contagem.
+    const dsConfirmado = buildAepDataset({
+      empresa: null,
+      empresaNome: "T",
+      setorFiltro: "",
+      campanhaNome: "",
+      responsavelTecnico: "",
+      respostas: [r],
+      agruparPorGes: false,
+      dimensoes: dims as typeof DIMENSIONS,
+      avaliacaoOcupacionalConfirmada: true,
+      avaliacoesOcupacionais: {
+        organizacao: { prob: 2, sev: 4, justificativa: "Confirmado em campo" },
+      },
+    });
+    const totalConfirmado = Object.values(dsConfirmado.contagemNiveis).reduce((a, b) => a + b, 0);
+    expect(totalConfirmado).toBe(2); // organização: geral + setor; o pendente não conta
     expect(
       ds.fundamentacaoSeveridade.find((l) => l.dominio === "Domínio novo")?.severidade,
     ).toBeUndefined(); // domínio não mapeado não entra no Anexo II
@@ -101,15 +139,26 @@ describe("regra única de seleção de medidas (telas = AEP)", () => {
     expect("getRecomendacoes" in recomendacoes).toBe(false);
   });
 
-  it("medidasDoDominio dá a mesma faixa e as mesmas medidas que o plano do AEP", () => {
+  it("medidasDoDominio seleciona sugestões pela criticidade quando P×S está pendente e por faixa quando confirmado", () => {
     for (const d of DIMENSIONS)
       for (let pct = 0; pct <= 100; pct += 5) {
         const tela = medidasDoDominio(d, pct);
         const sev = severidadeDaDimensao(d.id);
-        if (sev === null) continue; // Saúde e bem-estar: descritivo, sem P×S
+        if (sev === null) {
+          expect(tela.enquadrado).toBe(false);
+          expect(tela.acoes).toEqual([]);
+          continue;
+        }
+        expect(tela.enquadrado).toBe(true);
+        expect(tela.risco.label, `${d.id} ${pct}%`).toBe(AVALIACAO_PENDENTE);
+        expect(tela.acoes, `${d.id} ${pct}%`).toEqual(getRecomendacoesPorCriticidade(d.id, pct));
+
+        const confirmado = medidasDoDominio(d, pct, { prob: probabilidadeFromPct(pct), sev });
         const aep = classificarRisco(probabilidadeFromPct(pct), sev);
-        expect(tela.risco.label, `${d.id} ${pct}%`).toBe(aep.nivel5);
-        expect(tela.acoes, `${d.id} ${pct}%`).toEqual(getRecomendacoesPorFaixa(d.id, aep.nivel5));
+        expect(confirmado.risco.label, `${d.id} ${pct}% confirmado`).toBe(aep.nivel5);
+        expect(confirmado.acoes, `${d.id} ${pct}% confirmado`).toEqual(
+          getRecomendacoesPorFaixa(d.id, aep.nivel5),
+        );
       }
   });
 
@@ -197,18 +246,27 @@ describe("bordas da revisão técnica do PR #52", () => {
       pct: "Sem respostas",
       p: "—",
       s: "—",
+      sRef: "—",
       nivel: "—",
       semRespostas: true,
       pendente: false,
     });
   });
 
-  it("apuração do admin: domínio respondido mantém P, S e faixa", () => {
+  it("apuração do admin: domínio respondido não gera P nem faixa sem avaliação em campo", () => {
     const d = DIMENSIONS.find((x) => x.id === "demandas")!;
     expect(celulasApuracao(linhaApuracao(d, 55, 3))).toMatchObject({
       pct: "55%",
+      p: "—",
+      s: "—",
+      sRef: "4",
+      nivel: "Pendente em campo",
+    });
+    expect(celulasApuracao(linhaApuracao(d, 55, 3, { prob: 3, sev: 4 }))).toMatchObject({
+      pct: "55%",
       p: "3",
       s: "4",
+      sRef: "4",
       nivel: "MODERADO",
     });
   });

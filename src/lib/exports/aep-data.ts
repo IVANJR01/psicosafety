@@ -7,10 +7,12 @@ import type { ContagemVersoes } from "@/lib/versoes-respostas";
 import {
   DIMENSIONS,
   DOMINIOS_REFERENCIA,
+  apurarColetivoCopsoqIIBrPorGes,
   dimensionRiskScoreOuNulo,
   indicadoresComplementaresDoQuestionario,
   type Dimension,
   type IndicadorComplementarQuestionario,
+  type ResultadoColetivoGesCopsoqIIBr,
 } from "@/lib/copsoq";
 import {
   ESCALA_SEVERIDADE,
@@ -26,6 +28,14 @@ import {
 } from "@/lib/risco-matriz";
 import type { Resposta } from "@/lib/storage";
 import type { Empresa } from "@/lib/empresas";
+import {
+  extrairFatoresProtetivos,
+  type FatorProtetivoCalculado,
+} from "@/lib/fatores-protetivos";
+import type {
+  AcaoPlanoEstruturada,
+  ControleExistenteAvaliado,
+} from "@/lib/controles-avaliacao";
 
 /** Respostas que possuem setor preenchido mas estão sem função/cargo. */
 export function respostasSemFuncao(rs: Resposta[]): Resposta[] {
@@ -266,8 +276,9 @@ export function classificarRisco(p: number, s: number): ClassRisco {
 export type LinhaFator = {
   dim: Dimension;
   scorePct: number; // % geral de criticidade
-  prob: number; // 1..5
-  sev: number; // 1..5 (0 quando pendente)
+  /** Probabilidade ocupacional (1..5), preenchida apenas quando avaliada em campo (`null` = pendente). */
+  prob: number | null;
+  sev: number; // 1..5 de referência (0 quando pendente)
   /**
    * Sem enquadramento em um dos 13 fatores do Guia (Saúde e bem-estar,
    * domínio não mapeado ou Interface sem itens correspondentes): fica fora do
@@ -276,7 +287,36 @@ export type LinhaFator = {
   pendente: boolean;
   /** Motivo de não haver enquadramento; `null` quando enquadrado. */
   semEnquadramento: MotivoSemEnquadramento | null;
-  risco: ClassRisco;
+  /**
+   * Evidências técnicas de campo registradas (observação, entrevistas, análise
+   * da atividade), separadas da percepção do questionário.
+   */
+  evidencias?: string[];
+  /** Justificativa técnica da avaliação ocupacional quando realizada. */
+  justificativa?: string;
+  /** Controles existentes verificados em campo. */
+  controlesInformados?: string;
+  /** Controles estruturados avaliados com estado e eficácia. */
+  controlesAvaliados?: ControleExistenteAvaliado[];
+  /** Síntese da eficácia dos controles verificados. */
+  eficaciaResumo?: string;
+  /** Probabilidade inerente sem considerar controles (1..5). */
+  probSemControles?: number | null;
+  /** Risco sem controles (P_inerente × S). */
+  riscoSemControles?: ClassRisco | null;
+  /** Risco residual projetado após medidas (quando informado). */
+  riscoResidual?: ClassRisco | null;
+  /** Ações estruturadas do plano vinculadas a este perigo. */
+  acoesPlano?: AcaoPlanoEstruturada[];
+  /** Responsável técnico pela avaliação ocupacional em campo. */
+  responsavel?: string;
+  /** Data da avaliação ocupacional em campo. */
+  dataAvaliacao?: string;
+  avaliacaoOcupacionalConfirmada: boolean;
+  /** Classificação P×S confirmada em campo (`null` enquanto pendente). */
+  riscoConfirmado: ClassRisco | null;
+  /** Igual a `riscoConfirmado` (`null` enquanto a avaliação em campo estiver pendente). */
+  risco: ClassRisco | null;
   classifPsico: NivelRisco; // classificação psicossocial pelo percentual (independe da matriz P×S)
   n: number; // respondentes
 };
@@ -294,6 +334,39 @@ export type LinhaSetorAep = {
   label: string; // "GES 08 — ALMOXARIFADO" ou apenas o nome
   codigoEmpresa: string; // primeiro código de empresa do bucket
   n: number;
+  /** Trabalhadores cadastrados no GES (null quando não informado; nunca substituído por `n`). */
+  trabalhadoresCadastrados: number | null;
+  /** Percentual de participação no questionário (`null` quando sem denominador confiável). */
+  participacaoPct: number | null;
+  /** Advertência de baixa participação (< 50%) quando há denominador confiável. */
+  baixaParticipacao: boolean;
+  /** GES com apenas 1 ou 2 trabalhadores: priorizar observação, análise da atividade e diálogo. */
+  microEfetivo: boolean;
+  /** Riscos identificados diretamente por evidências de campo (observação, entrevista, AET). */
+  riscosCampoExtras?: Array<{
+    perigo: string;
+    agente: string;
+    consequencia: string;
+    evidencias: string[];
+    controles: string;
+    controlesAvaliados?: ControleExistenteAvaliado[];
+    eficaciaResumo?: string;
+    medidas?: string[];
+    acoesPlano?: AcaoPlanoEstruturada[];
+    prob: 1 | 2 | 3 | 4 | 5;
+    sev: 1 | 2 | 3 | 4 | 5;
+    probSemControles?: 1 | 2 | 3 | 4 | 5 | null;
+    probResidual?: 1 | 2 | 3 | 4 | 5 | null;
+    sevResidual?: 1 | 2 | 3 | 4 | 5 | null;
+    atividade?: string;
+    fonteIdentificacao?: string;
+    justificativa: string;
+    responsavel?: string;
+    dataAvaliacao?: string;
+    risco: ClassRisco;
+    riscoSemControles?: ClassRisco | null;
+    riscoResidual?: ClassRisco | null;
+  }>;
   funcoes: FuncaoAgg[]; // funções/cargos do setor com contagem
   fatores: LinhaFator[];
   /**
@@ -302,6 +375,8 @@ export type LinhaSetorAep = {
    */
   fatorPrincipal: LinhaFator | null;
   riscoMaior: ClassRisco | null; // maior risco do setor (null = pendente)
+  /** Distribuição coletiva oficial COPSOQ II-Br (% Seguro/Atenção/Risco — Figura 1 Sato et al. 2026) quando aplicado. */
+  distribuicaoCopsoqIIBr?: ResultadoColetivoGesCopsoqIIBr;
 };
 
 // ----- Texto interpretativo automático (genérico, por nível) -----
@@ -392,6 +467,15 @@ export function caracterizarExposicao(f: LinhaFator): {
   intensidade: string;
   grupo: string;
 } {
+  const grupo = f.n > 0 ? `${f.n} respondente(s)` : "—";
+  if (!f.avaliacaoOcupacionalConfirmada || f.prob === null) {
+    return {
+      duracao: "Pendente de verificação em campo",
+      frequencia: "Pendente de verificação em campo",
+      intensidade: "Pendente de verificação em campo",
+      grupo,
+    };
+  }
   const duracao =
     f.prob >= 4
       ? "Contínua / habitual"
@@ -418,7 +502,6 @@ export function caracterizarExposicao(f: LinhaFator): {
           : f.sev >= 2
             ? "Baixa"
             : "Leve";
-  const grupo = f.n > 0 ? `${f.n} trabalhador(es) avaliado(s)` : "—";
   return { duracao, frequencia, intensidade, grupo };
 }
 
@@ -659,6 +742,7 @@ export const MTE_POR_DIM: Record<string, MteFator[]> = {
   seguranca: [MTE_MAPA[11]],
   reconhecimento: [MTE_MAPA[3], MTE_MAPA[6]],
   justica: [MTE_MAPA[6]],
+  valores: [MTE_MAPA[6], MTE_MAPA[3]],
 };
 // Itens de Interface e a regra de classificação ficam em risco-matriz (regra
 // única de AEP, PGR e telas); re-exportados aqui para quem já importa daqui.
@@ -703,10 +787,13 @@ export function mteParaDimensao(dim: DimRef): MteFator {
   };
 }
 
-/** Saúde e bem-estar nas telas: resultado descritivo, sem perigo. */
+/** Saúde e bem-estar e Personalidade nas telas: resultado descritivo/complementar, sem perigo. */
 export const MTE_DESCRITIVO = (dimId: string): MteFator => ({
   dominio: dimId,
-  agente: "Indicador descritivo do questionário (não é perigo ocupacional)",
+  agente:
+    dimensaoCanonica(dimId) === "personalidade"
+      ? "Indicador complementar de personalidade (fora do COPSOQ II-Br — não é perigo ocupacional)"
+      : "Indicador descritivo do questionário (não é perigo ocupacional)",
   perigo: "—",
   consequencia: "—",
 });
@@ -727,6 +814,18 @@ export function mteParaDim(dimId: string, _nivel?: NivelRisco): MteFator {
   const c = dimensaoCanonica(dimId);
   const arr = c ? (MTE_POR_DIM[c] ?? []) : [];
   return arr.length > 0 ? arr[0] : MTE_NAO_MAPEADO(dimId);
+}
+
+/** Resolve o id canônico do domínio correspondente a um nome literal de perigo do Guia MTE. */
+export function dimIdParaPerigoMte(perigo: string): string | null {
+  const alvo = perigo.trim().toLowerCase();
+  if (!alvo) return null;
+  for (const [dimId, fatores] of Object.entries(MTE_POR_DIM)) {
+    if (fatores.some((f) => f.perigo.trim().toLowerCase() === alvo)) {
+      return dimId;
+    }
+  }
+  return null;
 }
 
 // ----- Transparência metodológica (auditoria técnica do AEP M G Holanda) -----
@@ -750,22 +849,62 @@ export function dominiosNaoContemplados(
   dims: ReadonlyArray<{ id: string; title: string }>,
 ): string[] {
   const ids = new Set(dims.map((d) => d.id));
+  const canonicos = new Set(dims.map((d) => dimensaoCanonica(d.id)).filter(Boolean));
   const titulos = new Set(dims.map((d) => normalizarTitulo(d.title)));
-  return DOMINIOS_REFERENCIA.filter(
-    (r) => !ids.has(r.id) && !titulos.has(normalizarTitulo(r.title)),
-  ).map((r) => r.title);
+  return DOMINIOS_REFERENCIA.filter((r) => {
+    const c = dimensaoCanonica(r.id);
+    return (
+      !ids.has(r.id) &&
+      !(c && canonicos.has(c)) &&
+      !titulos.has(normalizarTitulo(r.title))
+    );
+  }).map((r) => r.title);
 }
 
-/** Abaixo disto o resultado de um GES reflete poucas pessoas. */
+/** Abaixo disto aplica-se sigilo na divulgação quantitativa do questionário (NÃO bloqueia avaliação de risco). */
 export const MIN_RESPOSTAS_REPRESENTATIVAS = 3;
 
+/** Limiar padrão de baixa participação no questionário para emissão de advertência. */
+export const LIMIAR_BAIXA_PARTICIPACAO_PCT = 50;
+
 /**
- * GES com menos de 3 respondentes: o resultado do grupo é atribuível à
- * pessoa. O relatório não imprime percentual, P, S, faixa nem ranking desses
- * GES e direciona para avaliação qualitativa em campo.
+ * GES com menos de 3 respondentes no questionário: preserva confidencialidade
+ * ocultando percentuais, funções e escores individuais do questionário,
+ * sem impedir a classificação de riscos ocupacionais quando houver evidência de campo.
  */
 export function gesAvaliacaoQualitativa(nRespostas: number): boolean {
   return nRespostas < MIN_RESPOSTAS_REPRESENTATIVAS;
+}
+
+/**
+ * Sinaliza GES com apenas 1 ou 2 trabalhadores: conforme Pergunta 11 da NR-1 (MTE, maio/2026),
+ * priorizar observação das condições de trabalho, análise da atividade e diálogo com os trabalhadores.
+ */
+export function gesMicroEfetivo(
+  trabalhadoresCadastrados: number | null,
+  nRespostas: number,
+): boolean {
+  if (trabalhadoresCadastrados !== null && trabalhadoresCadastrados > 0) {
+    return trabalhadoresCadastrados <= 2;
+  }
+  return nRespostas > 0 && nRespostas <= 2;
+}
+
+/** Calcula taxa de participação (%) apenas quando há total cadastrado confiável (> 0). */
+export function calcularParticipacaoPct(
+  trabalhadoresCadastrados: number | null,
+  nRespostas: number,
+): number | null {
+  if (trabalhadoresCadastrados === null || trabalhadoresCadastrados <= 0) return null;
+  return Math.min(100, Math.round((nRespostas / trabalhadoresCadastrados) * 100));
+}
+
+/** Retorna true quando há denominador confiável e participação abaixo do limiar. */
+export function baixaParticipacaoQuestionario(
+  participacaoPct: number | null,
+  limiarPct = LIMIAR_BAIXA_PARTICIPACAO_PCT,
+): boolean {
+  return participacaoPct !== null && participacaoPct < limiarPct;
 }
 
 /**
@@ -887,6 +1026,23 @@ export const NOTA_SEPARACAO_P_S =
  */
 export const NOTA_DORT =
   "DORT (consequência física) não é classificada na escala de severidade deste método, que descreve consequências psicológicas: a S da linha é dada pelo transtorno mental. O potencial de DORT deve ser avaliado na análise ergonômica (NR-17) e lançado no inventário de riscos ergonômicos do PGR, com critério de severidade próprio.";
+
+/**
+ * Remove atribuição automática de DORT quando não há avaliação ergonômica
+ * em campo que fundamente essa associação (NR-17).
+ */
+export function consequenciaSemDortAutomatico(
+  consequencia: string,
+  avaliacaoErgonomicaConfirmada = false,
+): string {
+  if (avaliacaoErgonomicaConfirmada) return consequencia;
+  const limpa = consequencia
+    .replace(/;\s*DORT\b/gi, "")
+    .replace(/\bDORT\s*;\s*/gi, "")
+    .replace(/\bDORT\b/gi, "")
+    .trim();
+  return limpa || "A definir na avaliação ergonômica em campo";
+}
 
 /**
  * Nível da escala que corresponde a uma consequência potencial do Guia MTE.
@@ -1038,6 +1194,14 @@ export type ResponsavelTecnico = {
   dataEmissao?: string;
 };
 
+export type ParticipacaoTrabalhadoresRegistro = {
+  metodo: string;
+  data: string;
+  atividadeOuSetor: string;
+  grupoConsultado: string;
+  sintese: string;
+};
+
 // ----- Estrutura final consolidada -----
 export type AepDataset = {
   empresa: Empresa | null;
@@ -1062,7 +1226,17 @@ export type AepDataset = {
   /** Data/hora em que o PDF foi gerado. Não confundir com `coleta`. */
   emitidoEm: string;
   totalRespostas: number;
+  /** Quantidade real de perguntas cadastradas na estrutura da versão avaliada. */
+  totalPerguntasEstrutura?: number;
+  /** Quantidade de códigos de perguntas distintos efetivamente respondidos no recorte. */
+  codigosRespondidosCount?: number;
+  /** Registro da participação e escuta dos trabalhadores (NR-17, item 17.3.8). */
+  participacaoTrabalhadores?: string | ParticipacaoTrabalhadoresRegistro;
+  /** Verdadeiro somente quando há avaliação ocupacional em campo confirmada (senão o documento é PRELIMINAR). */
+  avaliacaoEmCampoConcluida: boolean;
   versaoQuestionario?: { nome: string; contagem: ContagemVersoes };
+  /** Distribuição coletiva oficial COPSOQ II-Br (Seguro/Atenção/Risco + ofensivos sem semáforo) quando o recorte usa copsoq-ii-br-v1. */
+  distribuicaoCopsoqIIBrGeral?: ResultadoColetivoGesCopsoqIIBr;
   totalConvidados?: number; // para taxa de participação
   taxaParticipacao?: number; // 0-100
   // Totais de trabalhadores para o relatório técnico (anti-fiscalização)
@@ -1071,6 +1245,8 @@ export type AepDataset = {
     abrangidos?: number; // total nos GES avaliados
   };
   fatoresGerais: LinhaFator[];
+  /** Fatores protetivos percebidos (não equivalem a controles eficazes). */
+  fatoresProtetivos?: FatorProtetivoCalculado[];
   /** Indicadores descritivos separados de Interface (i1) e Ofensivos (of6). */
   indicadoresComplementares?: IndicadorComplementarQuestionario[];
   /** Domínios de referência que o instrumento aplicado não contém. */
@@ -1115,13 +1291,15 @@ export function assertAgrupamentoGesAplicado(data: AepDataset): void {
 // 100 = ambiente saudável; 0 = ambiente crítico. Baseado na média ponderada
 // do valor de risco (P×S) dos fatores avaliados.
 export function calcularIMP(fatores: LinhaFator[]): AepDataset["imp"] {
-  const validos = fatores.filter(classificavel);
-  // Sem fator classificável não há índice: ausência de dados ou só domínios
-  // não mapeados não significa ambiente saudável.
+  const validos = fatores.filter(
+    (f): f is LinhaFator & { riscoConfirmado: ClassRisco } =>
+      classificavel(f) && f.avaliacaoOcupacionalConfirmada && f.riscoConfirmado !== null,
+  );
+  // Sem avaliação ocupacional P×S confirmada em campo não há índice calculado.
   if (validos.length === 0) {
     return { score: null, nivel: "Avaliação pendente", cor: [156, 163, 175], emoji: "⚪" };
   }
-  const media = validos.reduce((a, f) => a + f.risco.valor, 0) / validos.length;
+  const media = validos.reduce((a, f) => a + f.riscoConfirmado.valor, 0) / validos.length;
   // 1 = melhor, 25 = pior → score 100..0
   const score = Math.max(0, Math.min(100, Math.round(100 - ((media - 1) / 24) * 100)));
   if (score >= 80) return { score, nivel: "Saudável", cor: [0, 184, 148], emoji: "🟢" };
@@ -1150,6 +1328,56 @@ export function buildAepDataset(opts: {
   totalTrabalhadoresCadastrados?: number;
   /** Total de trabalhadores abrangidos pelos GES avaliados. */
   totalTrabalhadoresAbrangidos?: number;
+  /** Efetivo cadastrado por GES/setor (chave = "GES 01" ou nome do setor). */
+  trabalhadoresPorGes?: Record<string, number>;
+  /** Avaliações ocupacionais confirmadas em campo por domínio ou "GES|dimId". */
+  avaliacoesOcupacionais?: Record<
+    string,
+    {
+      prob: 1 | 2 | 3 | 4 | 5;
+      sev?: 1 | 2 | 3 | 4 | 5;
+      probSemControles?: 1 | 2 | 3 | 4 | 5 | null;
+      probResidual?: 1 | 2 | 3 | 4 | 5 | null;
+      sevResidual?: 1 | 2 | 3 | 4 | 5 | null;
+      evidencias?: string[];
+      controles?: string;
+      controlesAvaliados?: ControleExistenteAvaliado[];
+      eficaciaResumo?: string;
+      justificativa?: string;
+      acoesPlano?: AcaoPlanoEstruturada[];
+      responsavel?: string;
+      dataAvaliacao?: string;
+    }
+  >;
+  /**
+   * Perigos/avaliações identificados diretamente por observação, entrevistas ou análise
+   * da atividade por GES (chave = "GES 01" ou nome do setor), permitindo classificação
+   * independentemente da quantidade de respostas do questionário.
+   */
+  evidenciasCampoPorGes?: Record<
+    string,
+    Array<{
+      perigo: string;
+      agente: string;
+      consequencia: string;
+      evidencias: string[];
+      controles?: string;
+      medidas?: string[];
+      acoesPlano?: AcaoPlanoEstruturada[];
+      prob: 1 | 2 | 3 | 4 | 5;
+      sev: 1 | 2 | 3 | 4 | 5;
+      probSemControles?: 1 | 2 | 3 | 4 | 5 | null;
+      probResidual?: 1 | 2 | 3 | 4 | 5 | null;
+      sevResidual?: 1 | 2 | 3 | 4 | 5 | null;
+      atividade?: string;
+      fonteIdentificacao?: string;
+      controlesAvaliados?: ControleExistenteAvaliado[];
+      eficaciaResumo?: string;
+      justificativa: string;
+      responsavel?: string;
+      dataAvaliacao?: string;
+    }>
+  >;
   /** Marca o PDF como rascunho (marca d'água, sem validade fiscal). */
   rascunho?: boolean;
   /** Quando informado, bloqueia montagem do dataset com respostas fora do recorte selecionado. */
@@ -1168,10 +1396,27 @@ export function buildAepDataset(opts: {
    * e de outras versões ficam fora da pontuação e são informadas no relatório).
    */
   versaoQuestionario?: { nome: string; contagem: ContagemVersoes };
+  /**
+   * Quando `true`, indica que P e S ocupacionais foram validados em campo;
+   * por padrão (`false`), nenhuma classificação P×S, `contagemNiveis` ou `IMP`
+   * é atribuída a partir do questionário.
+   */
+  avaliacaoOcupacionalConfirmada?: boolean;
+  /** Registro da participação e escuta dos trabalhadores (NR-17, item 17.3.8). */
+  participacaoTrabalhadores?: string | ParticipacaoTrabalhadoresRegistro;
 }): AepDataset {
   const respostas = opts.respostas;
-  const agruparPorGes = opts.agruparPorGes ?? true;
+  const agrupamentoPorGes = opts.agruparPorGes ?? true;
+  const agruparPorGes = agrupamentoPorGes;
+  const avaliacaoConfirmada = opts.avaliacaoOcupacionalConfirmada ?? false;
   const dims = opts.dimensoes ?? DIMENSIONS;
+  const codigosNoInstrumento = new Set(dims.flatMap((d) => d.questions.map((q) => q.id)));
+  const ehInstrumentoCopsoqIIBr =
+    /copsoq[\s_-]?ii[\s_-]?br/i.test(opts.versaoQuestionario?.nome ?? "") ||
+    respostas.some((r) => r.versaoId === "copsoq-ii-br-v1") ||
+    (codigosNoInstrumento.has("1A") &&
+      codigosNoInstrumento.has("1B") &&
+      codigosNoInstrumento.has("23"));
 
   const escopoSetorialPermitido = opts.escopoSetorialPermitido ?? [];
   if (escopoSetorialPermitido.length > 0) {
@@ -1255,26 +1500,52 @@ export function buildAepDataset(opts: {
     throw err;
   }
 
+  const distGeralCopsoq = ehInstrumentoCopsoqIIBr
+    ? apurarColetivoCopsoqIIBrPorGes({
+        respostas,
+        trabalhadoresCadastrados: opts.totalTrabalhadoresCadastrados ?? null,
+      })
+    : undefined;
+
   // Fatores gerais
   const fatoresGerais: LinhaFator[] = dims.map((d) => {
     const scores = respostas
       .map((r) => dimensionRiskScoreOuNulo(d, r.answers))
       .filter((v): v is number => v !== null);
-    const scorePct = scores.length
+    let scorePct = scores.length
       ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length)
       : 0;
-    const prob = probabilidadeFromPct(scorePct);
+    let nFactor = scores.length;
+    if (ehInstrumentoCopsoqIIBr && d.id === "comportamentos_ofensivos" && distGeralCopsoq) {
+      const ofList = distGeralCopsoq.comportamentosOfensivos;
+      scorePct = Math.round(Math.max(0, ...ofList.map((o) => o.percentualExposicao ?? 0)));
+      nFactor = Math.max(0, ...ofList.map((o) => o.nRespondidos));
+    }
     const sev = severidadeDaDimensao(d.id);
     const enq = enquadramentoDaDimensao(d);
+    const pendente = sev === null || "motivo" in enq;
+    const avCampo = opts.avaliacoesOcupacionais?.[d.id];
+    const avaliacaoFatorConfirmada = Boolean(avCampo) || avaliacaoConfirmada;
+    const prob = avCampo ? avCampo.prob : null;
+    const sevEfetiva = avCampo?.sev ?? sev;
+    const riscoConfirmado =
+      avaliacaoFatorConfirmada && !pendente && prob !== null && sevEfetiva !== null
+        ? classificarRisco(prob, sevEfetiva)
+        : null;
     return {
       dim: d,
       scorePct,
       prob,
-      sev: sev ?? 0,
-      pendente: sev === null || "motivo" in enq,
+      sev: sevEfetiva ?? 0,
+      pendente,
       semEnquadramento: "motivo" in enq ? enq.motivo : null,
-      n: scores.length,
-      risco: classificarRisco(prob, sev ?? 0),
+      n: nFactor,
+      evidencias: avCampo?.evidencias,
+      justificativa: avCampo?.justificativa,
+      controlesInformados: avCampo?.controles,
+      avaliacaoOcupacionalConfirmada: riscoConfirmado !== null,
+      riscoConfirmado,
+      risco: riscoConfirmado,
       classifPsico: classifPsicoFromPct(scorePct),
     };
   });
@@ -1317,45 +1588,118 @@ export function buildAepDataset(opts: {
     b.setoresNomes.add(setor);
     b.items.push(r);
   });
+  // Garante que GES sem respostas no questionário (n = 0) mas com evidências
+  // registradas em campo (`evidenciasCampoPorGes`) entrem normalmente no Inventário,
+  // Plano e contagem de risco, comprovando que 0 respostas != ausência de perigo.
+  if (opts.evidenciasCampoPorGes) {
+    Object.keys(opts.evidenciasCampoPorGes).forEach((chaveCampo) => {
+      const listCampo = opts.evidenciasCampoPorGes?.[chaveCampo] ?? [];
+      if (listCampo.length === 0) return;
+      const gesFmtCampo = formatGes(chaveCampo);
+      const jaTemBucket = [...buckets.values()].some((b) => {
+        const gf = formatGes(b.ges);
+        return (
+          (gesFmtCampo && gf.toUpperCase() === gesFmtCampo.toUpperCase()) ||
+          [...b.setoresNomes].some((s) => normalizarChaveGes(s) === normalizarChaveGes(chaveCampo))
+        );
+      });
+      if (jaTemBucket) return;
+      const cad = (opts.gesCadastrados ?? []).find(
+        (g) =>
+          formatGes(g.ges).toUpperCase() === gesFmtCampo.toUpperCase() ||
+          normalizarChaveGes(g.setor) === normalizarChaveGes(chaveCampo),
+      );
+      const codigo = (cad?.codigoEmpresa ?? opts.empresa?.codigo ?? "").trim();
+      const ges = cad?.ges ?? (gesFmtCampo || chaveCampo);
+      const key = `${codigo.toLowerCase()}|GES|${formatGes(ges).toUpperCase()}`;
+      buckets.set(key, {
+        setoresNomes: new Set(cad?.setor ? [cad.setor] : [chaveCampo]),
+        ges,
+        codigoEmpresa: codigo,
+        items: [],
+      });
+    });
+  }
   const setores: LinhaSetorAep[] = [];
   buckets.forEach((b) => {
     const arr = b.items;
+    const distSetorCopsoq = ehInstrumentoCopsoqIIBr
+      ? apurarColetivoCopsoqIIBrPorGes({
+          respostas: arr,
+          trabalhadoresCadastrados: null,
+        })
+      : undefined;
     const fatores: LinhaFator[] = dims.map((d) => {
       const scores = arr
         .map((r) => dimensionRiskScoreOuNulo(d, r.answers))
         .filter((v): v is number => v !== null);
-      const scorePct = scores.length
+      let scorePct = scores.length
         ? Math.round(scores.reduce((a, b2) => a + b2, 0) / scores.length)
         : 0;
-      const prob = probabilidadeFromPct(scorePct);
+      let nFactor = scores.length;
+      if (ehInstrumentoCopsoqIIBr && d.id === "comportamentos_ofensivos" && distSetorCopsoq) {
+        const ofList = distSetorCopsoq.comportamentosOfensivos;
+        scorePct = Math.round(Math.max(0, ...ofList.map((o) => o.percentualExposicao ?? 0)));
+        nFactor = Math.max(0, ...ofList.map((o) => o.nRespondidos));
+      }
       const sev = severidadeDaDimensao(d.id);
       const enq = enquadramentoDaDimensao(d);
+      const pendente = sev === null || "motivo" in enq;
+      const gesChave = formatGes(b.ges).toUpperCase();
+      const avCampo =
+        (gesChave ? opts.avaliacoesOcupacionais?.[`${gesChave}|${d.id}`] : undefined) ??
+        opts.avaliacoesOcupacionais?.[d.id];
+      const avaliacaoFatorConfirmada = Boolean(avCampo) || avaliacaoConfirmada;
+      const prob = avCampo ? avCampo.prob : null;
+      const sevEfetiva = avCampo?.sev ?? sev;
+      const riscoConfirmado =
+        avaliacaoFatorConfirmada && !pendente && prob !== null && sevEfetiva !== null
+          ? classificarRisco(prob, sevEfetiva)
+          : null;
       return {
         dim: d,
         scorePct,
         prob,
-        sev: sev ?? 0,
-        pendente: sev === null || "motivo" in enq,
+        sev: sevEfetiva ?? 0,
+        pendente,
         semEnquadramento: "motivo" in enq ? enq.motivo : null,
-        n: scores.length,
-        risco: classificarRisco(prob, sev ?? 0),
+        n: nFactor,
+        evidencias: avCampo?.evidencias,
+        justificativa: avCampo?.justificativa,
+        controlesInformados: avCampo?.controles,
+        controlesAvaliados: avCampo?.controlesAvaliados,
+        eficaciaResumo: avCampo?.eficaciaResumo,
+        probSemControles: avCampo?.probSemControles ?? null,
+        riscoSemControles:
+          avCampo?.probSemControles && sevEfetiva !== null
+            ? classificarRisco(avCampo.probSemControles, sevEfetiva)
+            : null,
+        riscoResidual:
+          avCampo?.probResidual != null
+            ? classificarRisco(avCampo.probResidual, avCampo.sevResidual ?? sevEfetiva ?? 4)
+            : null,
+        acoesPlano: avCampo?.acoesPlano,
+        responsavel: avCampo?.responsavel,
+        dataAvaliacao: avCampo?.dataAvaliacao,
+        avaliacaoOcupacionalConfirmada: riscoConfirmado !== null,
+        riscoConfirmado,
+        risco: riscoConfirmado,
         classifPsico: classifPsicoFromPct(scorePct),
       };
     });
-    // Só domínio mapeado e respondido concorre a fator principal. Sem nenhum,
-    // o GES fica pendente: nada de principal "artificial" com P×S = 0.
-    // Empate de P×S (comum desde que todos os domínios têm S4): vence o maior
-    // percentual, não a ordem do questionário.
+    // Só domínio mapeado e respondido concorre a fator principal. Sem avaliação
+    // ocupacional confirmada, ordena exclusivamente pela criticidade do
+    // questionário (`scorePct`), nunca por P×S estimado.
     const fatoresValidos = fatores.filter(classificavel);
     const fatorPrincipal = fatoresValidos.length
-      ? fatoresValidos.reduce((a, b2) =>
-          b2.risco.valor > a.risco.valor ||
-          (b2.risco.valor === a.risco.valor && b2.scorePct > a.scorePct)
-            ? b2
-            : a,
-        )
+      ? fatoresValidos.reduce((a, b2) => {
+          const va = a.riscoConfirmado?.valor ?? 0;
+          const vb = b2.riscoConfirmado?.valor ?? 0;
+          if (vb !== va) return vb > va ? b2 : a;
+          return b2.scorePct > a.scorePct ? b2 : a;
+        })
       : null;
-    const riscoMaior = fatorPrincipal?.risco ?? null;
+    const riscoMaior = fatorPrincipal?.riscoConfirmado ?? null;
     const funcMap = new Map<string, number>();
     arr.forEach((r) => {
       const f = r.cargo?.trim();
@@ -1375,16 +1719,83 @@ export function buildAepDataset(opts: {
     const setorJoin = [...new Set([...setoresCadastrados, ...b.setoresNomes])]
       .sort((x, y) => x.localeCompare(y, "pt-BR"))
       .join(" / ");
+    const trabExplicit =
+      (gesFmt
+        ? (opts.trabalhadoresPorGes?.[gesFmt] ?? opts.trabalhadoresPorGes?.[gesFmt.toUpperCase()])
+        : undefined) ?? opts.trabalhadoresPorGes?.[setorJoin];
+    const trabSetoresCad = (opts.empresa?.setoresFull ?? [])
+      .filter((sr: any) => {
+        const srGes = formatGes(sr.ges);
+        return (gesFmt && srGes === gesFmt) || b.setoresNomes.has(sr.nome);
+      })
+      .reduce((acc, sr: any) => {
+        const qtd = Number(sr.num_trabalhadores);
+        return Number.isFinite(qtd) && qtd > 0 ? (acc ?? 0) + qtd : acc;
+      }, null as number | null);
+    const trabalhadoresCadastrados =
+      typeof trabExplicit === "number" && trabExplicit > 0
+        ? trabExplicit
+        : trabSetoresCad;
+    const participacaoPct = calcularParticipacaoPct(trabalhadoresCadastrados, arr.length);
+    const baixaParticipacao = baixaParticipacaoQuestionario(participacaoPct);
+    const microEfetivo = gesMicroEfetivo(trabalhadoresCadastrados, arr.length);
+    const extrasBrutos =
+      (gesFmt
+        ? (opts.evidenciasCampoPorGes?.[gesFmt] ??
+          opts.evidenciasCampoPorGes?.[gesFmt.toUpperCase()])
+        : undefined) ??
+      opts.evidenciasCampoPorGes?.[setorJoin] ??
+      [];
+    const riscExtras = extrasBrutos.map((ex) => ({
+      perigo: ex.perigo,
+      agente: ex.agente,
+      consequencia: ex.consequencia,
+      evidencias: ex.evidencias,
+      controles: ex.controles ?? "Controles verificados em campo",
+      controlesAvaliados: ex.controlesAvaliados,
+      eficaciaResumo: ex.eficaciaResumo,
+      medidas: ex.medidas,
+      acoesPlano: ex.acoesPlano,
+      prob: ex.prob,
+      sev: ex.sev,
+      probSemControles: ex.probSemControles ?? null,
+      probResidual: ex.probResidual ?? null,
+      sevResidual: ex.sevResidual ?? null,
+      atividade: ex.atividade,
+      fonteIdentificacao: ex.fonteIdentificacao,
+      justificativa: ex.justificativa,
+      responsavel: ex.responsavel,
+      dataAvaliacao: ex.dataAvaliacao,
+      risco: classificarRisco(ex.prob, ex.sev),
+      riscoSemControles:
+        ex.probSemControles != null ? classificarRisco(ex.probSemControles, ex.sev) : null,
+      riscoResidual:
+        ex.probResidual != null
+          ? classificarRisco(ex.probResidual, ex.sevResidual ?? ex.sev)
+          : null,
+    }));
+    const riscosCampoExtras = riscExtras;
     setores.push({
       setor: setorJoin,
       ges: b.ges,
       label: formatSetorLabel(setorJoin, b.ges),
       codigoEmpresa: b.codigoEmpresa,
       n: arr.length,
+      trabalhadoresCadastrados,
+      participacaoPct,
+      baixaParticipacao,
+      microEfetivo,
+      riscosCampoExtras,
       funcoes,
       fatores,
       fatorPrincipal,
       riscoMaior,
+      distribuicaoCopsoqIIBr: ehInstrumentoCopsoqIIBr
+        ? apurarColetivoCopsoqIIBrPorGes({
+            respostas: arr,
+            trabalhadoresCadastrados,
+          })
+        : undefined,
     });
   });
   setores.sort((a, b) => {
@@ -1402,18 +1813,25 @@ export function buildAepDataset(opts: {
     ),
   ].filter(classificavel);
   const top10 = [...todos]
-    .sort((a, b) => b.risco.valor - a.risco.valor || b.scorePct - a.scorePct)
+    .sort(
+      (a, b) =>
+        (b.riscoConfirmado?.valor ?? 0) - (a.riscoConfirmado?.valor ?? 0) ||
+        b.scorePct - a.scorePct,
+    )
     .slice(0, 10);
 
   const contagem: Record<NivelRisco, number> = { Baixo: 0, Médio: 0, Alto: 0, Crítico: 0 };
   fatoresGerais.forEach((f) => {
-    if (classificavel(f)) contagem[f.risco.nivel] += 1;
+    if (classificavel(f) && f.riscoConfirmado) contagem[f.riscoConfirmado.nivel] += 1;
   });
-  setores.forEach((s) =>
+  setores.forEach((s) => {
     s.fatores.forEach((f) => {
-      if (classificavel(f)) contagem[f.risco.nivel] += 1;
-    }),
-  );
+      if (classificavel(f) && f.riscoConfirmado) contagem[f.riscoConfirmado.nivel] += 1;
+    });
+    (s.riscosCampoExtras ?? []).forEach((ex) => {
+      contagem[ex.risco.nivel] += 1;
+    });
+  });
 
   const taxa =
     opts.totalConvidados && opts.totalConvidados > 0
@@ -1504,6 +1922,19 @@ export function buildAepDataset(opts: {
   const gesAvaliados = gesCadastrados.filter((g) => g.avaliado);
   const gesSemAvaliacao = gesCadastrados.filter((g) => !g.avaliado);
 
+  const codigosRespondidosSet = new Set<string>();
+  respostas.forEach((r) => {
+    Object.keys(r.answers ?? {}).forEach((k) => {
+      if (k.trim()) codigosRespondidosSet.add(k.trim());
+    });
+  });
+  const totalPerguntasEstrutura = dims.reduce((acc, d) => acc + d.questions.length, 0);
+  const setoresComAmostra = setores.filter((s) => s.n >= 3);
+  const avaliacaoEmCampoConcluida =
+    setoresComAmostra.length > 0
+      ? setoresComAmostra.every((s) => s.fatores.some((f) => f.avaliacaoOcupacionalConfirmada))
+      : fatoresGerais.some((f) => f.avaliacaoOcupacionalConfirmada);
+
   const dataset: AepDataset = {
     empresa: opts.empresa,
     empresaNome: /todas as empresas/i.test(opts.empresaNome)
@@ -1517,7 +1948,12 @@ export function buildAepDataset(opts: {
     responsavelTec: opts.responsavelTec,
     emitidoEm: new Date().toLocaleString("pt-BR"),
     totalRespostas: respostas.length,
+    totalPerguntasEstrutura,
+    codigosRespondidosCount: codigosRespondidosSet.size,
+    participacaoTrabalhadores: opts.participacaoTrabalhadores,
+    avaliacaoEmCampoConcluida,
     versaoQuestionario: opts.versaoQuestionario,
+    distribuicaoCopsoqIIBrGeral: distGeralCopsoq,
     totalConvidados: opts.totalConvidados,
     taxaParticipacao: taxa,
     totaisTrabalhadores: {
@@ -1526,6 +1962,7 @@ export function buildAepDataset(opts: {
     },
     rascunho: opts.rascunho ?? false,
     fatoresGerais,
+    fatoresProtetivos: extrairFatoresProtetivos(dims, respostas),
     indicadoresComplementares: indicadoresComplementaresDoQuestionario(dims, respostas),
     dominiosNaoContemplados: dominiosNaoContemplados(dims),
     fundamentacaoSeveridade: fundamentacaoSeveridade(dims),

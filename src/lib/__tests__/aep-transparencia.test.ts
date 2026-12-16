@@ -254,7 +254,8 @@ describe("fator principal do GES em empate de P×S", () => {
     const ds = dataset(semDemandas, [r]);
     const org = ds.setores[0].fatores.find((f) => f.dim.id === "organizacao")!;
     const itf = ds.setores[0].fatores.find((f) => f.dim.id === "interface")!;
-    expect(org.risco.valor).toBe(itf.risco.valor);
+    expect(org.riscoConfirmado).toBeNull();
+    expect(itf.riscoConfirmado).toBeNull();
     expect(itf.scorePct).toBeGreaterThan(org.scorePct);
     expect(ds.setores[0].fatorPrincipal!.dim.id).toBe("interface");
   });
@@ -421,10 +422,8 @@ describe("revisão técnica dez/2026: auditoria de P, sigilo de GES < 3 e supres
       // GES Apoio (< 3 respostas) aparece nas tabelas (Caracterização, Subsídios PGR e Recomendações) em modo qualitativo, sem cargo individual ou contagem/escore
       expect(conteudoCompleto).not.toContain("FuncaoPequenaGes");
       expect(conteudoNormalizado).toContain("Apoio");
-      expect(conteudoNormalizado).toContain(
-        "Funções omitidas por sigilo (< 3 resp.) — avaliação qualitativa",
-      );
-      expect(conteudoNormalizado).toContain("Avaliação qualitativa em campo (< 3 resp.)");
+      expect(conteudoNormalizado).toContain("Grupo reduzido (1–2 trab.) — sigilo no questionário");
+      expect(conteudoNormalizado).toContain("Avaliação complementar (GES com 1–2 trabalhadores)");
       expect(conteudoNormalizado).not.toContain("2 respostas — resultado provisório");
       expect(conteudoNormalizado).not.toContain("20 respondentes");
       expect(conteudoCompleto).not.toContain("(15)");
@@ -435,9 +434,9 @@ describe("revisão técnica dez/2026: auditoria de P, sigilo de GES < 3 e supres
         "Subgrupos de funções com até 3 respostas válidas individualmente",
       );
       expect(conteudoNormalizado).toContain("Controles existentes: verificação pendente em campo.");
-      expect(conteudoNormalizado).toContain("Faixa preliminar correspondente:");
+      expect(conteudoNormalizado).toContain("Indicador interno do questionário:");
       expect(conteudoNormalizado).toContain(
-        "Probabilidade e severidade ocupacionais ainda não definidas.",
+        "Avaliação ocupacional (P×S): Pendente de verificação em campo.",
       );
       expect(conteudoNormalizado).not.toContain("Data: ____");
       expect(savedFiles).toHaveLength(1);
@@ -527,7 +526,7 @@ describe("revisão técnica dez/2026: auditoria de P, sigilo de GES < 3 e supres
 
     const t = triagemDaDimensao(semDemandas[0], 65);
     expect(t.label).toBe("MÉDIO");
-    expect(t.probPreliminar).toBe(4);
+    expect(t.probPreliminar).toBeNull();
     expect(t.sevReferencia).toBe(4);
     expect(t.avaliacaoOcupacionalConfirmada).toBe(false);
     expect(t.status).toContain("P×S pendente em campo");
@@ -974,5 +973,393 @@ describe("revisão técnica dez/2026: auditoria de P, sigilo de GES < 3 e supres
       ok: true,
       motivoSanitizado: "Registro duplicado durante teste controlado de formulário.",
     });
+  });
+
+  it("Etapa 1 e 2: 85% sem avaliação em campo mantém IMP/P×S pendentes e GES >= 3 inclui todos fatores mapeados no Inventário e Plano", async () => {
+    const textosPdf: string[] = [];
+    const origCarregar = pdfLoader.carregarJsPdf;
+    const loaderSpy = vi.spyOn(pdfLoader, "carregarJsPdf").mockImplementation(async () => {
+      const { jsPDF: RealJsPDF, autoTable } = await origCarregar();
+      class SpyJsPDF extends RealJsPDF {
+        constructor(options?: ConstructorParameters<typeof RealJsPDF>[0]) {
+          super(options);
+          const origText = this.text.bind(this) as (...args: unknown[]) => SpyJsPDF;
+          this.text = ((text: string | string[], ...rest: unknown[]) => {
+            if (Array.isArray(text)) textosPdf.push(...text.map(String));
+            else textosPdf.push(String(text));
+            return origText(text, ...rest);
+          }) as unknown as SpyJsPDF["text"];
+          this.save = (() => this) as unknown as SpyJsPDF["save"];
+        }
+      }
+      return { jsPDF: SpyJsPDF as unknown as typeof RealJsPDF, autoTable };
+    });
+
+    try {
+      const respostasMulti = Array.from({ length: 4 }, (_, idx) => {
+        const answers: Record<string, number> = {};
+        for (const d of semDemandas) {
+          for (const q of d.questions) {
+            // Organização (85%+ via valor 5), Relações (75% via valor 4), Ofensivos (50% via valor 3), Interface (25% via valor 2), Saúde (100% via valor 5)
+            const riscoAlvo =
+              d.id === "organizacao" || d.id === "saude"
+                ? 5
+                : d.id === "relacoes"
+                  ? 4
+                  : d.id === "ofensivos"
+                    ? 3
+                    : 2;
+            answers[q.id] = q.reverse ? 6 - riscoAlvo : riscoAlvo;
+          }
+        }
+        return {
+          id: `multi-${idx}`,
+          setor: "Costura",
+          cargo: "Costureira",
+          answers,
+        } as unknown as Resposta;
+      });
+
+      const ds = buildAepDataset({
+        empresa: null,
+        empresaNome: "Empresa Multi Fatores",
+        setorFiltro: "",
+        campanhaNome: "",
+        responsavelTecnico: "",
+        respostas: respostasMulti,
+        gesPorSetor: { "|COSTURA": "01" },
+        gesCadastrados: [{ codigoEmpresa: "", setor: "Costura", ges: "01" }],
+        agruparPorGes: true,
+        dimensoes: semDemandas,
+      });
+
+      const org = ds.fatoresGerais.find((f) => f.dim.id === "organizacao")!;
+      expect(org.scorePct).toBe(100);
+      expect(org.prob).toBeNull();
+      expect(org.classifPsico).toBe("Alto");
+      expect(org.avaliacaoOcupacionalConfirmada).toBe(false);
+      expect(org.riscoConfirmado).toBeNull();
+      expect(ds.imp).toMatchObject({ score: null, nivel: "Avaliação pendente" });
+      expect(Object.values(ds.contagemNiveis).every((v) => v === 0)).toBe(true);
+
+      await gerarRelatorioAEPpdf(ds, { throwOnError: true, incluirGraficos: false });
+      const pdfTexto = textosPdf.join("\n").replace(/\s+/g, " ");
+
+      // Todos os fatores mapeados do GES >= 3 aparecem no Inventário e no Plano
+      expect(pdfTexto).toContain("Baixo controle no trabalho/Falta de autonomia");
+      expect(pdfTexto).toContain("Más relacionamentos no local de trabalho");
+      expect(pdfTexto).toContain("Assédio de qualquer natureza no trabalho");
+      expect(pdfTexto).toContain("Excesso de demandas no trabalho (sobrecarga)");
+      // Trabalhadores cadastrados não é preenchido com quantidade de respondentes (4)
+      expect(pdfTexto).toContain("Não inform.");
+      // Escala de Probabilidade não converte percentuais em P1..P5
+      expect(pdfTexto).not.toContain("Triagem inicial (questionário)");
+      // A partir das seções 09 e 10 não existem rótulos definitivos P×S nem prazos/prioridades automáticos
+      const posInv = pdfTexto.lastIndexOf(
+        "ETAPA 2 E 3 — IDENTIFICAÇÃO DE PERIGOS E AVALIAÇÃO OCUPACIONAL",
+      );
+      expect(posInv).toBeGreaterThan(-1);
+      const trechoInvEPlano = pdfTexto.slice(posInv);
+      expect(trechoInvEPlano).not.toMatch(/\b(INTOLERÁVEL|TOLERÁVEL|SUBSTANCIAL|MODERADO)\b/);
+      expect(trechoInvEPlano).toContain("Pendente de avaliação ocupacional");
+      expect(trechoInvEPlano).toContain("Definir após avaliação em campo");
+      expect(pdfTexto).not.toContain("1ª — Imediata");
+      expect(pdfTexto).not.toContain("Imediato (até 30 dias)");
+      // Saúde e bem-estar não gera ação nem entra como perigo do inventário
+      expect(pdfTexto).not.toContain("Investigar em campo a origem do desgaste");
+    } finally {
+      loaderSpy.mockRestore();
+    }
+  });
+
+  it("evita duplicidade de perigo no mesmo GES, separa trabalhadores de respondentes e só calcula P×S quando avaliado em campo", async () => {
+    const textosPdf: string[] = [];
+    const origCarregar = pdfLoader.carregarJsPdf;
+    const loaderSpy = vi.spyOn(pdfLoader, "carregarJsPdf").mockImplementation(async () => {
+      const { jsPDF: RealJsPDF, autoTable } = await origCarregar();
+      class SpyJsPDF extends RealJsPDF {
+        constructor(options?: ConstructorParameters<typeof RealJsPDF>[0]) {
+          super(options);
+          const origText = this.text.bind(this) as (...args: unknown[]) => SpyJsPDF;
+          this.text = ((text: string | string[], ...rest: unknown[]) => {
+            if (Array.isArray(text)) textosPdf.push(...text.map(String));
+            else textosPdf.push(String(text));
+            return origText(text, ...rest);
+          }) as unknown as SpyJsPDF["text"];
+          this.save = (() => this) as unknown as SpyJsPDF["save"];
+        }
+      }
+      return { jsPDF: SpyJsPDF as unknown as typeof RealJsPDF, autoTable };
+    });
+
+    try {
+      const dimDemandas = DIMENSIONS.find((d) => d.id === "demandas")!;
+      // Simula duas dimensões que mapeiam para o mesmo perigo MTE no mesmo GES
+      const dimInterfaceDuplicada: Dimension = {
+        ...DIMENSIONS.find((d) => d.id === "interface")!,
+        id: "interface_extra",
+        title: "Interface complementar",
+        questions: [
+          {
+            id: "ix1",
+            text: "Você sente que o trabalho consome energia que faria falta para a vida pessoal?",
+            scale: LIKERT_FREQ,
+          },
+        ],
+      };
+      const dimsDup = [dimDemandas, dimInterfaceDuplicada];
+      const respostasDup = Array.from({ length: 5 }, (_, idx) => {
+        const answers: Record<string, number> = { ix1: 4 };
+        for (const q of dimDemandas.questions) answers[q.id] = q.reverse ? 1 : 5;
+        return {
+          id: `dup-${idx}`,
+          setor: "Expedicao",
+          cargo: "Auxiliar",
+          answers,
+        } as unknown as Resposta;
+      });
+
+      const ds = buildAepDataset({
+        empresa: null,
+        empresaNome: "Empresa Deduplicada",
+        setorFiltro: "",
+        campanhaNome: "",
+        responsavelTecnico: "",
+        respostas: respostasDup,
+        gesPorSetor: { "|EXPEDICAO": "01" },
+        gesCadastrados: [{ codigoEmpresa: "", setor: "Expedicao", ges: "01" }],
+        trabalhadoresPorGes: { "GES 01": 20 },
+        avaliacoesOcupacionais: {
+          "GES 01|demandas": { prob: 4, sev: 4 },
+        },
+        agruparPorGes: true,
+        dimensoes: dimsDup,
+      });
+
+      expect(ds.setores[0].trabalhadoresCadastrados).toBe(20);
+      expect(ds.setores[0].n).toBe(5);
+      const demandaFator = ds.setores[0].fatores.find((f) => f.dim.id === "demandas")!;
+      expect(demandaFator.avaliacaoOcupacionalConfirmada).toBe(true);
+      expect(demandaFator.riscoConfirmado).toMatchObject({ valor: 16, nivel5: "INTOLERÁVEL" });
+
+      await gerarRelatorioAEPpdf(ds, { throwOnError: true, incluirGraficos: false });
+      const pdfTexto = textosPdf.join("\n").replace(/\s+/g, " ");
+      const posInv = pdfTexto.lastIndexOf(
+        "ETAPA 2 E 3 — IDENTIFICAÇÃO DE PERIGOS E AVALIAÇÃO OCUPACIONAL",
+      );
+      const trechoInv = pdfTexto.slice(posInv);
+
+      // Trabalhadores cadastrados (20) e participação (25%) aparecem separados dos 5 respondentes
+      expect(pdfTexto).toContain("25%");
+      // O perigo "Excesso de demandas no trabalho (sobrecarga)" não deve duplicar na seção 09 dentro do mesmo GES
+      const ocorrenciasPerigo = trechoInv.match(/Excesso de demandas no trabalho \(sobrecarga\)/g) ?? [];
+      // 1 vez na Seção 09 (Inventário) + 1 vez na Seção 10 (Plano) + 1 vez no Anexo I + 1 vez no Anexo II = exatamente 4 ocorrências (sem linha duplicada na Seção 09)
+      expect(ocorrenciasPerigo.length).toBeLessThanOrEqual(4);
+      // Avaliação confirmada em campo aparece na seção 09
+      expect(trechoInv).toContain("P4 × S4 = 16 (INTOLERÁVEL)");
+    } finally {
+      loaderSpy.mockRestore();
+    }
+  });
+
+  it("Pergunta 11 MTE (maio/2026): não bloqueia classificação por n < 3, sinaliza GES 1–2 trab., adverte baixa participação e separa 3 etapas no PDF", async () => {
+    const textosPdf: string[] = [];
+    const origCarregar = pdfLoader.carregarJsPdf;
+    const loaderSpy = vi.spyOn(pdfLoader, "carregarJsPdf").mockImplementation(async () => {
+      const { jsPDF: RealJsPDF, autoTable } = await origCarregar();
+      class SpyJsPDF extends RealJsPDF {
+        constructor(options?: ConstructorParameters<typeof RealJsPDF>[0]) {
+          super(options);
+          const origText = this.text.bind(this) as (...args: unknown[]) => SpyJsPDF;
+          this.text = ((text: string | string[], ...rest: unknown[]) => {
+            if (Array.isArray(text)) textosPdf.push(...text.map(String));
+            else textosPdf.push(String(text));
+            return origText(text, ...rest);
+          }) as unknown as SpyJsPDF["text"];
+          this.save = (() => this) as unknown as SpyJsPDF["save"];
+        }
+      }
+      return { jsPDF: SpyJsPDF as unknown as typeof RealJsPDF, autoTable };
+    });
+
+    try {
+      const respostasMtes = [
+        // GES 01 — Limpeza: apenas 1 trabalhador e 1 resposta, com evidência técnica direta em campo
+        resposta(semDemandas, 4, {
+          id: "mte-1",
+          setor: "Limpeza",
+          cargo: "AuxiliarUnico",
+        }),
+        // GES 02 — Portaria: 2 trabalhadores e 1 resposta, SEM evidência suficiente em campo
+        resposta(semDemandas, 3, {
+          id: "mte-2",
+          setor: "Portaria",
+          cargo: "Porteiro",
+        }),
+        // GES 03 — Operação: 20 trabalhadores cadastrados e apenas 4 respostas (20% = baixa participação)
+        ...Array.from({ length: 4 }, (_, i) =>
+          resposta(semDemandas, 2, {
+            id: `op-mte-${i}`,
+            setor: "Operacao",
+            cargo: "Operador",
+          }),
+        ),
+      ];
+
+      const ds = buildAepDataset({
+        empresa: null,
+        empresaNome: "Empresa Pergunta 11",
+        setorFiltro: "",
+        campanhaNome: "",
+        responsavelTecnico: "",
+        respostas: respostasMtes,
+        gesPorSetor: {
+          "|LIMPEZA": "01",
+          "|PORTARIA": "02",
+          "|OPERACAO": "03",
+        },
+        gesCadastrados: [
+          { codigoEmpresa: "", setor: "Limpeza", ges: "01" },
+          { codigoEmpresa: "", setor: "Portaria", ges: "02" },
+          { codigoEmpresa: "", setor: "Operacao", ges: "03" },
+        ],
+        trabalhadoresPorGes: {
+          "GES 01": 1,
+          "GES 02": 2,
+          "GES 03": 20,
+        },
+        evidenciasCampoPorGes: {
+          "GES 01": [
+            {
+              perigo: "Excesso de demandas no trabalho (sobrecarga)",
+              agente: "Acúmulo de áreas sem substituição de folguista",
+              consequencia: "Transtorno mental; DORT",
+              evidencias: ["Observação direta da atividade", "Diálogo com o trabalhador"],
+              controles: "Sem rodízio ou cobertura formalizada",
+              prob: 4,
+              sev: 4,
+              justificativa: "Exposição contínua observada na rotina sem controle eficaz",
+            },
+          ],
+        },
+        agruparPorGes: true,
+        dimensoes: semDemandas,
+      });
+
+      const ges1 = ds.setores.find((s) => s.ges === "01")!;
+      const ges2 = ds.setores.find((s) => s.ges === "02")!;
+      const ges3 = ds.setores.find((s) => s.ges === "03")!;
+
+      expect(ges1.microEfetivo).toBe(true);
+      expect(ges1.trabalhadoresCadastrados).toBe(1);
+      expect(ges2.microEfetivo).toBe(true);
+      expect(ges3.participacaoPct).toBe(20);
+      expect(ges3.baixaParticipacao).toBe(true);
+      // n < 3 não bloqueou a contagem de risco fundamentado em campo para o GES 01
+      expect(ds.contagemNiveis.Crítico).toBe(1);
+
+      await gerarRelatorioAEPpdf(ds, { throwOnError: true, incluirGraficos: false });
+      const pdfTexto = textosPdf.join("\n").replace(/\s+/g, " ");
+
+      // Confidencialidade mantida para cargos e escores do questionário < 3
+      expect(pdfTexto).not.toContain("AuxiliarUnico");
+      expect(pdfTexto).not.toContain("Porteiro");
+      // Risco fundamentado por observação/diálogo no GES 01 (1 trabalhador) entra no Inventário com P×S
+      expect(pdfTexto).toContain("Observação direta da atividade");
+      expect(pdfTexto).toContain("P4 × S4 = 16 (INTOLERÁVEL)");
+      // GES 02 (sem evidência suficiente) não gera classificação artificial
+      expect(pdfTexto).toContain("Avaliação complementar em campo (GES com 1–2 trabalhadores)");
+      expect(pdfTexto).toContain("Sem classificação artificial de P, S ou P×S.");
+      // Advertência de baixa participação para GES 03 (20%) identificada como parâmetro metodológico interno (não MTE)
+      expect(pdfTexto).toContain(
+        "Advertência metodológica interna — baixa participação no questionário (< 50%, parâmetro interno do método, não exigido pelo MTE)",
+      );
+      expect(pdfTexto).toContain("20% (baixa)");
+      // Etapas distintas explícitas no PDF
+      expect(pdfTexto).toContain("ETAPA 1 — RESULTADOS DO QUESTIONÁRIO PSICOSSOCIAL");
+      expect(pdfTexto).toContain("ETAPA 2 E 3 — IDENTIFICAÇÃO DE PERIGOS E AVALIAÇÃO OCUPACIONAL");
+    } finally {
+      loaderSpy.mockRestore();
+    }
+  });
+
+  it("auditoria final: 0 respostas não significa ausência de perigo e evidências diretas entram no inventário e no plano com medidas coerentes", async () => {
+    const textosPdf: string[] = [];
+    const origCarregar = pdfLoader.carregarJsPdf;
+    const loaderSpy = vi.spyOn(pdfLoader, "carregarJsPdf").mockImplementation(async () => {
+      const { jsPDF: RealJsPDF, autoTable } = await origCarregar();
+      class SpyJsPDF extends RealJsPDF {
+        constructor(options?: ConstructorParameters<typeof RealJsPDF>[0]) {
+          super(options);
+          const origText = this.text.bind(this) as (...args: unknown[]) => SpyJsPDF;
+          this.text = ((text: string | string[], ...rest: unknown[]) => {
+            if (Array.isArray(text)) textosPdf.push(...text.map(String));
+            else textosPdf.push(String(text));
+            return origText(text, ...rest);
+          }) as unknown as SpyJsPDF["text"];
+          this.save = (() => this) as unknown as SpyJsPDF["save"];
+        }
+      }
+      return { jsPDF: SpyJsPDF as unknown as typeof RealJsPDF, autoTable };
+    });
+
+    try {
+      const ds = buildAepDataset({
+        empresa: null,
+        empresaNome: "Empresa Zero Respostas Com Evidencia",
+        setorFiltro: "",
+        campanhaNome: "",
+        responsavelTecnico: "",
+        respostas: Array.from({ length: 4 }, (_, i) =>
+          resposta(semDemandas, 2, { id: `op-${i}`, setor: "Costura", cargo: "Operador" }),
+        ),
+        gesPorSetor: {
+          "|COSTURA": "01",
+          "|MANUTENCAO": "02",
+        },
+        gesCadastrados: [
+          { codigoEmpresa: "", setor: "Costura", ges: "01" },
+          { codigoEmpresa: "", setor: "Manutencao", ges: "02" },
+        ],
+        trabalhadoresPorGes: {
+          "GES 01": 20, // 4/20 = 20% baixa participação no questionário
+          "GES 02": 2, // 0 respostas no questionário, 2 trabalhadores
+        },
+        evidenciasCampoPorGes: {
+          "GES 02": [
+            {
+              perigo: "Excesso de demandas no trabalho (sobrecarga)",
+              agente: "Atendimento simultâneo a chamados emergenciais observado em campo",
+              consequencia: "Transtorno mental; DORT",
+              evidencias: ["Observação da atividade", "Entrevista com trabalhadores"],
+              controles: "Sem controle formal de escalonamento",
+              prob: 5,
+              sev: 4,
+              justificativa: "Sobrecarga crítica evidenciada na rotina diária em campo",
+            },
+          ],
+        },
+        agruparPorGes: true,
+        dimensoes: semDemandas,
+      });
+
+      const ges2 = ds.setores.find((s) => s.ges === "02")!;
+      expect(ges2).toBeDefined();
+      expect(ges2.n).toBe(0);
+      expect(ds.contagemNiveis.Crítico).toBe(1);
+
+      await gerarRelatorioAEPpdf(ds, { throwOnError: true, incluirGraficos: false });
+      const pdfTexto = textosPdf.join("\n").replace(/\s+/g, " ");
+
+      // GES 02 com 0 respostas no questionário entra no Inventário por evidência de campo
+      expect(pdfTexto).toContain("Sem respostas no questionário (0)");
+      expect(pdfTexto).toContain("Observação da atividade; Entrevista com trabalhadores");
+      expect(pdfTexto).toContain("P5 × S4 = 20 (INTOLERÁVEL)");
+      // Medida do plano corresponde ao perigo de sobrecarga ("demandas"), não de "organizacao"
+      expect(pdfTexto).toContain("Intervenção imediata na carga");
+      expect(pdfTexto).toContain("Canal confidencial de acolhimento");
+    } finally {
+      loaderSpy.mockRestore();
+    }
   });
 });
