@@ -336,6 +336,7 @@ export async function gerarPgrPdf(
   nomeVersao: string,
   /** Contagem do recorte, para informar as respostas não pontuadas. */
   contagem?: ContagemVersoes,
+  opts?: { perfilTecnico?: boolean },
 ) {
   const recorte = exigirVersaoUnica(respostas);
   if (!recorte.ok) throw new Error(mensagemVersaoUnica(recorte));
@@ -355,10 +356,13 @@ export async function gerarPgrPdf(
       : "Não informado";
 
   const setoresAll = aggregateBySetor(respostas, dimensoes);
+  const perfilTecnico = Boolean(opts?.perfilTecnico);
   const setoresSigilosos = setoresAll.filter((s) => gesAvaliacaoQualitativa(s.n));
-  const setoresVisiveis = setoresAll.filter((s) => !gesAvaliacaoQualitativa(s.n));
-  const ocultarTotalCapa = setoresSigilosos.length > 0 && setoresVisiveis.length > 0;
-  const temSetorSigilo = setoresSigilosos.length > 0;
+  const setoresVisiveis = perfilTecnico
+    ? setoresAll
+    : setoresAll.filter((s) => !gesAvaliacaoQualitativa(s.n));
+  const ocultarTotalCapa = !perfilTecnico && setoresSigilosos.length > 0 && setoresVisiveis.length > 0;
+  const temSetorSigilo = !perfilTecnico && setoresSigilosos.length > 0;
   const setoresVisiveisSet = new Set(setoresVisiveis.map((s) => s.setor));
   const respostasPublicaveis = temSetorSigilo
     ? respostas.filter((r) => setoresVisiveisSet.has(r.setor || "(sem setor)"))
@@ -387,6 +391,6 @@ export async function gerarPgrPdf(
       semClassificacaoRotulo: rotuloSemClassificacao(a.dim),
     })),
     setoresVisiveis,
-    temSetorSigilo: setoresSigilosos.length > 0,
+    temSetorSigilo,
   });
 }

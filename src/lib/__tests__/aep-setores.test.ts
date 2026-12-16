@@ -167,4 +167,42 @@ describe("Avaliação psicossocial por SETOR (12 cenários obrigatórios)", () =
 
     await expect(gerarRelatorioAEPpdf(ds)).resolves.toBeUndefined();
   });
+
+  it("13: consistência numérica entre 1, 2 e >= 3 respostas sem bloqueio em telas técnicas e PGR técnico", async () => {
+    const { aggregateBySetor } = await import("@/lib/empresa-stats");
+    const { DIMENSIONS } = await import("@/lib/copsoq");
+    const resps = [
+      mk("1", "LIMPEZA", "AUX", { o1: 4, r1: 4, i1: 4, i2: 4, i3: 4, s1: 3, of1: 2 }),
+      mk("2", "PORTARIA", "PORTEIRO", { o1: 2, r1: 2, i1: 2, i2: 2, i3: 2, s1: 2, of1: 1 }),
+      mk("3", "PORTARIA", "PORTEIRO", { o1: 4, r1: 4, i1: 4, i2: 4, i3: 4, s1: 4, of1: 3 }),
+      mk("4", "COSTURA", "COSTUREIRA", { o1: 3, r1: 3, i1: 3, i2: 3, i3: 3, s1: 3, of1: 2 }),
+      mk("5", "COSTURA", "COSTUREIRA", { o1: 3, r1: 3, i1: 3, i2: 3, i3: 3, s1: 3, of1: 2 }),
+      mk("6", "COSTURA", "COSTUREIRA", { o1: 3, r1: 3, i1: 3, i2: 3, i3: 3, s1: 3, of1: 2 }),
+    ];
+
+    const aggSetores = aggregateBySetor(resps, DIMENSIONS);
+    const ds = buildAepDataset({
+      empresa: null,
+      empresaNome: "Empresa Teste 1-2-3",
+      setorFiltro: "Todos",
+      campanhaNome: "C1",
+      responsavelTecnico: "Técnico",
+      respostas: resps,
+      agruparPorGes: true,
+      gesPorSetor: {
+        "EMP1|LIMPEZA": "GES 01",
+        "EMP1|PORTARIA": "GES 02",
+        "EMP1|COSTURA": "GES 03",
+      },
+    });
+
+    for (const nome of ["LIMPEZA", "PORTARIA", "COSTURA"]) {
+      const a = aggSetores.find((x) => x.setor === nome)!;
+      const b = ds.avaliacaoPorSetor!.find((x) => x.setorNome === nome)!;
+      expect(a.n).toBe(b.totalRespostas);
+      const orgAgg = a.porDim.find((d) => d.dimId === "organizacao")!.score;
+      const orgAep = b.quadroTecnico.find((q) => q.dominioId === "organizacao")!.criticidadePct;
+      expect(orgAep).toBe(orgAgg);
+    }
+  });
 });

@@ -583,13 +583,26 @@ function Dashboard() {
             <p className="text-sm text-muted-foreground py-12 text-center">
               Sem respostas para o filtro selecionado.
             </p>
-          ) : (setorSel !== ALL || funcaoSel !== ALL) && !modoAgregado && gesAvaliacaoQualitativa(filtradas.length) ? (
+          ) : !podeVerQualitativoSst &&
+            (setorSel !== ALL || funcaoSel !== ALL) &&
+            !modoAgregado &&
+            gesAvaliacaoQualitativa(filtradas.length) ? (
             <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded p-4 text-center">
-              O filtro selecionado isola menos de 3 respostas. Resultados quantitativos suprimidos
-              para impedir identificação indireta.
+              O filtro selecionado possui menos de 3 respostas. Resultados restritos ao perfil técnico
+              autorizado.
             </p>
           ) : (
-            <div className="h-72">
+            <div className="space-y-2">
+              {podeVerQualitativoSst &&
+                (setorSel !== ALL || funcaoSel !== ALL) &&
+                !modoAgregado &&
+                gesAvaliacaoQualitativa(filtradas.length) && (
+                  <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded px-3 py-1.5">
+                    Amostra reduzida ({filtradas.length} resp.): interpretar os resultados considerando a
+                    quantidade de respostas.
+                  </p>
+                )}
+              <div className="h-72">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={dimChart}>
                   <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
@@ -626,6 +639,7 @@ function Dashboard() {
                   </Bar>
                 </BarChart>
               </ResponsiveContainer>
+              </div>
             </div>
           )}
         </CardContent>
@@ -735,8 +749,8 @@ function BreakdownCard({
   dimensoes: Dimension[];
   ocultarNomesSigilo: boolean;
 }) {
-  const coletivos = dados.filter((r) => !gesAvaliacaoQualitativa(r.n));
-  const sigilosos = dados.filter((r) => gesAvaliacaoQualitativa(r.n));
+  const coletivos = !ocultarNomesSigilo ? dados : dados.filter((r) => !gesAvaliacaoQualitativa(r.n));
+  const sigilosos = !ocultarNomesSigilo ? [] : dados.filter((r) => gesAvaliacaoQualitativa(r.n));
   return (
     <Card>
       <CardContent className="pt-6">
@@ -761,7 +775,14 @@ function BreakdownCard({
               <TableBody>
                 {coletivos.map((row) => (
                   <TableRow key={row.chave}>
-                    <TableCell className="font-medium text-sm">{row.chave}</TableCell>
+                    <TableCell className="font-medium text-sm">
+                      <div>{row.chave}</div>
+                      {gesAvaliacaoQualitativa(row.n) && (
+                        <div className="text-[11px] text-amber-800 font-normal">
+                          Amostra reduzida: interpretar os resultados considerando a quantidade de respostas.
+                        </div>
+                      )}
+                    </TableCell>
                     <TableCell className="text-center text-sm">{row.n}</TableCell>
                     <TableCell className="text-center text-xs font-medium tabular-nums">
                       {row.media}%

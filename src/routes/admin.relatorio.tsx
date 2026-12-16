@@ -1873,6 +1873,7 @@ function Relatorio() {
                         dimensoes,
                         pv.nomeVersao(pv.versaoId),
                         pv.contagem,
+                        { perfilTecnico: podeVerQualitativoSst },
                       );
                     }
                     toast.success("Subsídios ao PGR gerados.");
@@ -2299,7 +2300,7 @@ function RespostasTab({
                         <div>{s.setor}</div>
                         {ind.amostraReduzida && (
                           <div className="text-[11px] text-amber-800 mt-0.5">
-                            Amostra reduzida — interpretar com cautela e complementar em campo
+                            Amostra reduzida: interpretar os resultados considerando a quantidade de respostas.
                           </div>
                         )}
                       </TableCell>
