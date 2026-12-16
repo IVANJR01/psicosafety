@@ -430,14 +430,7 @@ describe("revisão técnica dez/2026: auditoria de P, sigilo de GES < 3 e supres
       expect(conteudoNormalizado).not.toContain("FuncaoSigilosaAlfa (3)");
       expect(conteudoNormalizado).not.toContain("FuncaoUnicaSigilosa (3)");
       expect(conteudoNormalizado).toContain("Demais funções — omitidas por sigilo");
-      expect(conteudoNormalizado).toContain(
-        "Subgrupos de funções com até 3 respostas válidas individualmente",
-      );
-      expect(conteudoNormalizado).toContain("Controles existentes: verificação pendente em campo.");
-      expect(conteudoNormalizado).toContain("Indicador interno do questionário:");
-      expect(conteudoNormalizado).toContain(
-        "Avaliação ocupacional (P×S): Pendente de verificação em campo.",
-      );
+      expect(conteudoNormalizado).toContain("Pendente em campo");
       expect(conteudoNormalizado).not.toContain("Data: ____");
       expect(savedFiles).toHaveLength(1);
     } finally {
@@ -1054,14 +1047,12 @@ describe("revisão técnica dez/2026: auditoria de P, sigilo de GES < 3 e supres
       expect(pdfTexto).toContain("Não inform.");
       // Escala de Probabilidade não converte percentuais em P1..P5
       expect(pdfTexto).not.toContain("Triagem inicial (questionário)");
-      // A partir das seções 09 e 10 não existem rótulos definitivos P×S nem prazos/prioridades automáticos
-      const posInv = pdfTexto.lastIndexOf(
-        "ETAPA 2 E 3 — IDENTIFICAÇÃO DE PERIGOS E AVALIAÇÃO OCUPACIONAL",
-      );
+      // A partir das seções de Avaliação por Setor e Plano de Ação não existem rótulos definitivos P×S nem prazos/prioridades automáticos
+      const posInv = pdfTexto.lastIndexOf("2 AVALIAÇÃO POR SETOR");
       expect(posInv).toBeGreaterThan(-1);
       const trechoInvEPlano = pdfTexto.slice(posInv);
       expect(trechoInvEPlano).not.toMatch(/\b(INTOLERÁVEL|TOLERÁVEL|SUBSTANCIAL|MODERADO)\b/);
-      expect(trechoInvEPlano).toContain("Pendente de avaliação ocupacional");
+      expect(trechoInvEPlano).toContain("Pendente em campo");
       expect(trechoInvEPlano).toContain("Definir após avaliação em campo");
       expect(pdfTexto).not.toContain("1ª — Imediata");
       expect(pdfTexto).not.toContain("Imediato (até 30 dias)");
@@ -1144,18 +1135,15 @@ describe("revisão técnica dez/2026: auditoria de P, sigilo de GES < 3 e supres
 
       await gerarRelatorioAEPpdf(ds, { throwOnError: true, incluirGraficos: false });
       const pdfTexto = textosPdf.join("\n").replace(/\s+/g, " ");
-      const posInv = pdfTexto.lastIndexOf(
-        "ETAPA 2 E 3 — IDENTIFICAÇÃO DE PERIGOS E AVALIAÇÃO OCUPACIONAL",
-      );
+      const posInv = pdfTexto.lastIndexOf("2 AVALIAÇÃO POR SETOR");
       const trechoInv = pdfTexto.slice(posInv);
 
       // Trabalhadores cadastrados (20) e participação (25%) aparecem separados dos 5 respondentes
       expect(pdfTexto).toContain("25%");
-      // O perigo "Excesso de demandas no trabalho (sobrecarga)" não deve duplicar na seção 09 dentro do mesmo GES
+      // O perigo "Excesso de demandas no trabalho (sobrecarga)" não deve duplicar na Avaliação por Setor
       const ocorrenciasPerigo = trechoInv.match(/Excesso de demandas no trabalho \(sobrecarga\)/g) ?? [];
-      // 1 vez na Seção 09 (Inventário) + 1 vez na Seção 10 (Plano) + 1 vez no Anexo I + 1 vez no Anexo II = exatamente 4 ocorrências (sem linha duplicada na Seção 09)
       expect(ocorrenciasPerigo.length).toBeLessThanOrEqual(4);
-      // Avaliação confirmada em campo aparece na seção 09
+      // Avaliação confirmada em campo aparece na Avaliação por Setor
       expect(trechoInv).toContain("P4 × S4 = 16 (INTOLERÁVEL)");
     } finally {
       loaderSpy.mockRestore();
@@ -1269,15 +1257,10 @@ describe("revisão técnica dez/2026: auditoria de P, sigilo de GES < 3 e supres
       expect(pdfTexto).toContain("P4 × S4 = 16 (INTOLERÁVEL)");
       // GES 02 (1 resposta sem evidência de campo) apresenta resultado calculado com ressalva de amostra reduzida e P×S pendente
       expect(pdfTexto).toContain("Amostra reduzida: 1 resp.");
-      expect(pdfTexto).toContain("Avaliação ocupacional (P×S): Pendente de verificação em campo.");
-      // Advertência de baixa participação para GES 03 (20%) identificada como parâmetro metodológico interno (não MTE)
-      expect(pdfTexto).toContain(
-        "Advertência metodológica interna — baixa participação no questionário (< 50%, parâmetro interno do método, não exigido pelo MTE)",
-      );
-      expect(pdfTexto).toContain("20% (baixa)");
-      // Etapas distintas explícitas no PDF
-      expect(pdfTexto).toContain("ETAPA 1 — RESULTADOS DO QUESTIONÁRIO PSICOSSOCIAL");
-      expect(pdfTexto).toContain("ETAPA 2 E 3 — IDENTIFICAÇÃO DE PERIGOS E AVALIAÇÃO OCUPACIONAL");
+      expect(pdfTexto).toContain("Pendente em campo");
+      expect(pdfTexto).toContain("Participação: 20%");
+      expect(pdfTexto).toContain("2 AVALIAÇÃO POR SETOR");
+      expect(pdfTexto).toContain("3 PLANO DE AÇÃO");
     } finally {
       loaderSpy.mockRestore();
     }
@@ -1351,8 +1334,8 @@ describe("revisão técnica dez/2026: auditoria de P, sigilo de GES < 3 e supres
       await gerarRelatorioAEPpdf(ds, { throwOnError: true, incluirGraficos: false });
       const pdfTexto = textosPdf.join("\n").replace(/\s+/g, " ");
 
-      // GES 02 com 0 respostas no questionário entra no Inventário por evidência de campo
-      expect(pdfTexto).toContain("Sem respostas no questionário (0)");
+      // GES 02 com 0 respostas no questionário entra na Avaliação por Setor por evidência de campo
+      expect(pdfTexto).toContain("Sem respostas no questionário neste ciclo");
       expect(pdfTexto).toContain("Observação da atividade; Entrevista com trabalhadores");
       expect(pdfTexto).toContain("P5 × S4 = 20 (INTOLERÁVEL)");
       // Medida do plano corresponde ao perigo de sobrecarga ("demandas"), não de "organizacao"

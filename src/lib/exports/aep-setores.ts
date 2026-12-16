@@ -157,6 +157,7 @@ export function buildAvaliacaoPorSetor(params: {
       const pendente = sev === null;
       const avCampo =
         (gesChave ? avaliacoesOcupacionais?.[`${gesChave.toUpperCase()}|${d.id}`] : undefined) ??
+        (gesChave ? avaliacoesOcupacionais?.[`${normalizarChaveGes(gesChave)}|${d.id}`] : undefined) ??
         avaliacoesOcupacionais?.[d.id];
       const prob = avCampo ? avCampo.prob : null;
       const sevEfetiva = avCampo?.sev ?? sev;
@@ -303,8 +304,8 @@ export function buildAvaliacaoPorSetor(params: {
         pOcupacional: f.prob !== null ? `P${f.prob}` : "A definir em campo",
         sReferencia: f.avaliacaoOcupacionalConfirmada && f.sev ? `S${f.sev}` : "A definir em campo",
         pxs:
-          f.avaliacaoOcupacionalConfirmada && f.riscoConfirmado
-            ? `${f.riscoConfirmado.valor} (${f.riscoConfirmado.nivel5})`
+          f.avaliacaoOcupacionalConfirmada && f.riscoConfirmado && f.prob !== null && f.sev
+            ? `P${f.prob} × S${f.sev} = ${f.riscoConfirmado.valor} (${f.riscoConfirmado.nivel5})`
             : "Pendente em campo",
         ehDescritivo: false,
         nivel: f.riscoConfirmado?.nivel,

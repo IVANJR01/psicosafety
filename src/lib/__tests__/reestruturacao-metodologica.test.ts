@@ -378,10 +378,10 @@ describe("Reestruturação metodológica completa PsicoSafety (24 cenários obri
 
       await gerarRelatorioAEPpdf(ds, { throwOnError: true, incluirGraficos: false });
       const pdfAep = textosPdf.join("\n").replace(/\s+/g, " ");
-      expect(pdfAep).toContain("Etapa 2 — Fatores Protetivos Percebidos no Questionário");
-      expect(pdfAep).toContain("Sem controles: 16 (INTOLERÁVEL)");
-      expect(pdfAep).toContain("Residual: 4 (TOLERÁVEL)");
-      expect(pdfAep).toContain("CONCLUSÃO E RESPONSABILIDADE TÉCNICA");
+      expect(pdfAep).toContain("AVALIAÇÃO POR SETOR");
+      expect(pdfAep).toContain("PLANO DE AÇÃO");
+      expect(pdfAep).toContain("CONCLUSÃO TÉCNICA");
+      expect(pdfAep).toContain("RESPONSÁVEL TÉCNICO");
       expect(pdfAep).not.toContain("PorteiroSigiloso");
 
       // 21: PGR completo e PGR gerencial (22: confidencialidade)
