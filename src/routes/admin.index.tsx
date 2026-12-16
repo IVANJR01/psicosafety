@@ -285,7 +285,6 @@ function Dashboard() {
     // Respostas sem função vinculada (bloqueia AEP) — principal pendência crítica do sistema
     return filtradas.filter((r) => !r.cargo || String(r.cargo).trim() === "").length;
   }, [modoAgregado, filtradas]);
-  const planosAbertos = 0; // módulo de Planos de Ação ainda não implementado
 
   const empresaNome =
     empresaSel === ALL
@@ -404,7 +403,7 @@ function Dashboard() {
         const restantes =
           !temSigiloAgregado && maxAval > 0 ? Math.max(0, maxAval - totalAvaliacoesRaw) : null;
         return (
-          <div className="grid gap-3 grid-cols-2 md:grid-cols-3 xl:grid-cols-6">
+          <div className="grid gap-3 grid-cols-2 md:grid-cols-3 xl:grid-cols-5">
             <KpiCard
               icon={FileText}
               label="Avaliações realizadas"
@@ -423,12 +422,6 @@ function Dashboard() {
               label="GES avaliados"
               value={gesAvaliados}
               hint="Setores com respostas"
-            />
-            <KpiCard
-              icon={ListChecks}
-              label="Planos de ação"
-              value={planosAbertos}
-              hint="Em aberto"
             />
             <KpiCard
               icon={MessageSquareWarning}

@@ -120,6 +120,45 @@ export function AvisoVersaoQuestionario({ pv }: { pv: RespostasPorVersao }) {
   // carregar a estrutura tem bloco próprio, abaixo.
   const atencao = haRespostasNaoUtilizadas(pv.contagem);
   const semClassificacao = !!pv.versaoId && !pv.estruturaPronta;
+  if (!atencao && !semClassificacao && pv.grupos.length <= 1) {
+    return (
+      <div className="space-y-2">
+        <div
+          role="status"
+          data-atencao="nao"
+          className="rounded-md border bg-muted/30 px-3 py-2 text-xs text-muted-foreground flex flex-wrap items-center justify-between gap-2"
+        >
+          <span>
+            Instrumento: <strong className="text-foreground">{pv.nomeVersao(pv.versaoId)}</strong> ·{" "}
+            <strong className="text-foreground tabular-nums">{pv.contagem.utilizadas}</strong>/{pv.contagem.total}{" "}
+            resposta(s) classificada(s)
+          </span>
+          <details className="text-xs">
+            <summary className="cursor-pointer hover:text-foreground select-none">
+              Ver contagens
+            </summary>
+            <ul className="mt-2 grid gap-x-6 gap-y-0.5 sm:grid-cols-2 tabular-nums">
+              {quatroContagens(pv.contagem).map((c) => (
+                <li key={c.rotulo}>
+                  {c.rotulo}: <strong>{c.valor}</strong>
+                </li>
+              ))}
+            </ul>
+          </details>
+        </div>
+        {pv.erro && (
+          <div
+            role="alert"
+            className="rounded-md border border-destructive/50 bg-destructive/10 p-3 text-sm"
+          >
+            Não foi possível carregar a estrutura da versão do questionário: {pv.erro}. Sem a
+            estrutura, nenhuma resposta foi classificada.
+          </div>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-2">
       <div

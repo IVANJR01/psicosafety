@@ -786,10 +786,9 @@ function Relatorio() {
       {/* Cabeçalho — mesmo padrão das outras telas do painel */}
       <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between print:hidden">
         <div>
-          <h1 className="text-2xl md:text-3xl font-bold tracking-tight">Apuração dos resultados</h1>
-          <p className="text-sm text-muted-foreground mt-1 max-w-2xl">
-            Respostas, classificação (NR-01 / GRO) e plano de ação em um único relatório por empresa
-            e GES.
+          <h1 className="text-2xl md:text-3xl font-bold tracking-tight">Relatórios e Apuração</h1>
+          <p className="text-sm text-muted-foreground mt-1">
+            Apuração por setor/GES, AEP, Inventário PGR e Plano de Ação.
           </p>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
@@ -1642,13 +1641,18 @@ function Relatorio() {
               <CardContent className="pt-6 space-y-4">
                 <div>
                   <h2 className="text-lg font-semibold tracking-tight">
-                    GERAL — Distribuição Coletiva COPSOQ II-Br (Tabela 1 / Figura 1 — Sato et al., 2026)
+                    GERAL — Distribuição Coletiva COPSOQ II-Br
                   </h2>
-                  <p className="text-xs text-muted-foreground mt-1">
-                    Cada trabalhador é pontuado pela soma exata dos itens da dimensão e classificado
-                    individualmente em Seguro, Atenção ou Risco (Satisfação no trabalho possui apenas
-                    Seguro e Risco). Sem conversão automática para P ou S.
-                  </p>
+                  <details className="text-xs text-muted-foreground mt-1">
+                    <summary className="cursor-pointer hover:text-foreground">
+                      Ver nota metodológica (Tabela 1 / Figura 1 — Sato et al., 2026)
+                    </summary>
+                    <p className="mt-1">
+                      Cada trabalhador é pontuado pela soma exata dos itens da dimensão e classificado
+                      individualmente em Seguro, Atenção ou Risco (Satisfação no trabalho possui apenas
+                      Seguro e Risco). Sem conversão automática para P ou S.
+                    </p>
+                  </details>
                 </div>
                 <CopsoqIIBrColetivoTables apuracao={copsoqIIBrGeral} />
               </CardContent>
@@ -1661,9 +1665,14 @@ function Relatorio() {
               <CardContent className="pt-6 space-y-4">
                 <div>
                   <h2 className="text-lg font-semibold tracking-tight">
-                    Etapa 2 — Fatores Protetivos Percebidos no Questionário
+                    Fatores Protetivos Percebidos
                   </h2>
-                  <p className="text-xs text-muted-foreground mt-1">{RESSALVA_FATOR_PROTETIVO}</p>
+                  <details className="text-xs text-muted-foreground mt-1">
+                    <summary className="cursor-pointer hover:text-foreground">
+                      Ver ressalva metodológica
+                    </summary>
+                    <p className="mt-1">{RESSALVA_FATOR_PROTETIVO}</p>
+                  </details>
                 </div>
                 <div className="overflow-x-auto rounded-lg border">
                   <Table>
@@ -2394,9 +2403,8 @@ function PlanoTab({
   return (
     <div className="space-y-4">
       <p className="text-xs text-muted-foreground">
-        {NOTA_MEDIDAS_COLETIVAS} Recomendações preliminares baseadas na triagem do questionário:
-        prazos formais, prioridades e responsáveis definitivos devem ser definidos no PGR somente
-        após a avaliação ocupacional em campo.
+        Medidas preliminares baseadas na triagem por setor/GES; prazos e responsáveis definitivos são
+        confirmados no PGR após validação em campo.
       </p>
       {!podeVerQualitativoSst && temSigilo && (
         <Card className="border-amber-200 bg-amber-50/40">
