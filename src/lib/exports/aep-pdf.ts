@@ -179,14 +179,6 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
       doc.text("Fatores de Riscos Psicossociais Relacionados ao Trabalho", centro, 424, {
         align: "center",
       });
-      if (!data.avaliacaoEmCampoConcluida) {
-        doc.setFont("helvetica", "bold");
-        doc.setFontSize(10);
-        rgb([180, 83, 9]);
-        doc.text("DOCUMENTO PRELIMINAR — PENDENTE DE AVALIAÇÃO EM CAMPO", centro, 452, {
-          align: "center",
-        });
-      }
       if (data.rascunho) {
         doc.setFont("helvetica", "bold");
         doc.setFontSize(9.5);
@@ -312,7 +304,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
         return [
           f.dim.title,
           "—",
-          "Sem respostas",
+          "Sem respostas na coleta",
           ehDescritivo ? "—" : mte.perigo,
           ehDescritivo ? "—" : consequenciaSemDortAutomatico(mte.consequencia, f.avaliacaoOcupacionalConfirmada),
           "—",
@@ -550,7 +542,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
                     ? "Descritivo"
                     : q.criticidadePct !== null
                       ? classifPsicoFromPct(q.criticidadePct).toUpperCase()
-                      : "Sem respostas",
+                      : "Sem respostas na coleta",
                   q.ehDescritivo ? "Indicador descritivo (não é perigo)" : q.fatorVerificar,
                   q.possivelConsequencia,
                   q.ehDescritivo ? "—" : q.pOcupacional.replace("A definir em campo", "Pendente"),
