@@ -298,7 +298,9 @@ function Dashboard() {
         description={`${empresaNome} · riscos psicossociais consolidados a partir das respostas coletadas`}
       />
 
-      <AvisoVersaoQuestionario pv={pv} />
+      {(pv.semVersao > 0 || pv.grupos.length > 1 || !!pv.erro) && (
+        <AvisoVersaoQuestionario pv={pv} />
+      )}
 
       {carregando && !dados && (
         <Card>

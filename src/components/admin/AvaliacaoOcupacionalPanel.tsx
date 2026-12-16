@@ -564,22 +564,21 @@ export function AvaliacaoOcupacionalPanel({
         </Card>
       )}
 
-      {/* BLOCO 1: Número real de trabalhadores por GES */}
-      <Card>
-        <CardContent className="pt-6 space-y-4">
-          <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <h2 className="text-base font-semibold flex items-center gap-2">
-                <Users className="h-4 w-4 text-primary" />
-                Efetivo Real por GES — {empresaNome}
-              </h2>
-              <p className="text-xs text-muted-foreground">
-                Diferencia trabalhadores cadastrados das respostas válidas para cálculo da
-                participação e sinalização de grupos com 1–2 trabalhadores (NR-01 / Pergunta 11).
-              </p>
-            </div>
-            {carregando && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
+      {/* BLOCO 1: Número real de trabalhadores por GES (recolhível para focar na avaliação P×S) */}
+      <details className="rounded-lg border bg-card">
+        <summary className="cursor-pointer px-6 py-4 flex items-center justify-between gap-2 select-none list-none">
+          <div className="flex items-center gap-2">
+            <Users className="h-4 w-4 text-primary" />
+            <span className="text-sm font-semibold">
+              Efetivo Real por GES — {empresaNome} ({listaEfetivoConsolidada.length} grupo(s))
+            </span>
           </div>
+          <span className="text-xs text-muted-foreground">Clique para informar/editar trabalhadores</span>
+        </summary>
+        <div className="px-6 pb-6 pt-1 space-y-4">
+          <p className="text-xs text-muted-foreground">
+            Diferencia trabalhadores cadastrados das respostas válidas para cálculo da participação e sinalização de grupos com 1–2 trabalhadores.
+          </p>
 
           {listaEfetivoConsolidada.length === 0 ? (
             <p className="text-sm text-muted-foreground py-4">
@@ -693,8 +692,8 @@ export function AvaliacaoOcupacionalPanel({
               </Table>
             </div>
           )}
-        </CardContent>
-      </Card>
+        </div>
+      </details>
 
       {/* BLOCO 2: Formulário de Avaliação Ocupacional & Evidências de Campo */}
       <Card>
@@ -719,7 +718,8 @@ export function AvaliacaoOcupacionalPanel({
             )}
           </div>
 
-          <div className="grid gap-4 md:grid-cols-3">
+          {/* Campos essenciais visíveis: GES, Setor, Perigo, Situação, Matriz 5×5, Evidências, Controles, Justificativa */}
+          <div className="grid gap-4 md:grid-cols-2">
             <div className="space-y-1.5">
               <Label>GES avaliado</Label>
               {gesOpcoes.length > 0 ? (
@@ -759,24 +759,6 @@ export function AvaliacaoOcupacionalPanel({
                 placeholder="Ex.: Administrativo / Costura"
               />
             </div>
-
-            <div className="space-y-1.5">
-              <Label>Origem do perigo</Label>
-              <Select
-                value={origemPerigo}
-                onValueChange={(v) => setOrigemPerigo(v as OrigemPerigoCampo)}
-              >
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="catalogo_mte">Catálogo Guia MTE (13 fatores)</SelectItem>
-                  <SelectItem value="campo_exclusivo">
-                    Perigo identificado exclusivamente em campo
-                  </SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
           </div>
 
           <div className="grid gap-4 md:grid-cols-2">
@@ -808,34 +790,69 @@ export function AvaliacaoOcupacionalPanel({
             )}
 
             <div className="space-y-1.5">
-              <Label>Possíveis danos / consequências à saúde</Label>
+              <Label>Situação / exigência real observada em campo</Label>
               <Input
-                value={consequencia}
-                onChange={(e) => setConsequencia(e.target.value)}
-                placeholder="Ex.: Transtorno mental; fadiga crônica; DORT"
+                value={agente}
+                onChange={(e) => setAgente(e.target.value)}
+                placeholder="Condições reais, ritmo, organização, autonomia..."
               />
             </div>
           </div>
 
+          {/* Probabilidade atual e Severidade atual */}
           <div className="grid gap-4 md:grid-cols-2">
             <div className="space-y-1.5">
-              <Label>Atividade real executada no GES (opcional)</Label>
-              <Input
-                value={atividade}
-                onChange={(e) => setAtividade(e.target.value)}
-                placeholder="Ex.: Operação contínua em máquina reta por lote"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label>Fonte principal de identificação do perigo</Label>
-              <Select value={fonteIdentificacao} onValueChange={setFonteIdentificacao}>
+              <Label>Probabilidade ocupacional (P)</Label>
+              <Select
+                value={String(prob)}
+                onValueChange={(v) => {
+                  const np = Number(v) as 1 | 2 | 3 | 4 | 5;
+                  setProb(np);
+                  if (!decisaoEditadaManual) setDecisaoTecnica(orientacaoControleParaPxS(np, sev).orientacao);
+                }}
+              >
                 <SelectTrigger>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {FONTES_IDENTIFICACAO.map((fi) => (
-                    <SelectItem key={fi} value={fi}>
-                      {fi}
+                  {PROB_OPCOES.map((o) => (
+                    <SelectItem key={o.valor} value={String(o.valor)}>
+                      {o.rotulo}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label>
+                Severidade ocupacional (S)
+                {(() => {
+                  const dimRefId =
+                    origemPerigo === "catalogo_mte" ? dimIdParaPerigoMte(perigoCatalogo) : null;
+                  const sRef = dimRefId ? severidadeDaDimensao(dimRefId) : null;
+                  return sRef ? (
+                    <span className="ml-1.5 text-[11px] font-normal text-muted-foreground">
+                      (ref. catálogo: S{sRef})
+                    </span>
+                  ) : null;
+                })()}
+              </Label>
+              <Select
+                value={String(sev)}
+                onValueChange={(v) => {
+                  const ns = Number(v) as 1 | 2 | 3 | 4 | 5;
+                  setSev(ns);
+                  if (!decisaoEditadaManual) setDecisaoTecnica(orientacaoControleParaPxS(prob, ns).orientacao);
+                }}
+              >
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {SEV_OPCOES.map((o) => (
+                    <SelectItem key={o.valor} value={String(o.valor)}>
+                      {o.rotulo}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -843,20 +860,10 @@ export function AvaliacaoOcupacionalPanel({
             </div>
           </div>
 
-          <div className="space-y-1.5">
-            <Label>Situação / exigência real observada em campo</Label>
-            <Textarea
-              rows={2}
-              value={agente}
-              onChange={(e) => setAgente(e.target.value)}
-              placeholder="Descreva condições reais de trabalho, ritmo, organização, autonomia ou exigências constatadas..."
-            />
-          </div>
-
-          {/* Fontes de evidência */}
-          <div className="space-y-2.5">
+          {/* Fontes de evidência e controles existentes */}
+          <div className="space-y-2">
             <Label>Fontes de evidência utilizadas (selecione ao menos uma)</Label>
-            <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3 rounded-lg border p-3 bg-muted/20">
+            <div className="flex flex-wrap gap-4 rounded-lg border p-3 bg-muted/20">
               {FONTES_EVIDENCIA_CAMPO.map((fonte) => {
                 const checked = evidencias.includes(fonte);
                 return (
@@ -873,38 +880,158 @@ export function AvaliacaoOcupacionalPanel({
                 );
               })}
             </div>
-            <Input
-              value={evidenciaDetalhe}
-              onChange={(e) => setEvidenciaDetalhe(e.target.value)}
-              placeholder="Detalhe adicional da evidência (ex.: visita técnica de 2h, entrevista com 3 trabalhadores...)"
+          </div>
+
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <Label>Controles existentes verificados em campo</Label>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-7 text-xs"
+                onClick={() =>
+                  setControlesExistentes(
+                    "Controles preventivos psicossociais inexistentes ou insuficientes na verificação em campo.",
+                  )
+                }
+              >
+                Preencher ausência de controles
+              </Button>
+            </div>
+            <Textarea
+              rows={2}
+              value={controlesExistentes}
+              onChange={(e) => setControlesExistentes(e.target.value)}
+              placeholder="Descreva medidas já implantadas e se mostraram eficazes ou insuficientes..."
             />
           </div>
 
-          <div className="space-y-3 rounded-lg border p-3.5 bg-muted/15">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <Label>Avaliação dos Controles Existentes e Eficácia (Parte 6)</Label>
-                <p className="text-[11px] text-muted-foreground">
-                  Documento isolado ou medida planejada não reduz P nem comprova eficácia sem
-                  evidência real de aplicação e abrangência.
-                </p>
+          {/* Painel recolhível para detalhes avançados e controles granulares */}
+          <details className="rounded-lg border bg-muted/10 p-3.5 space-y-4">
+            <summary className="cursor-pointer text-xs font-semibold select-none">
+              + Detalhes complementares do perigo, P residual e verificação granular de controles (opcional)
+            </summary>
+            <div className="pt-3 space-y-4">
+              <div className="grid gap-4 md:grid-cols-3">
+                <div className="space-y-1.5">
+                  <Label>Origem do perigo</Label>
+                  <Select
+                    value={origemPerigo}
+                    onValueChange={(v) => setOrigemPerigo(v as OrigemPerigoCampo)}
+                  >
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="catalogo_mte">Catálogo Guia MTE (13 fatores)</SelectItem>
+                      <SelectItem value="campo_exclusivo">
+                        Perigo identificado exclusivamente em campo
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-1.5">
+                  <Label>Possíveis danos / consequências</Label>
+                  <Input
+                    value={consequencia}
+                    onChange={(e) => setConsequencia(e.target.value)}
+                    placeholder="Ex.: Transtorno mental; fadiga"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label>Fonte principal de identificação</Label>
+                  <Select value={fonteIdentificacao} onValueChange={setFonteIdentificacao}>
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {FONTES_IDENTIFICACAO.map((fi) => (
+                        <SelectItem key={fi} value={fi}>
+                          {fi}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
               </div>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={() =>
-                  setControlesAvaliados((prev) => [
-                    ...prev,
-                    novoControleVazio(gesSel || setorManual, responsavelNome),
-                  ])
-                }
-              >
-                <Plus className="h-3.5 w-3.5 mr-1" /> Adicionar controle verificado
-              </Button>
-            </div>
 
-            {controlesAvaliados.map((ctrl, idx) => (
+              <div className="grid gap-4 md:grid-cols-3">
+                <div className="space-y-1.5">
+                  <Label>Atividade real executada</Label>
+                  <Input
+                    value={atividade}
+                    onChange={(e) => setAtividade(e.target.value)}
+                    placeholder="Ex.: Operação contínua em máquina"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label>Detalhe adicional da evidência</Label>
+                  <Input
+                    value={evidenciaDetalhe}
+                    onChange={(e) => setEvidenciaDetalhe(e.target.value)}
+                    placeholder="Ex.: visita técnica de 2h..."
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label>P sem controles / P residual</Label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <Select
+                      value={probSemControles || "__none__"}
+                      onValueChange={(v) => setProbSemControles(v === "__none__" ? "" : v)}
+                    >
+                      <SelectTrigger className="h-9 text-xs">
+                        <SelectValue placeholder="P s/ ctrl" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="__none__">P s/ ctrl: —</SelectItem>
+                        {PROB_OPCOES.map((o) => (
+                          <SelectItem key={o.valor} value={String(o.valor)}>
+                            P{o.valor}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <Select
+                      value={probResidual || "__none__"}
+                      onValueChange={(v) => setProbResidual(v === "__none__" ? "" : v)}
+                    >
+                      <SelectTrigger className="h-9 text-xs">
+                        <SelectValue placeholder="P resid." />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="__none__">P resid: —</SelectItem>
+                        {PROB_OPCOES.map((o) => (
+                          <SelectItem key={o.valor} value={String(o.valor)}>
+                            P{o.valor}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-3 rounded-lg border p-3 bg-background">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <Label className="text-xs">Verificação detalhada de controles (opcional)</Label>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-7 text-xs"
+                    onClick={() =>
+                      setControlesAvaliados((prev) => [
+                        ...prev,
+                        novoControleVazio(gesSel || setorManual, responsavelNome),
+                      ])
+                    }
+                  >
+                    <Plus className="h-3.5 w-3.5 mr-1" /> Adicionar controle verificado
+                  </Button>
+                </div>
+
+                {controlesAvaliados.map((ctrl, idx) => (
               <div key={ctrl.id} className="rounded-md border bg-background p-3 space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-semibold">Controle #{idx + 1}</span>
@@ -1071,132 +1198,8 @@ export function AvaliacaoOcupacionalPanel({
               </p>
             )}
           </div>
-
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between gap-2">
-              <Label>Resumo dos controles existentes verificados em campo</Label>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className="h-7 text-xs"
-                onClick={() =>
-                  setControlesExistentes(
-                    "Controles preventivos psicossociais inexistentes ou insuficientes na verificação em campo.",
-                  )
-                }
-              >
-                Preencher ausência de controles
-              </Button>
-            </div>
-            <Textarea
-              rows={2}
-              value={controlesExistentes}
-              onChange={(e) => setControlesExistentes(e.target.value)}
-              placeholder="Descreva medidas já implantadas e se mostraram eficazes ou insuficientes..."
-            />
           </div>
-
-          {/* Matriz P x S (Sem Controles / Atual / Residual) */}
-          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4 items-end">
-            <div className="space-y-1.5">
-              <Label>P sem controles (inerente — opc.)</Label>
-              <Select
-                value={probSemControles || "__none__"}
-                onValueChange={(v) => setProbSemControles(v === "__none__" ? "" : v)}
-              >
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="__none__">Não informado</SelectItem>
-                  {PROB_OPCOES.map((o) => (
-                    <SelectItem key={o.valor} value={String(o.valor)}>
-                      P{o.valor}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="space-y-1.5">
-              <Label>Probabilidade atual (P)</Label>
-              <Select
-                value={String(prob)}
-                onValueChange={(v) => {
-                  const np = Number(v) as 1 | 2 | 3 | 4 | 5;
-                  setProb(np);
-                  if (!decisaoEditadaManual) setDecisaoTecnica(orientacaoControleParaPxS(np, sev).orientacao);
-                }}
-              >
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {PROB_OPCOES.map((o) => (
-                    <SelectItem key={o.valor} value={String(o.valor)}>
-                      {o.rotulo}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="space-y-1.5">
-              <Label>
-                Severidade ocupacional (S)
-                {(() => {
-                  const dimRefId =
-                    origemPerigo === "catalogo_mte" ? dimIdParaPerigoMte(perigoCatalogo) : null;
-                  const sRef = dimRefId ? severidadeDaDimensao(dimRefId) : null;
-                  return sRef ? (
-                    <span className="ml-1.5 text-[11px] font-normal text-muted-foreground">
-                      (ref. catálogo: S{sRef})
-                    </span>
-                  ) : null;
-                })()}
-              </Label>
-              <Select
-                value={String(sev)}
-                onValueChange={(v) => {
-                  const ns = Number(v) as 1 | 2 | 3 | 4 | 5;
-                  setSev(ns);
-                  if (!decisaoEditadaManual) setDecisaoTecnica(orientacaoControleParaPxS(prob, ns).orientacao);
-                }}
-              >
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {SEV_OPCOES.map((o) => (
-                    <SelectItem key={o.valor} value={String(o.valor)}>
-                      {o.rotulo}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="space-y-1.5">
-              <Label>P residual projetado (opc.)</Label>
-              <Select
-                value={probResidual || "__none__"}
-                onValueChange={(v) => setProbResidual(v === "__none__" ? "" : v)}
-              >
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="__none__">Não projetado</SelectItem>
-                  {PROB_OPCOES.map((o) => (
-                    <SelectItem key={o.valor} value={String(o.valor)}>
-                      P{o.valor}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
+          </details>
 
           {/* Matriz 5x5 clicável + resultado P x S + decisão técnica */}
           <div className="rounded-lg border p-4 bg-muted/20 space-y-4">
@@ -1330,7 +1333,13 @@ export function AvaliacaoOcupacionalPanel({
             </div>
           </div>
 
-          {/* Evidências de campo detalhadas e anexos */}
+          {/* Anexos, local, exposição e eficácia recolhidos para manter a tela limpa */}
+          <details className="rounded-lg border bg-muted/10 p-3.5 space-y-3">
+            <summary className="cursor-pointer text-xs font-semibold select-none">
+              + Local de trabalho, frequência/duração da exposição, anexos e status
+            </summary>
+            <div className="pt-3 space-y-3">
+              {/* Evidências de campo detalhadas e anexos */}
           <div className="grid gap-3 md:grid-cols-4">
             <div className="space-y-1.5">
               <Label>Local de trabalho</Label>
@@ -1470,6 +1479,8 @@ export function AvaliacaoOcupacionalPanel({
               </Select>
             </div>
           </div>
+            </div>
+          </details>
 
           <div className="space-y-1.5">
             <Label>Justificativa técnica fundamentada (mínimo 10 caracteres)</Label>

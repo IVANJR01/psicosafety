@@ -45,34 +45,34 @@ const items = [
     group: "",
   },
 
-  // 2. AVALIAÇÕES
+  // 2. AVALIAÇÃO & AEP (operação diária)
   {
     to: "/admin/campanhas",
     label: "Campanhas",
     icon: Megaphone,
     exact: false as boolean,
-    group: "Avaliações",
+    group: "Avaliação & AEP",
   },
   {
     to: "/admin/questionario",
     label: "Questionário",
     icon: ClipboardList,
     exact: false as boolean,
-    group: "Avaliações",
+    group: "Avaliação & AEP",
   },
   {
-    to: "/admin/import-respostas",
-    label: "Importar respostas",
-    icon: History,
+    to: "/admin/relatorio",
+    label: "Relatórios & AEP",
+    icon: FileBarChart2,
     exact: false as boolean,
-    group: "Avaliações",
+    group: "Avaliação & AEP",
   },
   {
-    to: "/admin/comparativo",
-    label: "Comparativo",
-    icon: GitCompare,
+    to: "/admin/denuncias",
+    label: "Canal de denúncia",
+    icon: MessageSquareWarning,
     exact: false as boolean,
-    group: "Avaliações",
+    group: "Avaliação & AEP",
   },
 
   // 3. CADASTROS
@@ -105,61 +105,55 @@ const items = [
     group: "Cadastros",
   },
 
-  // 4. RELATÓRIOS
+  // 4. AVANÇADO & CONTA (colapsável por padrão para evitar excesso de itens)
   {
-    to: "/admin/relatorio",
-    label: "Relatórios",
-    icon: FileBarChart2,
+    to: "/admin/import-respostas",
+    label: "Importar respostas",
+    icon: History,
     exact: false as boolean,
-    group: "Gestão de riscos",
+    group: "Avançado & Conta",
+  },
+  {
+    to: "/admin/comparativo",
+    label: "Comparativo",
+    icon: GitCompare,
+    exact: false as boolean,
+    group: "Avançado & Conta",
   },
   {
     to: "/admin/medidas-controle",
     label: "Medidas de controle",
     icon: ShieldCheck,
     exact: false as boolean,
-    group: "Gestão de riscos",
+    group: "Avançado & Conta",
   },
-
-  // 5. COMPLIANCE
-  {
-    to: "/admin/denuncias",
-    label: "Canal de denúncia",
-    icon: MessageSquareWarning,
-    exact: false as boolean,
-    group: "Gestão de riscos",
-  },
-
-  // 6. ADMINISTRAÇÃO
   {
     to: "/admin/assinar",
     label: "Assinatura",
     icon: CreditCard,
     exact: false as boolean,
-    group: "Conta",
+    group: "Avançado & Conta",
   },
   {
     to: "/admin/planos",
     label: "Planos & Stripe",
     icon: BadgeDollarSign,
     exact: false as boolean,
-    group: "Conta",
+    group: "Avançado & Conta",
   },
   {
     to: "/admin/clientes",
     label: "Liberações",
     icon: ShieldCheck,
     exact: false as boolean,
-    group: "Conta",
+    group: "Avançado & Conta",
   },
-
-  // 7. SISTEMA
   {
     to: "/admin/import",
     label: "Importar CSV",
     icon: Upload,
     exact: false as boolean,
-    group: "Conta",
+    group: "Avançado & Conta",
   },
 ] as const;
 
@@ -499,12 +493,12 @@ function NavList({
   path: string;
 }) {
   return (
-    <nav className="flex-1 px-3 py-4 space-y-6 overflow-y-auto">
-      {Object.entries(grouped).map(([group, list]) => (
-        <div key={group || "inicio"}>
-          {group && (
-            <div className="px-3 mb-1.5 text-[11px] font-medium text-white/45">{group}</div>
-          )}
+    <nav className="flex-1 px-3 py-4 space-y-5 overflow-y-auto">
+      {Object.entries(grouped).map(([group, list]) => {
+        const isCollapsedGroup = group === "Avançado & Conta";
+        const hasActive = list.some((it) => (it.exact ? path === it.to : path.startsWith(it.to)));
+
+        const renderLinks = () => (
           <div className="space-y-0.5">
             {list.map((it) => {
               const active = it.exact ? path === it.to : path.startsWith(it.to);
@@ -527,8 +521,29 @@ function NavList({
               );
             })}
           </div>
-        </div>
-      ))}
+        );
+
+        if (isCollapsedGroup) {
+          return (
+            <details key={group} open={hasActive} className="group">
+              <summary className="px-3 mb-1.5 text-[11px] font-medium text-white/45 cursor-pointer select-none hover:text-white/70 list-none flex items-center justify-between">
+                <span>{group}</span>
+                <ChevronRight className="h-3 w-3 transition-transform group-open:rotate-90" />
+              </summary>
+              {renderLinks()}
+            </details>
+          );
+        }
+
+        return (
+          <div key={group || "inicio"}>
+            {group && (
+              <div className="px-3 mb-1.5 text-[11px] font-medium text-white/45">{group}</div>
+            )}
+            {renderLinks()}
+          </div>
+        );
+      })}
     </nav>
   );
 }

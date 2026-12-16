@@ -815,6 +815,48 @@ function Relatorio() {
         </div>
         <div className="flex items-center gap-2 flex-wrap">
           <Button
+            variant="outline"
+            disabled={
+              empresaSel === ALL ||
+              (modoAgregado ? !resumoAgregadoSel?.versaoId : filtradas.length === 0)
+            }
+            onClick={async () => {
+              const emp = empresas.find((e) => e.codigo === empresaSel);
+              if (!emp) {
+                toast.error("Selecione uma empresa específica.");
+                return;
+              }
+              try {
+                if (modoAgregado) {
+                  if (!resumoAgregadoSel) {
+                    toast.error("Resumo da empresa não carregado.");
+                    return;
+                  }
+                  await gerarPgrPdfGerencial(resumoAgregadoSel);
+                } else {
+                  await gerarPgrPdf(
+                    emp as any,
+                    filtradas,
+                    dimensoes,
+                    pv.nomeVersao(pv.versaoId),
+                    pv.contagem,
+                    {
+                      perfilTecnico: podeVerQualitativoSst,
+                      avaliacoesCampo: campoRegistros?.avaliacoes,
+                    },
+                  );
+                }
+                toast.success("Inventário PGR (PDF) gerado.");
+              } catch (err) {
+                toast.error(
+                  `Falha ao gerar PGR: ${err instanceof Error ? err.message : String(err)}`,
+                );
+              }
+            }}
+          >
+            <Download className="h-4 w-4 mr-1.5" /> Exportar PGR
+          </Button>
+          <Button
             onClick={async () => {
               if (!podeVerQualitativoSst) {
                 toast.error("Exportação AEP Premium restrita ao perfil técnico SST autorizado.");
@@ -1364,32 +1406,33 @@ function Relatorio() {
             </Select>
           </div>
           <div className="flex items-end">
-            <div className="text-xs text-muted-foreground">
-              <strong className="text-foreground tabular-nums">
-                {recorteSigiloInsuficiente
-                  ? "< 3"
-                  : ocultarTotalRecorte
-                    ? "Sigilo ativo"
-                    : filtradasTodas.length}
-              </strong>{" "}
-              {recorteSigiloInsuficiente
-                ? "respostas no setor (resultado quantitativo protegido por sigilo)"
-                : ocultarTotalRecorte
-                  ? "(totais exatos omitidos para proteger setores < 3 respostas)"
-                  : "resposta(s) no recorte"}
-              {!recorteSigiloInsuficiente &&
-                !ocultarTotalRecorte &&
-                filtradas.length !== filtradasTodas.length && (
-                  <> ({filtradas.length} pontuada(s) na versão exibida)</>
-                )}{" "}
-              • Empresa: <strong className="text-foreground">{empresaNome}</strong>
+            <div className="text-xs text-muted-foreground space-y-0.5">
+              <div>
+                <strong className="text-foreground tabular-nums">
+                  {recorteSigiloInsuficiente
+                    ? "< 3"
+                    : ocultarTotalRecorte
+                      ? "Sigilo"
+                      : filtradasTodas.length}
+                </strong>{" "}
+                resp. • <strong className="text-foreground">{apuracaoSetores.length}</strong> GES
+              </div>
+              <div>
+                Campo:{" "}
+                <strong className="text-foreground tabular-nums">{campoAvaliacoesCount}</strong>{" "}
+                P×S • Plano:{" "}
+                <strong className="text-foreground tabular-nums">
+                  {medidasStore.acoes.filter((a) => a.status !== "cancelada").length}
+                </strong>{" "}
+                aprovada(s)
+              </div>
             </div>
           </div>
         </CardContent>
       </Card>
 
-      {/* Modo do relatório (banner) */}
-      {campanhaObj && (
+      {/* Modo do relatório (exibido apenas em reavaliações ou consolidados com reavaliação) */}
+      {campanhaObj && (isReaval || childReavalIds.size > 0) && (
         <Card
           className={`print:hidden ${isReaval ? "border-primary/40 bg-primary/5" : childReavalIds.size > 0 ? "border-warning/40 bg-warning/5" : ""}`}
         >
@@ -1497,39 +1540,35 @@ function Relatorio() {
         </Card>
       )}
 
-      {/* Tabs: Apuração / Respostas / AEP Premium / Inventário PGR / Plano de ação */}
-      <AvisoVersaoQuestionario pv={pv} />
+      {/* Alerta de versão somente quando houver múltiplas versões, histórico sem versão ou erro */}
+      {(pv.semVersao > 0 || pv.grupos.length > 1 || !!pv.erro) && (
+        <AvisoVersaoQuestionario pv={pv} />
+      )}
 
       <Tabs defaultValue="apuracao" className="space-y-4 print:hidden">
         <TabsList
           className={`grid grid-cols-2 ${
             isReaval && podeVerQualitativoSst
-              ? "md:grid-cols-7"
-              : isReaval || podeVerQualitativoSst
-                ? "md:grid-cols-6"
-                : "md:grid-cols-5"
+              ? "md:grid-cols-5"
+              : podeVerQualitativoSst
+                ? "md:grid-cols-4"
+                : "md:grid-cols-3"
           } w-full`}
         >
           <TabsTrigger value="apuracao">
             <ShieldCheck className="h-4 w-4 mr-1.5" /> Apuração
-          </TabsTrigger>
-          <TabsTrigger value="respostas">
-            <FileText className="h-4 w-4 mr-1.5" /> Respostas
-          </TabsTrigger>
-          <TabsTrigger value="aep">
-            <BarChart3 className="h-4 w-4 mr-1.5" /> AEP Premium
-          </TabsTrigger>
-          <TabsTrigger value="pgr">
-            <FileBarChart2 className="h-4 w-4 mr-1.5" /> Inventário PGR
-          </TabsTrigger>
-          <TabsTrigger value="plano">
-            <ListTodo className="h-4 w-4 mr-1.5" /> Plano de Ação
           </TabsTrigger>
           {podeVerQualitativoSst && (
             <TabsTrigger value="campo">
               <ClipboardCheck className="h-4 w-4 mr-1.5" /> Campo & P×S
             </TabsTrigger>
           )}
+          <TabsTrigger value="plano">
+            <ListTodo className="h-4 w-4 mr-1.5" /> Plano de Ação
+          </TabsTrigger>
+          <TabsTrigger value="respostas">
+            <FileText className="h-4 w-4 mr-1.5" /> Respostas
+          </TabsTrigger>
           {isReaval && (
             <TabsTrigger value="comparativo">
               <GitCompare className="h-4 w-4 mr-1.5" /> Comparativo
@@ -1782,20 +1821,11 @@ function Relatorio() {
                           </Badge>
                         </div>
                       </div>
-                      {ind.alertas.length > 0 && (
-                        <div className="rounded-md border border-amber-300/70 bg-amber-50/70 p-3 text-xs text-amber-950 space-y-1">
-                          {ind.alertas.map((alerta) => (
-                            <p key={alerta} className="leading-relaxed">
-                              {alerta}
-                            </p>
-                          ))}
-                        </div>
-                      )}
-                      {ind.baixaParticipacaoInterna && (
-                        <p className="text-[11px] text-muted-foreground">
-                          Indicador metodológico interno: participação inferior a 50% (critério
-                          interno do método — não exigido pelo MTE; complementar com avaliação em
-                          campo).
+                      {(ind.alertas.length > 0 || ind.baixaParticipacaoInterna) && (
+                        <p className="text-xs text-muted-foreground">
+                          {gesAvaliacaoQualitativa(s.n)
+                            ? `Amostra reduzida (${s.n} resp.): interpretar com cautela e complementar em campo.`
+                            : ind.alertas[0] ?? "Participação < 50%: complementar avaliação em campo."}
                         </p>
                       )}
                       {copsoqIIBrGeral && respostasPorSetorMap.has(s.setor) ? (
@@ -1836,110 +1866,6 @@ function Relatorio() {
             podeVerQualitativoSst={podeVerQualitativoSst}
             obterIndicadoresGes={obterIndicadoresGes}
           />
-        </TabsContent>
-
-        <TabsContent value="aep">
-          <Card>
-            <CardContent className="pt-6 space-y-3">
-              <h2 className="text-lg font-semibold tracking-tight">AEP</h2>
-              <p className="text-sm text-muted-foreground">
-                Relatório por setor com resultados dos GES, classificações aplicáveis e plano de ação.
-                Use <strong>Exportar AEP Premium</strong> no topo para gerar o PDF.
-              </p>
-              <ul className="text-sm text-muted-foreground space-y-1 list-disc pl-5">
-                <li>
-                  Empresa selecionada: <strong className="text-foreground">{empresaNome}</strong>
-                </li>
-                <li>
-                  Respostas no recorte:{" "}
-                  <strong className="text-foreground tabular-nums">
-                    {recorteSigiloInsuficiente
-                      ? "< 3 (sigilo)"
-                      : ocultarTotalRecorte
-                        ? "Sigilo ativo"
-                        : filtradas.length}
-                  </strong>
-                </li>
-                <li>
-                  GES avaliados (recorte):{" "}
-                  <strong className="text-foreground tabular-nums">{apuracaoSetores.length}</strong>
-                </li>
-                <li>
-                  Avaliações P×S confirmadas em campo:{" "}
-                  <strong className="text-foreground tabular-nums">{campoAvaliacoesCount}</strong>
-                  {campoAvaliacoesCount === 0 && (
-                    <span className="ml-1 text-xs">
-                      (enquanto 0, o PDF mantém P e P×S como &quot;Pendente em campo&quot;)
-                    </span>
-                  )}
-                </li>
-                <li>
-                  Medidas aprovadas no Plano de Ação:{" "}
-                  <strong className="text-foreground tabular-nums">
-                    {medidasStore.acoes.filter((a) => a.status !== "cancelada").length}
-                  </strong>
-                </li>
-              </ul>
-            </CardContent>
-          </Card>
-        </TabsContent>
-
-        <TabsContent value="pgr">
-          <Card>
-            <CardContent className="pt-6 space-y-4">
-              <h2 className="text-lg font-semibold tracking-tight">Inventário PGR</h2>
-              <p className="text-sm text-muted-foreground">
-                Subsídios ao Inventário de Riscos Psicossociais conforme NR-01.
-              </p>
-              <Button
-                variant="primary"
-                disabled={
-                  empresaSel === ALL ||
-                  (modoAgregado ? !resumoAgregadoSel?.versaoId : filtradas.length === 0)
-                }
-                onClick={async () => {
-                  const emp = empresas.find((e) => e.codigo === empresaSel);
-                  if (!emp) {
-                    toast.error("Selecione uma empresa específica.");
-                    return;
-                  }
-                  try {
-                    if (modoAgregado) {
-                      if (!resumoAgregadoSel) {
-                        toast.error("Resumo da empresa não carregado.");
-                        return;
-                      }
-                      await gerarPgrPdfGerencial(resumoAgregadoSel);
-                    } else {
-                      await gerarPgrPdf(
-                        emp as any,
-                        filtradas,
-                        dimensoes,
-                        pv.nomeVersao(pv.versaoId),
-                        pv.contagem,
-                        {
-                          perfilTecnico: podeVerQualitativoSst,
-                          avaliacoesCampo: campoRegistros?.avaliacoes,
-                        },
-                      );
-                    }
-                    toast.success("Subsídios ao PGR gerados.");
-                  } catch (err) {
-                    toast.error(
-                      `Falha ao gerar PGR: ${err instanceof Error ? err.message : String(err)}`,
-                    );
-                  }
-                }}
-              >
-                <Download className="h-4 w-4" /> Exportar Inventário PGR
-              </Button>
-              {empresaSel === ALL && (
-                <p className="text-xs text-warning-foreground">
-                  Selecione uma empresa específica para habilitar a exportação.
-                </p>
-              )}
-            </CardContent>
-          </Card>
         </TabsContent>
 
         <TabsContent value="plano" className="space-y-4">
@@ -2461,109 +2387,110 @@ function PlanoTab({
     );
   }
   const temSigilo = linhas.some((p) => gesAvaliacaoQualitativa(p.n));
+  const visiveis = linhas.filter((p) => podeVerQualitativoSst || !gesAvaliacaoQualitativa(p.n));
+
+  const setoresComDecisao: Array<{
+    p: LinhaSetor;
+    ind: ReturnType<typeof calcularIndicadoresParticipacaoGes>;
+    dimsAtivas: Array<any>;
+  }> = [];
+  const setoresBaixos: string[] = [];
+
+  visiveis.forEach((p) => {
+    const ind = obterIndicadoresGes(p);
+    const dims = p.porDim
+      .filter((d) => d.nResp > 0 && !dominioDescritivo(d.dimId))
+      .map((d) => ({
+        ...d,
+        ...medidasDoDominio(dimRef(d.dimId, dimensoes), d.score),
+        crit: criticidadeFromScorePct(d.score),
+      }));
+    const dimsMedioAlto = dims.filter((d) => d.enquadrado && d.score >= 50);
+    if (dimsMedioAlto.length > 0) {
+      setoresComDecisao.push({ p, ind, dimsAtivas: dimsMedioAlto });
+    } else {
+      setoresBaixos.push(p.setor);
+    }
+  });
+
   return (
     <div className="space-y-4">
       <p className="text-xs text-muted-foreground">
-        Medidas preliminares baseadas na triagem por setor/GES; prazos e responsáveis definitivos são
-        confirmados no PGR após validação em campo.
+        Exibindo apenas domínios com criticidade <strong>Média ou Alta (≥ 50%)</strong> para verificação de controle e aprovação do responsável técnico.
       </p>
       {!podeVerQualitativoSst && temSigilo && (
-        <Card className="border-amber-200 bg-amber-50/40">
-          <CardContent className="pt-6 text-xs text-amber-900/90">
-            Existem setores com menos de 3 respostas restritos ao perfil técnico SST (nomes omitidos
-            para este perfil gerencial; encaminhamento à avaliação em campo conduzido pelo perfil
-            técnico autorizado).
+        <p className="text-xs text-amber-900 bg-amber-50/70 border border-amber-200 rounded px-3 py-2">
+          Setores com menos de 3 respostas ficam restritos ao perfil técnico SST autorizado.
+        </p>
+      )}
+
+      {setoresComDecisao.length === 0 ? (
+        <Card>
+          <CardContent className="py-8 text-center text-sm text-muted-foreground">
+            Nenhum domínio com criticidade Média ou Alta no recorte selecionado. Nenhuma ação automática necessária.
           </CardContent>
         </Card>
-      )}
-      {linhas.map((p) => {
-        if (!podeVerQualitativoSst && gesAvaliacaoQualitativa(p.n)) {
-          return null;
-        }
-        const ind = obterIndicadoresGes(p);
-        // Recomendações preliminares orientadas pela triagem de criticidade: domínios
-        // descritivos ou não mapeados não geram medida ocupacional automática.
-        const dims = p.porDim
-          .filter((d) => d.nResp > 0)
-          .map((d) => ({
-            ...d,
-            ...medidasDoDominio(dimRef(d.dimId, dimensoes), d.score),
-            crit: criticidadeFromScorePct(d.score),
-          }));
-        return (
+      ) : (
+        setoresComDecisao.map(({ p, ind, dimsAtivas }) => (
           <Card key={p.setor}>
-            <CardContent className="pt-6 space-y-3">
+            <CardContent className="pt-5 space-y-3">
               <div className="flex items-center justify-between flex-wrap gap-2">
                 <div>
-                  <h2 className="text-lg font-semibold">{p.setor}</h2>
+                  <h2 className="text-base font-semibold">{p.setor}</h2>
                   <p className="text-xs text-muted-foreground">
-                    Trab. cadastrados: {ind.trabalhadoresCadastrados ?? "Não informado"} · Resp.
-                    válidas: {ind.respostasValidas} · Participação:{" "}
-                    {ind.participacaoPct !== null ? `${ind.participacaoPct}%` : "A calcular"}
+                    Resp. válidas: {ind.respostasValidas} · Trab.: {ind.trabalhadoresCadastrados ?? "Não inform."}
+                    {gesAvaliacaoQualitativa(p.n) ? " · Amostra reduzida (resultado identificável — complementar em campo)" : ""}
                   </p>
                 </div>
               </div>
-              {ind.alertas.length > 0 && (
-                <div className="rounded-md border border-amber-300/70 bg-amber-50/70 p-3 text-xs text-amber-950 space-y-1">
-                  {ind.alertas.map((alerta) => (
-                    <p key={alerta}>{alerta}</p>
-                  ))}
-                </div>
-              )}
-              {dims.length === 0 ? (
-                <p className="mt-4 text-sm text-muted-foreground">
-                  Nenhum domínio com recomendação preliminar neste setor.
-                </p>
-              ) : (
-                <Accordion type="multiple" className="mt-4">
-                  {dims.map((d) => {
-                    const acoes = d.acoes;
-                    return (
-                      <AccordionItem key={d.dimId} value={d.dimId}>
-                        <AccordionTrigger>
-                          <div className="flex items-center justify-between flex-1 pr-3">
-                            <span className="text-left font-medium">{d.dimTitle}</span>
-                            <div className="flex items-center gap-2 text-xs">
-                              <span className="text-muted-foreground tabular-nums">{d.score}%</span>
-                              <span
-                                className={`px-2 py-0.5 rounded-full font-medium ${
-                                  !d.enquadrado ? d.risco.soft : d.crit.soft
-                                }`}
-                              >
-                                {!d.enquadrado
-                                  ? rotuloSemClassificacao(dimRef(d.dimId, dimensoes))
-                                  : `${rotuloTriagemQuestionario(d.crit.label)} — P×S pendente em campo`}
-                              </span>
-                            </div>
-                          </div>
-                        </AccordionTrigger>
-                        <AccordionContent>
-                          <SugestoesPlanoAcaoPanel
-                            store={medidasStore}
-                            onChangeStore={onChangeMedidasStore}
-                            empresaId={empresaId}
-                            codigoEmpresa={codigoEmpresa}
-                            setor={p.setor}
-                            ges={p.ges ?? p.setor}
-                            dominioId={d.dimId}
-                            dominioTitulo={d.dimTitle}
-                            scorePct={d.score}
-                            nRespostas={d.nResp}
-                            fatorRisco={mteParaDim(d.dimId).perigo || d.dimTitle}
-                            ehDescritivo={dominioDescritivo(d.dimId)}
-                            podeEditarSst={podeVerQualitativoSst}
-                            usuarioAtual={usuarioAtual}
-                          />
-                        </AccordionContent>
-                      </AccordionItem>
-                    );
-                  })}
-                </Accordion>
-              )}
+              <Accordion type="multiple">
+                {dimsAtivas.map((d) => (
+                  <AccordionItem key={d.dimId} value={d.dimId}>
+                    <AccordionTrigger>
+                      <div className="flex items-center justify-between flex-1 pr-3">
+                        <span className="text-left font-medium text-sm">{d.dimTitle}</span>
+                        <div className="flex items-center gap-2 text-xs">
+                          <span className="text-muted-foreground tabular-nums">{d.score}%</span>
+                          <span className={`px-2 py-0.5 rounded-full font-medium ${d.crit.soft}`}>
+                            {rotuloTriagemQuestionario(d.crit.label)}
+                          </span>
+                        </div>
+                      </div>
+                    </AccordionTrigger>
+                    <AccordionContent>
+                      <SugestoesPlanoAcaoPanel
+                        store={medidasStore}
+                        onChangeStore={onChangeMedidasStore}
+                        empresaId={empresaId}
+                        codigoEmpresa={codigoEmpresa}
+                        setor={p.setor}
+                        ges={p.ges ?? p.setor}
+                        dominioId={d.dimId}
+                        dominioTitulo={d.dimTitle}
+                        scorePct={d.score}
+                        nRespostas={d.nResp}
+                        fatorRisco={mteParaDim(d.dimId).perigo || d.dimTitle}
+                        ehDescritivo={dominioDescritivo(d.dimId)}
+                        podeEditarSst={podeVerQualitativoSst}
+                        usuarioAtual={usuarioAtual}
+                      />
+                    </AccordionContent>
+                  </AccordionItem>
+                ))}
+              </Accordion>
             </CardContent>
           </Card>
-        );
-      })}
+        ))
+      )}
+
+      {setoresBaixos.length > 0 && (
+        <details className="rounded-lg border bg-muted/20 px-4 py-2.5 text-xs text-muted-foreground">
+          <summary className="cursor-pointer font-medium select-none">
+            Setores exclusivamente com criticidade Baixa ({setoresBaixos.length}) — não geram ação automática
+          </summary>
+          <p className="mt-2">{setoresBaixos.join(" · ")}</p>
+        </details>
+      )}
     </div>
   );
 }
