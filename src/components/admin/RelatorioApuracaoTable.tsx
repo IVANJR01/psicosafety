@@ -121,7 +121,7 @@ export function RelatorioApuracaoTableInner({ linhas }: { linhas: ApuLinha[] }) 
                       </span>
                     ) : (
                       <span className="inline-block px-2 py-1 rounded font-medium text-xs bg-muted text-muted-foreground">
-                        {c.pendente ? c.nivel : "Pendente em campo"}
+                        {c.pendente ? c.nivel : "P×S pendente"}
                       </span>
                     )}
                   </Td>
@@ -206,7 +206,7 @@ export function RelatorioApuracaoTableInner({ linhas }: { linhas: ApuLinha[] }) 
                     </span>
                   ) : (
                     <span className="inline-block px-1.5 py-0.5 rounded font-medium bg-muted text-muted-foreground">
-                      {c.pendente ? c.nivel : "Pendente em campo"}
+                      {c.pendente ? c.nivel : "P×S pendente"}
                     </span>
                   )}
                 </div>

@@ -301,12 +301,12 @@ export function buildAvaliacaoPorSetor(params: {
           mte.consequencia,
           Boolean(f.avaliacaoOcupacionalConfirmada),
         ),
-        pOcupacional: f.prob !== null ? `P${f.prob}` : "A definir em campo",
-        sReferencia: f.avaliacaoOcupacionalConfirmada && f.sev ? `S${f.sev}` : "A definir em campo",
+        pOcupacional: f.prob !== null ? `P${f.prob}` : "Pendente",
+        sReferencia: f.avaliacaoOcupacionalConfirmada && f.sev ? `S${f.sev}` : "Pendente",
         pxs:
           f.avaliacaoOcupacionalConfirmada && f.riscoConfirmado && f.prob !== null && f.sev
             ? `P${f.prob} × S${f.sev} = ${f.riscoConfirmado.valor} (${f.riscoConfirmado.nivel5})`
-            : "Pendente em campo",
+            : "P×S pendente",
         ehDescritivo: false,
         nivel: f.riscoConfirmado?.nivel,
       };

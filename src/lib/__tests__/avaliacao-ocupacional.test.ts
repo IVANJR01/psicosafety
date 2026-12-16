@@ -848,7 +848,7 @@ describe("Avaliação ocupacional em campo, persistência e integração AEP PDF
       expect(pdfTexto).toContain("P4 × S4 = 16 (INTOLERÁVEL)");
       expect(pdfTexto).toContain("Eng. Roberto Lima");
       expect(pdfTexto).toContain("10/12/2026");
-      expect(pdfTexto).toContain("Pendente em campo");
+      expect(pdfTexto).toContain("P×S pendente");
     } finally {
       loaderSpy.mockRestore();
     }

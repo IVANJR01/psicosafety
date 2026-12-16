@@ -214,7 +214,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
     doc.text(
       data.avaliacaoEmCampoConcluida
         ? "NR-01 / NR-17 / Guia MTE  •  Subsídio ao PGR"
-        : "DOCUMENTO PRELIMINAR (Pendente de Avaliação em Campo)  •  NR-01 / NR-17 / Guia MTE",
+        : "DOCUMENTO PRELIMINAR (Avaliação ocupacional P×S pendente)  •  NR-01 / NR-17 / Guia MTE",
       margin + 14,
       y + 35,
     );
@@ -283,8 +283,9 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
     paragraph(
       "Nota metodológica: triagem psicossocial baseada nos domínios do COPSOQBR/COPSOQ (criticidade de 0–100%: " +
         "0–49% Baixo, 50–79% Médio, 80–100% Alto) utilizada apenas como subsídio à identificação de perigos. " +
-        "A Probabilidade (P), Severidade (S) e classificação P×S ocupacional dependem da avaliação das condições reais " +
-        "de trabalho e controles existentes em campo (NR-01, NR-17 e Guia MTE). Grupos com 1 ou 2 respostas têm seus " +
+        "A Probabilidade (P), Severidade (S) e classificação P×S ocupacional dependem da avaliação ocupacional das " +
+        "condições reais de trabalho e controles existentes (observação da atividade, diálogo com trabalhadores, " +
+        "oficinas ou combinação de métodos — NR-01, NR-17 e Guia MTE). Grupos com 1 ou 2 respostas têm seus " +
         "resultados calculados normalmente com sinalização de amostra reduzida e preservação do sigilo individual.",
       8.5,
     );
@@ -339,7 +340,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
         ? "Indicador descritivo"
         : f.avaliacaoOcupacionalConfirmada && f.riscoConfirmado && f.prob !== null && f.sev
           ? `P${f.prob} × S${f.sev} = ${f.riscoConfirmado.valor} (${f.riscoConfirmado.nivel5})`
-          : "Pendente em campo";
+          : "P×S pendente";
 
       const dataCampoFmt =
         f.dataAvaliacao && /^\d{4}-\d{2}-\d{2}/.test(f.dataAvaliacao)
@@ -573,7 +574,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
 
         if (st.amostraReduzida) {
           paragraph(
-            `Observação: amostra reduzida: ${st.totalRespostas} resp.; interpretar com cautela e complementar com observação da atividade e diálogo com os trabalhadores.`,
+            `Observação: amostra reduzida: ${st.totalRespostas} resp.; interpretar com cautela, preservando o anonimato. O responsável técnico definirá eventuais técnicas complementares (observação da atividade, diálogo, oficina ou métodos combinados), sem imposição normativa de mínimo amostral pelo MTE.`,
             7.8,
           );
         }
@@ -852,8 +853,8 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
     }
     partesConclusao.push(
       totalConfirmadas > 0
-        ? `Avaliações ocupacionais em campo: ${totalConfirmadas} risco(s) com P×S confirmado(s).`
-        : "Avaliações ocupacionais em campo: pendentes de confirmação P×S (documento preliminar).",
+        ? `Avaliações ocupacionais: ${totalConfirmadas} risco(s) com P×S confirmado(s).`
+        : "Avaliação ocupacional (P×S): pendente de conclusão com base nas condições reais da atividade, controles existentes e critérios documentados (documento preliminar).",
     );
     if (acoesConclusao.length > 0) {
       partesConclusao.push(

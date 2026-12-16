@@ -430,7 +430,7 @@ describe("revisão técnica dez/2026: auditoria de P, sigilo de GES < 3 e supres
       expect(conteudoNormalizado).not.toContain("FuncaoSigilosaAlfa (3)");
       expect(conteudoNormalizado).not.toContain("FuncaoUnicaSigilosa (3)");
       expect(conteudoNormalizado).toContain("Demais funções — omitidas por sigilo");
-      expect(conteudoNormalizado).toContain("Pendente em campo");
+      expect(conteudoNormalizado).toContain("P×S pendente");
       expect(conteudoNormalizado).not.toContain("Data: ____");
       expect(savedFiles).toHaveLength(1);
     } finally {
@@ -1052,7 +1052,7 @@ describe("revisão técnica dez/2026: auditoria de P, sigilo de GES < 3 e supres
       expect(posInv).toBeGreaterThan(-1);
       const trechoInvEPlano = pdfTexto.slice(posInv);
       expect(trechoInvEPlano).not.toMatch(/\b(INTOLERÁVEL|TOLERÁVEL|SUBSTANCIAL|MODERADO)\b/);
-      expect(trechoInvEPlano).toContain("Pendente em campo");
+      expect(trechoInvEPlano).toContain("P×S pendente");
       expect(trechoInvEPlano).toContain(
         "aguardando definição de medida preventiva pelo responsável técnico",
       );
@@ -1259,7 +1259,7 @@ describe("revisão técnica dez/2026: auditoria de P, sigilo de GES < 3 e supres
       expect(pdfTexto).toContain("P4 × S4 = 16 (INTOLERÁVEL)");
       // GES 02 (1 resposta sem evidência de campo) apresenta resultado calculado com ressalva de amostra reduzida e P×S pendente
       expect(pdfTexto).toContain("Amostra reduzida: 1 resp.");
-      expect(pdfTexto).toContain("Pendente em campo");
+      expect(pdfTexto).toContain("P×S pendente");
       expect(pdfTexto).toContain("Participação: 20%");
       expect(pdfTexto).toContain("2 AVALIAÇÃO POR SETOR");
       expect(pdfTexto).toContain("3 PLANO DE AÇÃO");

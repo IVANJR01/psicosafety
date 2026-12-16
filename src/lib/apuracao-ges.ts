@@ -1,5 +1,5 @@
 export const ALERTA_AMOSTRA_REDUZIDA_GES =
-  "Resultado descritivo baseado em número reduzido de respostas. Interpretar com cautela, considerando as limitações da participação e a necessidade de complementação da avaliação por observação das condições de trabalho, análise da atividade e diálogo com os trabalhadores.";
+  "Resultado descritivo baseado em número reduzido de respostas. Interpretar considerando a limitação amostral e preservando o anonimato; a eventual complementação da avaliação (observação da atividade, diálogo, oficina ou métodos combinados) fica a critério do responsável técnico.";
 
 export const ALERTA_UNICO_TRABALHADOR_GES =
   "Neste grupo, os resultados correspondem às respostas do único trabalhador participante, não sendo possível garantir anonimato dentro do próprio grupo.";
