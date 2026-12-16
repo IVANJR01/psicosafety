@@ -137,7 +137,7 @@ function ImportPage() {
     <div>
       <PageHeader
         title="Importar CSV"
-        description="Cadastre em lote empresas, GES / Setores e funções. Linhas com a mesma empresa são agrupadas; itens duplicados são ignorados."
+        description="Cadastre em lote empresas, setores/GES e funções."
       />
 
       <Card>

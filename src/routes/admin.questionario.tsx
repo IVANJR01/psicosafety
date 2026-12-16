@@ -366,13 +366,7 @@ function QuestionarioAdmin() {
             Questionário
           </span>
         }
-        description={
-          <>
-            Edite dimensões, perguntas e escalas do questionário psicossocial — as mudanças refletem
-            imediatamente no link público. Atenção: alterar <strong>código</strong> de uma pergunta
-            quebra a comparação com respostas antigas.
-          </>
-        }
+        description="Gerencie dimensões, perguntas e escalas do questionário psicossocial."
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <Button
@@ -446,16 +440,19 @@ function QuestionarioAdmin() {
             <CardContent className="pt-5 space-y-2">
               <div className="flex items-center gap-2 font-semibold text-sm text-primary">
                 <ShieldCheck className="h-4 w-4" />
-                Instrumento Oficial Protegido — COPSOQ II-Br (versão curta brasileira)
+                Instrumento Oficial Protegido — COPSOQ II-Br
               </div>
-              <p className="text-xs text-muted-foreground leading-relaxed">
-                Esta versão contém exatamente 40 itens, 23 dimensões operacionais e 7 domínios
-                conforme Gonçalves (2019), Gonçalves et al. (2021) e Sato et al. (2026), com
-                codificação oficial do Quadro 3 (0–4, 0–3, item 1B invertido e itens 20–23 sem
-                classificação semafórica). Para preservar validade científica e conformidade com a
-                licença CC BY-NC-ND 4.0, enunciados, alternativas, pontuações, exclusões e escalas
-                1–5 são bloqueados nesta interface.
-              </p>
+              <details className="text-xs text-muted-foreground">
+                <summary className="cursor-pointer hover:text-foreground">
+                  Ver detalhes técnicos e licença CC BY-NC-ND 4.0
+                </summary>
+                <p className="mt-1.5 leading-relaxed">
+                  Contém 40 itens, 23 dimensões operacionais e 7 domínios conforme Gonçalves (2019),
+                  Gonçalves et al. (2021) e Sato et al. (2026), com codificação oficial do Quadro 3
+                  (0–4, 0–3, item 1B invertido e itens 20–23 sem classificação semafórica). Edição e
+                  exclusão permanecem bloqueadas para preservar validade científica e licença.
+                </p>
+              </details>
             </CardContent>
           </Card>
 

@@ -140,22 +140,17 @@ function DenunciasAdmin() {
             <Megaphone className="h-5 w-5 text-primary" />
             <h2 className="text-lg font-bold">Gerar Link do Canal de Denúncia</h2>
           </div>
-          <p className="text-sm text-muted-foreground mb-5">
-            Compartilhe o link ou QR Code para permitir acesso ao formulário público de denúncias.
+          <p className="text-sm text-muted-foreground mb-4">
+            Compartilhe o link ou QR Code do formulário público de denúncias.
           </p>
 
           <div className="rounded-lg border bg-secondary/40 p-3 mb-4">
             <Label
               htmlFor="codEmp"
-              className="text-xs font-semibold uppercase tracking-wider text-muted-foreground"
+              className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-1.5 block"
             >
               Empresa (opcional)
             </Label>
-            <p className="text-[11px] text-muted-foreground mb-2">
-              Escolha uma empresa para gerar um link já vinculado — o denunciante não precisa
-              digitar nada. Se deixar em branco, o link é genérico e o denunciante informa o nome da
-              empresa.
-            </p>
             <Select
               value={codigoEmpresa || "__free__"}
               onValueChange={(v) => setCodigoEmpresa(v === "__free__" ? "" : v)}
@@ -196,13 +191,9 @@ function DenunciasAdmin() {
               </div>
 
               <div className="rounded-lg border bg-muted/40 p-3">
-                <div className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2">
-                  Link de acompanhamento
+                <div className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-1.5">
+                  Link de acompanhamento (por protocolo)
                 </div>
-                <p className="text-[11px] text-muted-foreground mb-2">
-                  Compartilhe para que denunciantes possam consultar o status da denúncia usando o
-                  protocolo.
-                </p>
                 <code className="block text-xs break-all font-mono text-foreground/90 mb-3">
                   {linkAcompanhamento}
                 </code>

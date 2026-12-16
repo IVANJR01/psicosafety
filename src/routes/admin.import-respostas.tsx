@@ -144,17 +144,7 @@ function ImportRespostasPage() {
     <div>
       <PageHeader
         title="Importar Respostas"
-        description={
-          <>
-            <span className="inline-flex items-center gap-1.5 text-[11px] uppercase tracking-widest text-muted-foreground mr-2 align-middle">
-              <History className="h-3 w-3" /> Migração de dados históricos
-            </span>
-            Importe respostas históricas (do APK ou outras fontes) preservando a data original.
-            Formato: JSON com array de objetos contendo <code>codigoEmpresa</code>,{" "}
-            <code>answers</code> e opcionalmente <code>setor</code>, <code>funcao</code>,{" "}
-            <code>criadoEm</code>.
-          </>
-        }
+        description="Importe respostas históricas em JSON (codigoEmpresa, answers, setor, funcao, criadoEm)."
       />
 
       <Card>
@@ -195,8 +185,7 @@ function ImportRespostasPage() {
               </SelectContent>
             </Select>
             <p className="text-xs text-muted-foreground">
-              Registros sem versão permanecem identificados como histórico legado e não são
-              convertidos automaticamente para outra versão.
+              Registros sem versão ficam preservados no histórico sem pontuação.
             </p>
           </div>
 

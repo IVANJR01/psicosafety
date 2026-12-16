@@ -1812,11 +1812,10 @@ function Relatorio() {
         <TabsContent value="aep">
           <Card>
             <CardContent className="pt-6 space-y-3">
-              <h2 className="text-lg font-semibold tracking-tight">AEP Premium</h2>
+              <h2 className="text-lg font-semibold tracking-tight">AEP</h2>
               <p className="text-sm text-muted-foreground">
-                Avaliação Ergonômica Preliminar consolidada por GES, com gráficos, plano de ação e
-                anexos. Use o botão <strong>Exportar AEP Premium</strong> no topo da página para
-                gerar o PDF.
+                Relatório por setor com resultados dos GES, classificações aplicáveis e plano de ação.
+                Use <strong>Exportar AEP Premium</strong> no topo para gerar o PDF.
               </p>
               <ul className="text-sm text-muted-foreground space-y-1 list-disc pl-5">
                 <li>
@@ -1846,8 +1845,7 @@ function Relatorio() {
             <CardContent className="pt-6 space-y-4">
               <h2 className="text-lg font-semibold tracking-tight">Inventário PGR</h2>
               <p className="text-sm text-muted-foreground">
-                Inventário de Riscos Psicossociais conforme NR-01, com classificação automática por
-                nível de risco PGR.
+                Subsídios ao Inventário de Riscos Psicossociais conforme NR-01.
               </p>
               <Button
                 variant="primary"
