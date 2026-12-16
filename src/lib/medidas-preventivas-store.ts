@@ -18,7 +18,10 @@ export type MedidasPreventivasState = {
   controles: ControleExistenteRegistro[];
   rejeitadas: SugestaoRejeitada[];
   catalogoCustom: SugestaoCatalogo[];
+  excluidosIds?: string[];
 };
+
+export const STATUS_PLANO_MEDIDAS_STATE = "__plano_acao_medidas_v1";
 
 const STORAGE_PREFIX = "psicosafety:medidas-preventivas:v1:";
 
@@ -31,11 +34,74 @@ export function criarEstadoInicialMedidas(): MedidasPreventivasState {
   };
 }
 
+export function estadoTemConteudo(s: MedidasPreventivasState): boolean {
+  return (
+    s.acoes.length > 0 ||
+    s.controles.length > 0 ||
+    s.rejeitadas.length > 0 ||
+    s.catalogoCustom.length > 0 ||
+    (s.excluidosIds?.length ?? 0) > 0
+  );
+}
+
+function parseTsMs(val?: string | null): number {
+  if (!val) return 0;
+  const ms = Date.parse(val);
+  return Number.isFinite(ms) ? ms : 0;
+}
+
+/**
+ * Mescla estado do Supabase com eventual estado local sem duplicar IDs,
+ * priorizando o registro mais recente (`atualizadoEm` / `rejeitadaEm`) quando existir em ambos
+ * e respeitando tombstones em `excluidosIds` para evitar ressuscitação de itens excluídos.
+ */
+export function mesclarEstadoMedidas(
+  remoto: MedidasPreventivasState,
+  local: MedidasPreventivasState,
+): MedidasPreventivasState {
+  const excluidos = new Set<string>([
+    ...(remoto.excluidosIds ?? []),
+    ...(local.excluidosIds ?? []),
+  ]);
+
+  const mergeById = <T extends { id: string }>(
+    remItems: T[],
+    locItems: T[],
+    getTs: (item: T) => number,
+  ): T[] => {
+    const map = new Map<string, T>();
+    for (const item of locItems) {
+      if (!excluidos.has(item.id)) map.set(item.id, item);
+    }
+    for (const item of remItems) {
+      if (excluidos.has(item.id)) continue;
+      const existente = map.get(item.id);
+      if (!existente) {
+        map.set(item.id, item);
+      } else {
+        const tsRem = getTs(item);
+        const tsLoc = getTs(existente);
+        map.set(item.id, tsLoc > tsRem ? existente : item);
+      }
+    }
+    return Array.from(map.values());
+  };
+
+  const mergedExcluidos = Array.from(excluidos);
+  return {
+    acoes: mergeById(remoto.acoes, local.acoes, (a) => parseTsMs(a.atualizadoEm)),
+    controles: mergeById(remoto.controles, local.controles, (c) => parseTsMs(c.atualizadoEm)),
+    rejeitadas: mergeById(remoto.rejeitadas, local.rejeitadas, (r) => parseTsMs(r.rejeitadaEm)),
+    catalogoCustom: mergeById(remoto.catalogoCustom, local.catalogoCustom, () => 0),
+    ...(mergedExcluidos.length > 0 ? { excluidosIds: mergedExcluidos } : {}),
+  };
+}
+
 function genId(prefix: string): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
     return `${prefix}_${crypto.randomUUID()}`;
   }
-  return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
+  throw new Error("Web Crypto API indisponível para geração de identificador.");
 }
 
 function nowIso(): string {
@@ -55,18 +121,35 @@ export function carregarMedidasStore(empresaKey: string): MedidasPreventivasStat
       controles: Array.isArray(parsed.controles) ? parsed.controles : [],
       rejeitadas: Array.isArray(parsed.rejeitadas) ? parsed.rejeitadas : [],
       catalogoCustom: Array.isArray(parsed.catalogoCustom) ? parsed.catalogoCustom : [],
+      ...(Array.isArray(parsed.excluidosIds) && parsed.excluidosIds.length > 0
+        ? { excluidosIds: parsed.excluidosIds }
+        : {}),
     };
   } catch {
     return criarEstadoInicialMedidas();
   }
 }
 
-export function salvarMedidasStore(empresaKey: string, state: MedidasPreventivasState): void {
-  if (typeof window === "undefined" || !window.localStorage) return;
+export function salvarMedidasStore(empresaKey: string, state: MedidasPreventivasState): boolean {
+  if (typeof window === "undefined" || !window.localStorage) return true;
   try {
-    window.localStorage.setItem(`${STORAGE_PREFIX}${empresaKey || "default"}`, JSON.stringify(state));
+    // Evita duplicar DataURL no localStorage quando o arquivo já reside no Supabase Storage
+    const compacto: MedidasPreventivasState = {
+      ...state,
+      acoes: state.acoes.map((a) => ({
+        ...a,
+        anexos: (a.anexos ?? []).map((anx) =>
+          anx.storagePath ? { ...anx, dataUrl: "" } : anx,
+        ),
+      })),
+    };
+    window.localStorage.setItem(
+      `${STORAGE_PREFIX}${empresaKey || "default"}`,
+      JSON.stringify(compacto),
+    );
+    return true;
   } catch {
-    // Ignora limite de quota sem interromper o fluxo em memória
+    return false;
   }
 }
 

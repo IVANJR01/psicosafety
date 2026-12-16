@@ -785,8 +785,8 @@ function BreakdownCard({
                         </div>
                       )}
                     </TableCell>
-                    <TableCell className="text-center text-sm">{row.n}</TableCell>
-                    <TableCell className="text-center text-xs font-medium tabular-nums">
+                    <TableCell className="text-center text-sm whitespace-nowrap tabular-nums">{row.n}</TableCell>
+                    <TableCell className="text-center text-xs font-medium whitespace-nowrap tabular-nums">
                       {row.media}%
                     </TableCell>
                     {row.porDim.map((p) => {
@@ -809,7 +809,7 @@ function BreakdownCard({
                   sigilosos.map((row) => (
                     <TableRow key={row.chave} className="bg-muted/20">
                       <TableCell className="font-medium text-sm">{row.chave}</TableCell>
-                      <TableCell className="text-center text-xs text-muted-foreground">
+                      <TableCell className="text-center text-xs text-muted-foreground whitespace-nowrap tabular-nums">
                         &lt; 3
                       </TableCell>
                       <TableCell

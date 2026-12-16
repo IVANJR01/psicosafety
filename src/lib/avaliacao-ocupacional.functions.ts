@@ -1,7 +1,10 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { supabaseAdmin } from "@/integrations/supabase/client.server";
+import {
+  garantirAutorizacaoEmpresaServer,
+  resolveServerDb,
+} from "@/integrations/supabase/server-db.server";
 import {
   autorizarAcessoEmpresaCampo,
   ehErroEsquemaAusente,
@@ -22,33 +25,6 @@ export type RegistrosCampoEmpresaResult = {
   armazenamento: "tabelas_dedicadas" | "compatibilidade_control_measures";
 };
 
-async function garantirAutorizacaoEmpresa(userId: string, empresaId: string) {
-  const [{ data: roleRows, error: roleErr }, { data: profile, error: profErr }, { data: emp, error: empErr }] =
-    await Promise.all([
-      supabaseAdmin.from("user_roles").select("role").eq("user_id", userId),
-      supabaseAdmin.from("profiles").select("empresa_id").eq("user_id", userId).maybeSingle(),
-      supabaseAdmin.from("empresas").select("id,owner_user_id").eq("id", empresaId).maybeSingle(),
-    ]);
-
-  if (roleErr) throw roleErr;
-  if (profErr) throw profErr;
-  if (empErr) throw empErr;
-  if (!emp) throw new Error("Empresa não encontrada.");
-
-  const roles = (roleRows ?? []).map((r) => String(r.role));
-  const auth = autorizarAcessoEmpresaCampo({
-    userRoles: roles,
-    userId,
-    empresaId: emp.id,
-    empresaOwnerUserId: (emp as any).owner_user_id ?? null,
-    profileEmpresaId: profile?.empresa_id ?? null,
-  });
-  if (!auth.ok) {
-    throw new Error(auth.motivo);
-  }
-  return auth;
-}
-
 function parseJsonSeguro<T>(raw: unknown): T | null {
   if (typeof raw !== "string" || !raw.trim()) return null;
   try {
@@ -58,9 +34,13 @@ function parseJsonSeguro<T>(raw: unknown): T | null {
   }
 }
 
-async function lerEfetivosDoModuloSetores(empresaId: string): Promise<RegistroEfetivoGes[]> {
+async function lerEfetivosDoModuloSetores(
+  empresaId: string,
+  db: any,
+): Promise<RegistroEfetivoGes[]> {
   try {
-    const { data, error } = await (supabaseAdmin.from("empresa_setores") as any)
+    const { data, error } = await db
+      .from("empresa_setores")
       .select("id,empresa_id,ges,nome,num_trabalhadores,created_at")
       .eq("empresa_id", empresaId)
       .eq("status", "active");
@@ -96,19 +76,22 @@ export const getRegistrosCampoEmpresa = createServerFn({ method: "GET" })
       .parse(raw),
   )
   .handler(async ({ data, context }): Promise<RegistrosCampoEmpresaResult> => {
-    await garantirAutorizacaoEmpresa(context.userId, data.empresaId);
+    const db = resolveServerDb(context.supabase);
+    await garantirAutorizacaoEmpresaServer(context.userId, data.empresaId, context.supabase);
 
-    const efetivosSetores = await lerEfetivosDoModuloSetores(data.empresaId);
+    const efetivosSetores = await lerEfetivosDoModuloSetores(data.empresaId, db);
 
     // 1. Tenta tabelas dedicadas (após migration aplicada)
     try {
       const [efRes, avRes] = await Promise.all([
-        (supabaseAdmin.from("ges_efetivos" as any) as any)
+        db
+          .from("ges_efetivos")
           .select("*")
           .eq("empresa_id", data.empresaId)
           .order("ges", { ascending: true }),
         (() => {
-          let q = (supabaseAdmin.from("avaliacoes_ocupacionais" as any) as any)
+          let q = db
+            .from("avaliacoes_ocupacionais")
             .select("*")
             .eq("empresa_id", data.empresaId)
             .order("data_avaliacao", { ascending: false });
@@ -137,6 +120,7 @@ export const getRegistrosCampoEmpresa = createServerFn({ method: "GET" })
           campanhaId: r.campanha_id ?? null,
           ges: String(r.ges ?? ""),
           setorNome: r.setor_nome ?? null,
+          localTrabalho: r.local_trabalho ?? undefined,
           atividade: r.atividade ?? undefined,
           origemPerigo: r.origem_perigo === "campo_exclusivo" ? "campo_exclusivo" : "catalogo_mte",
           fonteIdentificacao: r.fonte_identificacao ?? undefined,
@@ -154,8 +138,17 @@ export const getRegistrosCampoEmpresa = createServerFn({ method: "GET" })
           sevResidual: r.sev_residual != null ? (Number(r.sev_residual) as 1 | 2 | 3 | 4 | 5) : null,
           evidencias: Array.isArray(r.evidencias) ? r.evidencias.map(String) : [],
           evidenciaDetalhe: r.evidencia_detalhe ?? undefined,
+          observacoes: r.observacoes ?? undefined,
+          condicoesReais: r.condicoes_reais ?? undefined,
+          frequenciaExposicao: r.frequencia_exposicao ?? undefined,
+          duracaoExposicao: r.duracao_exposicao ?? undefined,
+          eficaciaControles: r.eficacia_controles ?? undefined,
           controlesExistentes: String(r.controles_existentes ?? ""),
           controlesAvaliados: Array.isArray(r.controles_avaliados) ? r.controles_avaliados : undefined,
+          decisaoTecnica: r.decisao_tecnica ?? undefined,
+          statusAvaliacao: r.status_avaliacao ?? undefined,
+          anexos: Array.isArray(r.anexos) ? r.anexos : undefined,
+          historico: Array.isArray(r.historico) ? r.historico : undefined,
           justificativa: String(r.justificativa ?? ""),
           medidasRecomendadas: Array.isArray(r.medidas_recomendadas)
             ? r.medidas_recomendadas.map(String)
@@ -180,7 +173,7 @@ export const getRegistrosCampoEmpresa = createServerFn({ method: "GET" })
     }
 
     // 2. Fallback compatível antes da migration usando control_measures com marcadores internos `__*`
-    const { data: cmRows, error: cmErr } = await supabaseAdmin
+    const { data: cmRows, error: cmErr } = await db
       .from("control_measures")
       .select("*")
       .eq("empresa_id", data.empresaId)
@@ -222,6 +215,7 @@ export const getRegistrosCampoEmpresa = createServerFn({ method: "GET" })
           campanhaId: row.campanha_id ?? null,
           ges: String(payload.ges ?? ""),
           setorNome: payload.setorNome ?? null,
+          localTrabalho: payload.localTrabalho,
           atividade: payload.atividade,
           origemPerigo: payload.origemPerigo === "campo_exclusivo" ? "campo_exclusivo" : "catalogo_mte",
           fonteIdentificacao: payload.fonteIdentificacao,
@@ -240,10 +234,19 @@ export const getRegistrosCampoEmpresa = createServerFn({ method: "GET" })
           sevResidual: payload.sevResidual ?? null,
           evidencias: Array.isArray(payload.evidencias) ? payload.evidencias : [],
           evidenciaDetalhe: payload.evidenciaDetalhe,
+          observacoes: payload.observacoes,
+          condicoesReais: payload.condicoesReais,
+          frequenciaExposicao: payload.frequenciaExposicao,
+          duracaoExposicao: payload.duracaoExposicao,
+          eficaciaControles: payload.eficaciaControles,
           controlesExistentes: String(payload.controlesExistentes ?? ""),
           controlesAvaliados: Array.isArray(payload.controlesAvaliados)
             ? payload.controlesAvaliados
             : undefined,
+          decisaoTecnica: payload.decisaoTecnica,
+          statusAvaliacao: payload.statusAvaliacao,
+          anexos: Array.isArray(payload.anexos) ? payload.anexos : undefined,
+          historico: Array.isArray(payload.historico) ? payload.historico : undefined,
           justificativa: String(payload.justificativa ?? ""),
           medidasRecomendadas: Array.isArray(payload.medidasRecomendadas)
             ? payload.medidasRecomendadas
@@ -270,13 +273,15 @@ export const salvarEfetivoGes = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((raw: unknown) => raw as InputSalvarEfetivoGes)
   .handler(async ({ data, context }): Promise<RegistroEfetivoGes> => {
+    const db = resolveServerDb(context.supabase);
     const validado = validarInputEfetivoGes(data);
-    await garantirAutorizacaoEmpresa(context.userId, validado.empresaId);
+    await garantirAutorizacaoEmpresaServer(context.userId, validado.empresaId, context.supabase);
 
     // Best-effort em empresa_setores.num_trabalhadores se coluna já existir
     if (validado.setorId) {
       try {
-        await (supabaseAdmin.from("empresa_setores") as any)
+        await db
+          .from("empresa_setores")
           .update({ num_trabalhadores: validado.numTrabalhadores })
           .eq("id", validado.setorId)
           .eq("empresa_id", validado.empresaId);
@@ -297,13 +302,15 @@ export const salvarEfetivoGes = createServerFn({ method: "POST" })
         updated_by: context.userId,
       };
       const { data: saved, error } = data.id && !data.id.startsWith("setor:")
-        ? await (supabaseAdmin.from("ges_efetivos" as any) as any)
+        ? await db
+            .from("ges_efetivos")
             .update(payloadDb)
             .eq("id", data.id)
             .eq("empresa_id", validado.empresaId)
             .select("*")
             .single()
-        : await (supabaseAdmin.from("ges_efetivos" as any) as any)
+        : await db
+            .from("ges_efetivos")
             .upsert(payloadDb, { onConflict: "empresa_id,ges,setor_nome" })
             .select("*")
             .single();
@@ -326,14 +333,14 @@ export const salvarEfetivoGes = createServerFn({ method: "POST" })
     }
 
     // 2. Fallback compatível em control_measures
-    const { data: existentes } = await supabaseAdmin
+    const { data: existentes } = await db
       .from("control_measures")
       .select("id,description")
       .eq("empresa_id", validado.empresaId)
       .eq("status", STATUS_EFETIVO_INTERNO)
       .eq("dominio", validado.ges);
 
-    const match = (existentes ?? []).find((r) => {
+    const match = (existentes ?? []).find((r: any) => {
       const p = parseJsonSeguro<{ setorNome?: string }>(r.description);
       return (p?.setorNome ?? "").toLowerCase() === validado.setorNome.toLowerCase();
     });
@@ -350,7 +357,7 @@ export const salvarEfetivoGes = createServerFn({ method: "POST" })
       data.id && !data.id.startsWith("setor:") ? data.id : match?.id;
 
     const res = targetId
-      ? await supabaseAdmin
+      ? await db
           .from("control_measures")
           .update({
             setor_id: validado.setorId,
@@ -362,7 +369,7 @@ export const salvarEfetivoGes = createServerFn({ method: "POST" })
           .eq("empresa_id", validado.empresaId)
           .select("*")
           .single()
-      : await supabaseAdmin
+      : await db
           .from("control_measures")
           .insert({
             empresa_id: validado.empresaId,
@@ -394,8 +401,9 @@ export const salvarAvaliacaoOcupacional = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((raw: unknown) => raw as InputSalvarAvaliacaoOcupacional)
   .handler(async ({ data, context }): Promise<RegistroAvaliacaoOcupacional> => {
+    const db = resolveServerDb(context.supabase);
     const validado = validarInputAvaliacaoOcupacional(data);
-    await garantirAutorizacaoEmpresa(context.userId, validado.empresaId);
+    await garantirAutorizacaoEmpresaServer(context.userId, validado.empresaId, context.supabase);
 
     // 1. Tenta tabela dedicada avaliacoes_ocupacionais
     try {
@@ -404,6 +412,7 @@ export const salvarAvaliacaoOcupacional = createServerFn({ method: "POST" })
         campanha_id: validado.campanhaId ?? null,
         ges: validado.ges,
         setor_nome: validado.setorNome ?? null,
+        local_trabalho: validado.localTrabalho ?? null,
         atividade: validado.atividade ?? null,
         origem_perigo: validado.origemPerigo,
         fonte_identificacao: validado.fonteIdentificacao ?? null,
@@ -420,8 +429,17 @@ export const salvarAvaliacaoOcupacional = createServerFn({ method: "POST" })
         sev_residual: validado.sevResidual ?? null,
         evidencias: validado.evidencias,
         evidencia_detalhe: validado.evidenciaDetalhe ?? null,
+        observacoes: validado.observacoes ?? null,
+        condicoes_reais: validado.condicoesReais ?? null,
+        frequencia_exposicao: validado.frequenciaExposicao ?? null,
+        duracao_exposicao: validado.duracaoExposicao ?? null,
+        eficacia_controles: validado.eficaciaControles ?? null,
         controles_existentes: validado.controlesExistentes,
         controles_avaliados: validado.controlesAvaliados ?? [],
+        decisao_tecnica: validado.decisaoTecnica ?? null,
+        status_avaliacao: validado.statusAvaliacao ?? "concluida",
+        anexos: validado.anexos ?? [],
+        historico: validado.historico ?? [],
         justificativa: validado.justificativa,
         medidas_recomendadas: validado.medidasRecomendadas ?? [],
         acoes_plano: validado.acoesPlano ?? [],
@@ -431,13 +449,15 @@ export const salvarAvaliacaoOcupacional = createServerFn({ method: "POST" })
       };
 
       const res = data.id
-        ? await (supabaseAdmin.from("avaliacoes_ocupacionais" as any) as any)
+        ? await db
+            .from("avaliacoes_ocupacionais")
             .update(payloadDb)
             .eq("id", data.id)
             .eq("empresa_id", validado.empresaId)
             .select("*")
             .single()
-        : await (supabaseAdmin.from("avaliacoes_ocupacionais" as any) as any)
+        : await db
+            .from("avaliacoes_ocupacionais")
             .insert({ ...payloadDb, created_by: context.userId })
             .select("*")
             .single();
@@ -474,7 +494,7 @@ export const salvarAvaliacaoOcupacional = createServerFn({ method: "POST" })
     };
 
     const res = data.id
-      ? await supabaseAdmin
+      ? await db
           .from("control_measures")
           .update(baseRow)
           .eq("id", data.id)
@@ -482,7 +502,7 @@ export const salvarAvaliacaoOcupacional = createServerFn({ method: "POST" })
           .eq("status", STATUS_AVALIACAO_INTERNA)
           .select("*")
           .single()
-      : await supabaseAdmin
+      : await db
           .from("control_measures")
           .insert({ ...baseRow, created_by: context.userId })
           .select("*")
@@ -507,10 +527,12 @@ export const excluirAvaliacaoOcupacional = createServerFn({ method: "POST" })
       .parse(raw),
   )
   .handler(async ({ data, context }): Promise<{ ok: true }> => {
-    await garantirAutorizacaoEmpresa(context.userId, data.empresaId);
+    const db = resolveServerDb(context.supabase);
+    await garantirAutorizacaoEmpresaServer(context.userId, data.empresaId, context.supabase);
 
     try {
-      const { error } = await (supabaseAdmin.from("avaliacoes_ocupacionais" as any) as any)
+      const { error } = await db
+        .from("avaliacoes_ocupacionais")
         .delete()
         .eq("id", data.id)
         .eq("empresa_id", data.empresaId);
@@ -520,7 +542,7 @@ export const excluirAvaliacaoOcupacional = createServerFn({ method: "POST" })
       if (!ehErroEsquemaAusente(err)) throw err;
     }
 
-    const { error } = await supabaseAdmin
+    const { error } = await db
       .from("control_measures")
       .delete()
       .eq("id", data.id)

@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { Plus, Pencil, Trash2, CheckCircle2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -311,13 +311,27 @@ function MedidasControlePage() {
     <div className="space-y-6">
       <PageHeader
         title="Medidas de Controle"
-        description="Cadastre controles existentes e medidas recomendadas para o Inventário de Riscos e Plano de Ação."
+        description="Cadastre controles existentes e medidas recomendadas por perigo e setor para o Inventário de Riscos."
         actions={
-          <Button onClick={abrirNovo}>
-            <Plus className="h-4 w-4 mr-2" /> Nova medida
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" asChild>
+              <Link to="/admin/relatorio">Plano de Ação (AEP)</Link>
+            </Button>
+            <Button onClick={abrirNovo}>
+              <Plus className="h-4 w-4 mr-2" /> Nova medida
+            </Button>
+          </div>
         }
       />
+
+      <Card className="bg-muted/30">
+        <CardContent className="py-3 text-xs text-muted-foreground flex flex-wrap items-center justify-between gap-2">
+          <span>
+            <strong>Dica de fluxo:</strong> use esta tela para manter o catálogo geral de controles por setor. Para aprovar sugestões do questionário direto no PDF da AEP, utilize{" "}
+            <strong>Relatórios &amp; AEP › Plano de Ação</strong>.
+          </span>
+        </CardContent>
+      </Card>
 
       <Card>
         <CardContent className="pt-6 grid gap-3 md:grid-cols-5">

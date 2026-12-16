@@ -57,6 +57,7 @@ import {
 import { toast } from "sonner";
 import { PageHeader } from "@/components/admin/PageHeader";
 import { EmptyState } from "@/components/admin/EmptyState";
+import { ConfirmDialog } from "@/components/admin/ConfirmDialog";
 import { buildQuestionarioUrl } from "@/lib/public-origin";
 
 export const Route = createFileRoute("/admin/empresas")({
@@ -72,6 +73,8 @@ function Empresas() {
   const [shareCodigo, setShareCodigo] = useState<string | null>(null);
   const [editingCodigo, setEditingCodigo] = useState<string | null>(null);
   const [creatingNew, setCreatingNew] = useState(false);
+  const [confirmRemoveCodigo, setConfirmRemoveCodigo] = useState<string | null>(null);
+  const [removingEmpresa, setRemovingEmpresa] = useState(false);
   const [usage, setUsage] = useState<{ used: number; max: number; tipo: string } | null>(null);
 
   const refresh = async () => {
@@ -94,9 +97,22 @@ function Empresas() {
   };
 
   const remove = (codigo: string) => {
-    if (!confirm("Excluir esta empresa? Respostas existentes serão mantidas.")) return;
-    deleteEmpresa(codigo);
-    refresh();
+    setConfirmRemoveCodigo(codigo);
+  };
+
+  const confirmarRemocaoEmpresa = async () => {
+    if (!confirmRemoveCodigo || removingEmpresa) return;
+    setRemovingEmpresa(true);
+    try {
+      await deleteEmpresa(confirmRemoveCodigo);
+      toast.success("Empresa excluída com sucesso.");
+      setConfirmRemoveCodigo(null);
+      await refresh();
+    } catch (err: any) {
+      toast.error(err?.message ?? "Não foi possível excluir a empresa.");
+    } finally {
+      setRemovingEmpresa(false);
+    }
   };
 
   const empresaAberta = openCodigo ? empresas.find((e) => e.codigo === openCodigo) : null;
@@ -299,6 +315,17 @@ function Empresas() {
         codigo={shareCodigo}
         empresa={shareCodigo ? (empresas.find((e) => e.codigo === shareCodigo) ?? null) : null}
         onClose={() => setShareCodigo(null)}
+      />
+      <ConfirmDialog
+        open={!!confirmRemoveCodigo}
+        onOpenChange={(open) => {
+          if (!open && !removingEmpresa) setConfirmRemoveCodigo(null);
+        }}
+        title="Excluir empresa?"
+        description="A empresa será removida do painel. As respostas coletadas existentes serão preservadas conforme regra do banco, ou removidas se houver vínculo em cascata."
+        confirmLabel={removingEmpresa ? "Excluindo..." : "Excluir empresa"}
+        destructive
+        onConfirm={confirmarRemocaoEmpresa}
       />
     </div>
   );

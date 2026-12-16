@@ -11,6 +11,8 @@ import {
   atualizarAcaoAprovada,
   buscarControleExistente,
   criarEstadoInicialMedidas,
+  estadoTemConteudo,
+  mesclarEstadoMedidas,
   registrarControleExistente,
   rejeitarSugestao,
   removerAnexoAcao,
@@ -166,5 +168,85 @@ describe("Módulo Inteligente de Sugestões e Aprovação de Medidas Preventivas
     // Catálogo customizado
     store = adicionarSugestaoCatalogo(store, "relacoes", "Roda de diálogo mensal");
     expect(obterSugestoesParaDominio("relacoes", 65, store.catalogoCustom).some((s) => s.personalizada)).toBe(true);
+  });
+
+  it("mescla estado remoto do Supabase e localStorage sem duplicar nem perder registros", () => {
+    const vazio = criarEstadoInicialMedidas();
+    expect(estadoTemConteudo(vazio)).toBe(false);
+
+    const a1 = aprovarSugestaoParaPlano(vazio, {
+      empresaId: "emp-1",
+      codigoEmpresa: "TVPDDK",
+      setor: "LIMPEZA",
+      ges: "GES 03 — LIMPEZA",
+      dominioId: "relacoes",
+      dominioTitulo: "Relações sociais e liderança",
+      fatorRisco: "Más relacionamentos no local de trabalho",
+      medidaPreventiva: "Capacitar lideranças.",
+      origem: "sugestao",
+    }).state;
+
+    const a2 = aprovarSugestaoParaPlano(vazio, {
+      empresaId: "emp-1",
+      codigoEmpresa: "TVPDDK",
+      setor: "SEPARAÇÃO",
+      ges: "GES 05 — SEPARAÇÃO",
+      dominioId: "relacoes",
+      dominioTitulo: "Relações sociais e liderança",
+      fatorRisco: "Más relacionamentos no local de trabalho",
+      medidaPreventiva: "Implantar práticas de feedback.",
+      origem: "sugestao",
+    }).state;
+
+    const mesclado = mesclarEstadoMedidas(a1, a2);
+    expect(estadoTemConteudo(mesclado)).toBe(true);
+    expect(mesclado.acoes).toHaveLength(2);
+    // Mesclar com o mesmo estado não duplica IDs
+    const mescladoSemDup = mesclarEstadoMedidas(mesclado, a1);
+    expect(mescladoSemDup.acoes).toHaveLength(2);
+  });
+
+  it("resolve conflito de mesclagem priorizando atualizadoEm mais recente e respeita excluidosIds (SW-04)", () => {
+    const vazio = criarEstadoInicialMedidas();
+    const base = aprovarSugestaoParaPlano(vazio, {
+      empresaId: "emp-1",
+      codigoEmpresa: "TVPDDK",
+      setor: "COSTURA",
+      ges: "GES 02 — COSTURA",
+      dominioId: "organizacao",
+      dominioTitulo: "Organização",
+      fatorRisco: "Falta de autonomia",
+      medidaPreventiva: "Revisar rotina.",
+      origem: "sugestao",
+    });
+
+    const acaoId = base.acao!.id;
+    const remotoMaisAntigo = {
+      ...base.state,
+      acoes: base.state.acoes.map((a) => ({
+        ...a,
+        responsavel: "Antigo",
+        atualizadoEm: "2026-12-10T10:00:00.000Z",
+      })),
+    };
+    const localMaisRecente = {
+      ...base.state,
+      acoes: base.state.acoes.map((a) => ({
+        ...a,
+        responsavel: "Novo Responsável",
+        atualizadoEm: "2026-12-12T10:00:00.000Z",
+      })),
+    };
+
+    const merged = mesclarEstadoMedidas(remotoMaisAntigo, localMaisRecente);
+    expect(merged.acoes[0].responsavel).toBe("Novo Responsável");
+
+    const comTombstoneRemoto = {
+      ...criarEstadoInicialMedidas(),
+      excluidosIds: [acaoId],
+    };
+    const mergedComExclusao = mesclarEstadoMedidas(comTombstoneRemoto, localMaisRecente);
+    expect(mergedComExclusao.acoes).toHaveLength(0);
+    expect(mergedComExclusao.excluidosIds).toContain(acaoId);
   });
 });

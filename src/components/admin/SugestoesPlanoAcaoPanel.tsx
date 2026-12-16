@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { toast } from "sonner";
+import { abrirAnexoEvidencia, uploadAnexoEvidencia } from "@/lib/evidencias-storage";
 import {
   CheckCircle2,
   Edit3,
@@ -508,6 +509,7 @@ export function SugestoesPlanoAcaoPanel({
             {acoesDoEscopo.map((acao) => (
               <AcaoAprovadaCard
                 key={acao.id}
+                empresaId={empresaId}
                 acao={acao}
                 podeEditarSst={podeEditarSst}
                 onUpdate={(patch) => {
@@ -521,7 +523,6 @@ export function SugestoesPlanoAcaoPanel({
                 }}
                 onAddAnexo={(anexo) => {
                   onChangeStore(adicionarAnexoAcao(store, acao.id, anexo, usuarioAtual));
-                  toast.success("Evidência anexada.");
                 }}
                 onRemoveAnexo={(anexoId) => {
                   onChangeStore(removerAnexoAcao(store, acao.id, anexoId, usuarioAtual));
@@ -536,12 +537,14 @@ export function SugestoesPlanoAcaoPanel({
 }
 
 function AcaoAprovadaCard({
+  empresaId,
   acao,
   podeEditarSst,
   onUpdate,
   onAddAnexo,
   onRemoveAnexo,
 }: {
+  empresaId: string;
   acao: AcaoPreventivaAprovada;
   podeEditarSst: boolean;
   onUpdate: (
@@ -559,7 +562,14 @@ function AcaoAprovadaCard({
       >
     >,
   ) => void;
-  onAddAnexo: (anexo: { nome: string; tipo: string; tamanhoBytes: number; dataUrl: string }) => void;
+  onAddAnexo: (anexo: {
+    nome: string;
+    tipo: string;
+    tamanhoBytes: number;
+    dataUrl: string;
+    storageBucket?: string;
+    storagePath?: string;
+  }) => void;
   onRemoveAnexo: (anexoId: string) => void;
 }) {
   const [medida, setMedida] = useState(acao.medidaPreventiva);
@@ -572,24 +582,28 @@ function AcaoAprovadaCard({
   const [justificativa, setJustificativa] = useState(acao.justificativaCancelamento ?? "");
   const [verHistorico, setVerHistorico] = useState(false);
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file) return;
-    if (file.size > 2 * 1024 * 1024) {
-      toast.error("Arquivo acima de 2 MB.");
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = () => {
-      onAddAnexo({
-        nome: file.name,
-        tipo: file.type || "application/octet-stream",
-        tamanhoBytes: file.size,
-        dataUrl: String(reader.result ?? ""),
-      });
-    };
-    reader.readAsDataURL(file);
     e.target.value = "";
+    if (!file) return;
+    try {
+      const up = await uploadAnexoEvidencia({
+        empresaId: empresaId || acao.empresaId,
+        escopo: "plano",
+        file,
+      });
+      onAddAnexo({
+        nome: up.nome,
+        tipo: up.tipo,
+        tamanhoBytes: up.tamanhoBytes,
+        dataUrl: up.dataUrl,
+        storageBucket: up.storageBucket,
+        storagePath: up.storagePath,
+      });
+      toast.success(up.viaStorage ? "Evidência enviada ao Storage." : "Evidência anexada.");
+    } catch (err: any) {
+      toast.error(err?.message ?? "Erro ao anexar evidência.");
+    }
   };
 
   return (
@@ -714,9 +728,17 @@ function AcaoAprovadaCard({
               key={anx.id}
               className="inline-flex items-center gap-1 bg-muted px-2 py-0.5 rounded text-[11px]"
             >
-              <a href={anx.dataUrl} download={anx.nome} className="underline">
+              <button
+                type="button"
+                onClick={() =>
+                  abrirAnexoEvidencia(anx).catch((err: any) =>
+                    toast.error(err?.message ?? "Falha ao abrir evidência."),
+                  )
+                }
+                className="underline text-left hover:text-primary"
+              >
                 {anx.nome}
-              </a>
+              </button>
               {podeEditarSst && (
                 <button
                   type="button"

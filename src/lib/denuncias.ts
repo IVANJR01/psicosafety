@@ -1,4 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
+import { gerarCodigoAleatorioSeguro } from "./plan-limits-server";
 
 export type DenunciaCategoria =
   | "assedio_moral"
@@ -49,13 +50,22 @@ export type Denuncia = {
 
 function genProtocolo() {
   const y = new Date().getFullYear();
-  const r = Math.random().toString(36).slice(2, 8).toUpperCase();
-  return `D-${y}-${r}`;
+  return `D-${y}-${gerarCodigoAleatorioSeguro(6)}`;
 }
 function genToken() {
   return crypto
     .getRandomValues(new Uint8Array(12))
     .reduce((s, b) => s + b.toString(16).padStart(2, "0"), "");
+}
+
+function isRpcIndisponivel(err: any): boolean {
+  const code = String(err?.code ?? "");
+  const msg = String(err?.message ?? "");
+  return (
+    code === "42883" ||
+    code === "PGRST202" ||
+    /submeter_denuncia_publica/i.test(msg)
+  );
 }
 
 export async function criarDenuncia(input: {
@@ -67,20 +77,60 @@ export async function criarDenuncia(input: {
   nome?: string;
   contato?: string;
 }): Promise<{ protocolo: string; token: string }> {
-  let empresa_id: string | null = null;
   const codigo = (input.codigoEmpresa || "").trim();
   if (!codigo) {
     throw new Error("Informe o nome/código da empresa para registrar a denúncia.");
   }
-  const { data: emp } = await supabase
-    .from("empresas")
-    .select("id")
-    .or(`codigo.ilike.${codigo},nome.ilike.${codigo}`)
-    .maybeSingle();
-  if (!emp) {
-    throw new Error("Empresa não encontrada. Confira o nome/código informado pelo RH.");
+
+  // 1) Caminho preferencial via RPC SECURITY DEFINER (funciona para anônimos após bloqueio de SELECT em empresas)
+  const { data: rpcData, error: rpcErr } = await supabase.rpc(
+    "submeter_denuncia_publica" as any,
+    {
+      p_codigo_empresa: codigo,
+      p_categoria: input.categoria,
+      p_descricao: input.descricao,
+      p_setor: input.setor || null,
+      p_anonima: input.anonima,
+      p_nome: input.anonima ? null : input.nome || null,
+      p_contato: input.anonima ? null : input.contato || null,
+    },
+  );
+  if (!rpcErr) {
+    const row = Array.isArray(rpcData) ? rpcData[0] : rpcData;
+    if (row?.protocolo && row?.consulta_token) {
+      return { protocolo: String(row.protocolo), token: String(row.consulta_token) };
+    }
+  } else if (!isRpcIndisponivel(rpcErr)) {
+    const msg = String(rpcErr.message ?? "");
+    if (msg.includes("empresa_nao_encontrada")) {
+      throw new Error("Empresa não encontrada. Confira o nome/código informado pelo RH.");
+    }
+    if (msg.includes("descricao_curta")) {
+      throw new Error("Descreva a ocorrência com pelo menos 10 caracteres.");
+    }
+    throw rpcErr;
   }
-  empresa_id = emp.id;
+
+  // 2) Fallback antes da migration 20261216140000: utiliza get_empresa_publica sem .or() interpolado
+  let empresa_id: string | null = null;
+  let codigoNorm = codigo;
+  const { data: empPub } = await supabase.rpc("get_empresa_publica" as any, { p_codigo: codigo });
+  if (empPub && (empPub as any).id) {
+    empresa_id = String((empPub as any).id);
+    codigoNorm = String((empPub as any).codigo ?? codigo);
+  } else {
+    const [{ data: byCode }, { data: byName }] = await Promise.all([
+      supabase.from("empresas").select("id,codigo").ilike("codigo", codigo).maybeSingle(),
+      supabase.from("empresas").select("id,codigo").ilike("nome", codigo).maybeSingle(),
+    ]);
+    const match = byCode ?? byName;
+    if (!match) {
+      throw new Error("Empresa não encontrada. Confira o nome/código informado pelo RH.");
+    }
+    empresa_id = match.id;
+    codigoNorm = match.codigo ?? codigo;
+  }
+
   for (let i = 0; i < 5; i++) {
     const protocolo = genProtocolo();
     const consulta_token = genToken();
@@ -88,7 +138,7 @@ export async function criarDenuncia(input: {
       protocolo,
       consulta_token,
       empresa_id,
-      codigo_empresa: input.codigoEmpresa || null,
+      codigo_empresa: codigoNorm,
       categoria: input.categoria,
       descricao: input.descricao,
       setor: input.setor || null,

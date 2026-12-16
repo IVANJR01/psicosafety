@@ -42,7 +42,21 @@ type Props = {
   info: AEPErrorInfo | null;
 };
 
+function sanitizarMensagemUsuario(raw: string): string {
+  if (/SUPABASE_SERVICE_ROLE_KEY|Missing Supabase environment variable/i.test(raw)) {
+    return "Configuração do servidor incompleta para leitura complementar. Entre em contato com o suporte informando o código de referência.";
+  }
+  if (/unauthorized|401|jwt/i.test(raw)) {
+    return "Sua sessão expirou ou não possui permissão para esta empresa. Faça login novamente.";
+  }
+  return raw.replace(/https?:\/\/[^\s)]+\/assets\/[^\s)]+/g, "[recurso-interno]");
+}
+
 function fmtDiagnostico(info: AEPErrorInfo): string {
+  const safeMsg = sanitizarMensagemUsuario(info.errorMessage);
+  const safeStack = (info.stack ?? "")
+    .replace(/SUPABASE_SERVICE_ROLE_KEY/gi, "[VAR_SERVIDOR]")
+    .replace(/https?:\/\/[^\s)]+\/assets\/[^\s)]+/g, "[bundle]");
   const lines = [
     "===== DIAGNÓSTICO AEP PDF — Psicosafety =====",
     `Data/hora......: ${info.timestamp}`,
@@ -65,17 +79,17 @@ function fmtDiagnostico(info: AEPErrorInfo): string {
     `Tipo erro......: ${info.errorName}`,
     `Código.........: ${info.errorCode ?? "—"}`,
     `HTTP status....: ${info.errorStatus ?? "—"}`,
-    `Mensagem.......: ${info.errorMessage}`,
+    `Mensagem.......: ${safeMsg}`,
     "",
   ];
   if (info.apiResponse) {
     lines.push("--- Resposta da API ---");
-    lines.push(info.apiResponse);
+    lines.push(sanitizarMensagemUsuario(info.apiResponse));
     lines.push("");
   }
-  if (info.stack) {
-    lines.push("--- Stack trace ---");
-    lines.push(info.stack);
+  if (safeStack) {
+    lines.push("--- Rastreamento sanitizado ---");
+    lines.push(safeStack);
   }
   return lines.join("\n");
 }
@@ -127,22 +141,14 @@ export function AEPErrorDialog({ open, onOpenChange, info }: Props) {
                 <FileWarning className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
                 <div className="min-w-0 flex-1">
                   <div className="font-semibold text-destructive break-words">
-                    {info.errorName}: {info.errorMessage}
+                    Não foi possível concluir a geração do Relatório AEP.
                   </div>
+                  <p className="text-xs text-foreground/80 mt-1">
+                    {sanitizarMensagemUsuario(info.errorMessage)}
+                  </p>
                   <div className="text-xs text-muted-foreground mt-1">
-                    Etapa que falhou: <span className="font-mono">{info.etapa}</span>
-                    {info.errorCode ? (
-                      <>
-                        {" "}
-                        · código <span className="font-mono">{info.errorCode}</span>
-                      </>
-                    ) : null}
-                    {info.errorStatus ? (
-                      <>
-                        {" "}
-                        · HTTP <span className="font-mono">{info.errorStatus}</span>
-                      </>
-                    ) : null}
+                    Referência: <span className="font-mono">{info.etapa}</span> ·{" "}
+                    <span>{new Date(info.timestamp).toLocaleString("pt-BR")}</span>
                   </div>
                 </div>
               </div>
@@ -193,16 +199,16 @@ export function AEPErrorDialog({ open, onOpenChange, info }: Props) {
               </div>
             </div>
 
-            <div>
-              <div className="text-xs font-semibold text-muted-foreground mb-1">
-                Diagnóstico completo
-              </div>
-              <ScrollArea className="h-56 rounded-md border bg-muted/30">
+            <details className="rounded-md border bg-muted/20 p-2.5">
+              <summary className="text-xs font-semibold text-muted-foreground cursor-pointer select-none">
+                Ver detalhes técnicos para suporte
+              </summary>
+              <ScrollArea className="h-44 mt-2 rounded-md border bg-card">
                 <pre className="p-3 text-[11px] leading-relaxed font-mono whitespace-pre-wrap break-words">
                   {texto}
                 </pre>
               </ScrollArea>
-            </div>
+            </details>
           </div>
         )}
 

@@ -47,6 +47,8 @@ export type AnexoEvidenciaCampo = {
   tipo: string;
   tamanhoBytes: number;
   dataUrl: string;
+  storageBucket?: string;
+  storagePath?: string;
   adicionadoEm: string;
 };
 

@@ -40,6 +40,7 @@ import {
 import { listPlans } from "@/lib/account";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/admin/PageHeader";
+import { ConfirmDialog } from "@/components/admin/ConfirmDialog";
 
 export const Route = createFileRoute("/admin/clientes")({
   head: () => ({
@@ -59,6 +60,7 @@ function ClientesPage() {
   );
   const [busca, setBusca] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
+  const [confirmSuspend, setConfirmSuspend] = useState<ClienteRow | null>(null);
 
   const reload = async () => {
     const [c, p] = await Promise.all([listClientes(), listPlans()]);
@@ -107,12 +109,17 @@ function ClientesPage() {
       setBusy(null);
     }
   };
-  const suspender = async (r: ClienteRow) => {
-    if (!confirm(`Suspender acesso de ${r.email}?`)) return;
-    setBusy(r.user_id);
+  const suspender = (r: ClienteRow) => {
+    setConfirmSuspend(r);
+  };
+
+  const confirmarSuspensao = async () => {
+    if (!confirmSuspend) return;
+    setBusy(confirmSuspend.user_id);
     try {
-      await setClienteStatus(r.user_id, "pending");
+      await setClienteStatus(confirmSuspend.user_id, "pending");
       toast.success("Acesso suspenso");
+      setConfirmSuspend(null);
       await reload();
     } catch (e: any) {
       toast.error(e.message);
@@ -319,6 +326,19 @@ function ClientesPage() {
         Novos cadastros entram como <strong>Pendente</strong> e ficam bloqueados até serem liberados
         aqui.
       </p>
+      <ConfirmDialog
+        open={!!confirmSuspend}
+        onOpenChange={(o) => !o && setConfirmSuspend(null)}
+        title="Suspender acesso do cliente?"
+        description={
+          confirmSuspend
+            ? `O usuário ${confirmSuspend.email} voltará ao status Pendente e perderá acesso ao painel até nova liberação.`
+            : undefined
+        }
+        confirmLabel="Suspender acesso"
+        destructive
+        onConfirm={confirmarSuspensao}
+      />
     </div>
   );
 }

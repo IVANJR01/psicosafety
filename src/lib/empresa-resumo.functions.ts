@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { supabaseAdmin } from "@/integrations/supabase/client.server";
+import { resolveServerDb } from "@/integrations/supabase/server-db.server";
 import type { Answers } from "./copsoq";
 import { carregarDimensoesServidor } from "./respostas-dimensoes.server";
 import {
@@ -33,17 +33,18 @@ export const getResumoGerencialEmpresa = createServerFn({ method: "GET" })
   )
   .handler(async ({ data, context }): Promise<ResumoGerencialEmpresa> => {
     const { userId } = context;
+    const db = resolveServerDb(context.supabase);
 
     const [{ data: profile }, { data: roleRows }] = await Promise.all([
-      supabaseAdmin
+      db
         .from("profiles")
         .select("empresa_id")
         .eq("user_id", userId)
         .maybeSingle(),
-      supabaseAdmin.from("user_roles").select("role").eq("user_id", userId),
+      db.from("user_roles").select("role").eq("user_id", userId),
     ]);
 
-    const roles = (roleRows ?? []).map((r) => String(r.role));
+    const roles = (roleRows ?? []).map((r: any) => String(r.role));
     const profileEmpresaId = profile?.empresa_id ?? null;
     const requestedEmpresaId = data?.empresaId ?? null;
     const targetEmpresaId = requestedEmpresaId ?? profileEmpresaId;
@@ -52,7 +53,7 @@ export const getResumoGerencialEmpresa = createServerFn({ method: "GET" })
       throw new Response("Forbidden: Nenhuma empresa vinculada ao usuário", { status: 403 });
     }
 
-    const { data: empresaRow, error: empErr } = await supabaseAdmin
+    const { data: empresaRow, error: empErr } = await db
       .from("empresas")
       .select("id,codigo,nome,owner_user_id")
       .eq("id", targetEmpresaId)
@@ -81,7 +82,7 @@ export const getResumoGerencialEmpresa = createServerFn({ method: "GET" })
 
     const [respRows, { data: versoesRows, error: versoesErr }] = await Promise.all([
       fetchAllPaginado<any>((from, to) => {
-        let q = supabaseAdmin
+        let q = db
           .from("respostas")
           .select(
             "id,empresa_id,codigo_empresa,nome_empresa,setor,funcao,answers,created_at,campanha_id,versao_id",
@@ -93,7 +94,7 @@ export const getResumoGerencialEmpresa = createServerFn({ method: "GET" })
         else q = q.eq("empresa_id", targetEmpresaId);
         return q;
       }),
-      supabaseAdmin.from("questionario_versoes").select("id,nome,codigo"),
+      db.from("questionario_versoes").select("id,nome,codigo"),
     ]);
 
     if (versoesErr) throw versoesErr;
@@ -113,7 +114,9 @@ export const getResumoGerencialEmpresa = createServerFn({ method: "GET" })
 
     const sep = separarPorVersao(todasRespostas);
     const grupo = grupoSelecionado(sep, data?.versaoId ?? null);
-    const dimensoesDaVersao = grupo ? await carregarDimensoesServidor(grupo.versaoId) : [];
+    const dimensoesDaVersao = grupo
+      ? await carregarDimensoesServidor(grupo.versaoId, context.supabase)
+      : [];
 
     return montarResumoGerencialEmpresa({
       empresa: {

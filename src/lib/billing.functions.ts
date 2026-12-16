@@ -2,9 +2,36 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import Stripe from "stripe";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { supabaseAdmin } from "@/integrations/supabase/client.server";
+import { resolveServerDb } from "@/integrations/supabase/server-db.server";
 import { getRequestHost } from "@tanstack/react-start/server";
 import { validarCheckoutElegibilidade } from "./plan-limits-server";
+
+function resolverOrigemSeguraBilling(): string {
+  const configured =
+    process.env.PUBLIC_APP_ORIGIN ||
+    process.env.VITE_PUBLIC_APP_ORIGIN ||
+    (process.env.VERCEL_PROJECT_PRODUCTION_URL
+      ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
+      : "");
+
+  const hostRaw = (getRequestHost() || "").trim().toLowerCase();
+  const hostSemPorta = hostRaw.split(":")[0] ?? "";
+  const permitido =
+    hostSemPorta === "localhost" ||
+    hostSemPorta === "127.0.0.1" ||
+    hostSemPorta === "piscosafety.com" ||
+    hostSemPorta === "www.piscosafety.com" ||
+    hostSemPorta.endsWith(".vercel.app");
+
+  if (permitido && hostRaw) {
+    const proto = hostSemPorta === "localhost" || hostSemPorta === "127.0.0.1" ? "http" : "https";
+    return `${proto}://${hostRaw}`;
+  }
+  if (configured) {
+    return configured.replace(/\/+$/, "");
+  }
+  return "https://www.piscosafety.com";
+}
 
 function stripeClient() {
   const key = process.env.STRIPE_SECRET_KEY;
@@ -16,13 +43,14 @@ export const listAvailablePlans = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
     const { userId } = context;
-    const { data: profile } = await supabaseAdmin
+    const db = resolveServerDb(context.supabase);
+    const { data: profile } = await db
       .from("profiles")
       .select("account_type, plan_id, status, stripe_subscription_id")
       .eq("user_id", userId)
       .maybeSingle();
     if (!profile) throw new Error("Perfil não encontrado");
-    const { data: plans } = await supabaseAdmin
+    const { data: plans } = await db
       .from("plans" as any)
       .select("*")
       .eq("ativo", true)
@@ -44,13 +72,14 @@ export const createCheckoutSession = createServerFn({ method: "POST" })
     const { userId } = context;
     const stripe = stripeClient();
 
+    const db = resolveServerDb(context.supabase);
     const [{ data: plan }, { data: profile }] = await Promise.all([
-      supabaseAdmin
+      db
         .from("plans" as any)
         .select("*")
         .eq("id", data.planId)
         .maybeSingle(),
-      supabaseAdmin
+      db
         .from("profiles")
         .select("email, account_type, status, stripe_customer_id, stripe_subscription_id")
         .eq("user_id", userId)
@@ -86,15 +115,13 @@ export const createCheckoutSession = createServerFn({ method: "POST" })
         metadata: { user_id: userId },
       });
       customerId = customer.id;
-      await supabaseAdmin
+      await db
         .from("profiles")
         .update({ stripe_customer_id: customerId })
         .eq("user_id", userId);
     }
 
-    const host = getRequestHost();
-    const proto = host.includes("localhost") ? "http" : "https";
-    const origin = `${proto}://${host}`;
+    const origin = resolverOrigemSeguraBilling();
 
     // Plano anual aceita PIX + cartão; demais (mensal/semestral) apenas cartão.
     const nome = String((plan as any).nome ?? "").toLowerCase();
@@ -121,8 +148,9 @@ export const cancelSubscription = createServerFn({ method: "POST" })
   .validator((input) => z.object({ immediately: z.boolean().optional() }).parse(input ?? {}))
   .handler(async ({ data, context }) => {
     const { userId } = context;
+    const db = resolveServerDb(context.supabase);
     const stripe = stripeClient();
-    const { data: profile } = await supabaseAdmin
+    const { data: profile } = await db
       .from("profiles")
       .select("stripe_subscription_id")
       .eq("user_id", userId)
@@ -132,7 +160,7 @@ export const cancelSubscription = createServerFn({ method: "POST" })
 
     if (data.immediately) {
       await stripe.subscriptions.cancel(subId);
-      await supabaseAdmin
+      await db
         .from("profiles")
         .update({ status: "pending", stripe_subscription_id: null })
         .eq("user_id", userId);
@@ -151,8 +179,9 @@ export const resumeSubscription = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
     const { userId } = context;
+    const db = resolveServerDb(context.supabase);
     const stripe = stripeClient();
-    const { data: profile } = await supabaseAdmin
+    const { data: profile } = await db
       .from("profiles")
       .select("stripe_subscription_id")
       .eq("user_id", userId)
@@ -167,7 +196,8 @@ export const getSubscriptionStatus = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
     const { userId } = context;
-    const { data: profile } = await supabaseAdmin
+    const db = resolveServerDb(context.supabase);
+    const { data: profile } = await db
       .from("profiles")
       .select("stripe_subscription_id")
       .eq("user_id", userId)
@@ -189,19 +219,19 @@ export const createBillingPortal = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
     const { userId } = context;
+    const db = resolveServerDb(context.supabase);
     const stripe = stripeClient();
-    const { data: profile } = await supabaseAdmin
+    const { data: profile } = await db
       .from("profiles")
       .select("stripe_customer_id")
       .eq("user_id", userId)
       .maybeSingle();
     const customerId = (profile as any)?.stripe_customer_id;
     if (!customerId) throw new Error("Cliente Stripe não encontrado");
-    const host = getRequestHost();
-    const proto = host.includes("localhost") ? "http" : "https";
+    const origin = resolverOrigemSeguraBilling();
     const session = await stripe.billingPortal.sessions.create({
       customer: customerId,
-      return_url: `${proto}://${host}/admin`,
+      return_url: `${origin}/admin`,
     });
     return { url: session.url };
   });

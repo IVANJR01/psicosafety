@@ -68,10 +68,16 @@ import {
 } from "@/lib/versoes-respostas";
 import { NOTA_MEDIDAS_COLETIVAS, medidasDoDominio, severidadeFromScore } from "@/lib/recomendacoes";
 import { mteParaDim } from "@/lib/exports/aep-data";
-import { SugestoesPlanoAcaoPanel } from "@/components/admin/SugestoesPlanoAcaoPanel";
+import { RelatorioPlanoTab } from "@/components/admin/RelatorioPlanoTab";
+import {
+  getMedidasPreventivasEmpresa,
+  salvarMedidasPreventivasEmpresa,
+} from "@/lib/medidas-preventivas.functions";
 import {
   carregarMedidasStore,
   criarEstadoInicialMedidas,
+  estadoTemConteudo,
+  mesclarEstadoMedidas,
   salvarMedidasStore,
   type MedidasPreventivasState,
 } from "@/lib/medidas-preventivas-store";
@@ -260,18 +266,92 @@ function Relatorio() {
   const [pendentesSetor, setPendentesSetor] = useState<Resposta[]>([]);
   const [corrigirSetorOpen, setCorrigirSetorOpen] = useState(false);
   const [medidasStore, setMedidasStore] = useState<MedidasPreventivasState>(criarEstadoInicialMedidas);
+  const [medidasSync, setMedidasSync] = useState(false);
+  const [medidasSalvoNuvem, setMedidasSalvoNuvem] = useState(false);
+  const [medidasErroNuvem, setMedidasErroNuvem] = useState<string | null>(null);
 
   const empresaSelecionadaObj =
     empresaSel !== ALL ? empresas.find((e) => e.codigo === empresaSel) ?? null : null;
   const empresaStoreKey = empresaSelecionadaObj?.codigo || empresaSel || ALL;
 
   useEffect(() => {
-    setMedidasStore(carregarMedidasStore(empresaStoreKey));
-  }, [empresaStoreKey]);
+    const localState = carregarMedidasStore(empresaStoreKey);
+    setMedidasStore(localState);
+    setMedidasSalvoNuvem(false);
+
+    const empId = empresaSelecionadaObj?.id;
+    if (!empId) return;
+
+    let ativo = true;
+    setMedidasSync(true);
+    setMedidasErroNuvem(null);
+    getMedidasPreventivasEmpresa({ data: { empresaId: empId } })
+      .then((res) => {
+        if (!ativo) return;
+        const mesclado =
+          res.encontrado && estadoTemConteudo(res.state)
+            ? estadoTemConteudo(localState)
+              ? mesclarEstadoMedidas(res.state, localState)
+              : res.state
+            : localState;
+        setMedidasStore(mesclado);
+        salvarMedidasStore(empresaStoreKey, mesclado);
+        setMedidasSalvoNuvem(res.encontrado);
+        // Se havia rascunho local e nada no banco ainda, sobe automaticamente
+        if (!res.encontrado && estadoTemConteudo(localState)) {
+          salvarMedidasPreventivasEmpresa({ data: { empresaId: empId, state: localState } })
+            .then(() => {
+              if (ativo) {
+                setMedidasSalvoNuvem(true);
+                setMedidasErroNuvem(null);
+              }
+            })
+            .catch((err) => {
+              if (ativo) {
+                setMedidasErroNuvem(err instanceof Error ? err.message : String(err));
+              }
+            });
+        }
+      })
+      .catch((err) => {
+        if (ativo) {
+          setMedidasSalvoNuvem(false);
+          setMedidasErroNuvem(err instanceof Error ? err.message : String(err));
+        }
+      })
+      .finally(() => {
+        if (ativo) setMedidasSync(false);
+      });
+
+    return () => {
+      ativo = false;
+    };
+  }, [empresaStoreKey, empresaSelecionadaObj?.id]);
 
   const handleChangeMedidasStore = (next: MedidasPreventivasState) => {
     setMedidasStore(next);
-    salvarMedidasStore(empresaStoreKey, next);
+    const localOk = salvarMedidasStore(empresaStoreKey, next);
+    if (!localOk) {
+      toast.warning("Cache local do navegador cheio; enviando alterações diretamente para a nuvem.");
+    }
+    const empId = empresaSelecionadaObj?.id;
+    if (!empId) return;
+    setMedidasSync(true);
+    setMedidasErroNuvem(null);
+    salvarMedidasPreventivasEmpresa({ data: { empresaId: empId, state: next } })
+      .then(() => {
+        setMedidasSalvoNuvem(true);
+        setMedidasErroNuvem(null);
+      })
+      .catch((err) => {
+        const msg = err instanceof Error ? err.message : String(err);
+        setMedidasSalvoNuvem(false);
+        setMedidasErroNuvem(msg);
+        toast.error(`Salvo localmente, mas falhou ao gravar no Supabase: ${msg}`);
+      })
+      .finally(() => {
+        setMedidasSync(false);
+      });
   };
 
   useEffect(() => {
@@ -946,31 +1026,12 @@ function Relatorio() {
                 }
 
                 etapa = "carregar_avaliacoes_campo";
-                let campoData: Awaited<ReturnType<typeof getRegistrosCampoEmpresa>> = {
-                  efetivos: [],
-                  avaliacoes: [],
-                  armazenamento: "tabelas_dedicadas",
-                };
-                try {
-                  campoData = await getRegistrosCampoEmpresa({
-                    data: {
-                      empresaId: empresaObj.id,
-                      campanhaId: campanhaObj?.id ?? null,
-                    },
-                  });
-                } catch (campoErr: any) {
-                  const msgCampo = String(campoErr?.message ?? campoErr ?? "");
-                  if (
-                    msgCampo.includes("SUPABASE_SERVICE_ROLE_KEY") &&
-                    filtradasTodas.length > 0
-                  ) {
-                    console.warn(
-                      "[AEP-PDF] SUPABASE_SERVICE_ROLE_KEY ausente no ambiente; prosseguindo sem registros de campo.",
-                    );
-                  } else {
-                    throw campoErr;
-                  }
-                }
+                const campoData = await getRegistrosCampoEmpresa({
+                  data: {
+                    empresaId: empresaObj.id,
+                    campanhaId: campanhaObj?.id ?? null,
+                  },
+                });
                 if (filtradasTodas.length === 0 && campoData.avaliacoes.length === 0) {
                   throw new Error(
                     "Não existem respostas nem avaliações ocupacionais registradas no recorte atual. Registre respostas ou evidências de campo na aba 'Campo & P×S'.",
@@ -1875,7 +1936,7 @@ function Relatorio() {
               Plano de Ação — Controle Existente, Sugestões e Aprovação
             </h2>
           </div>
-          <PlanoTab
+          <RelatorioPlanoTab
             linhas={apuracaoSetores}
             dimensoes={dimensoes}
             podeVerQualitativoSst={podeVerQualitativoSst}
@@ -1885,6 +1946,10 @@ function Relatorio() {
             empresaId={empresaSelecionadaObj?.id ?? empresaStoreKey}
             codigoEmpresa={empresaSelecionadaObj?.codigo ?? empresaStoreKey}
             usuarioAtual={(empresaSelecionadaObj as any)?.responsavel_nome || "Responsável Técnico — SST"}
+            sincronizando={medidasSync}
+            salvoNuvem={medidasSalvoNuvem}
+            erroNuvem={medidasErroNuvem}
+            onRetryNuvem={() => handleChangeMedidasStore(medidasStore)}
           />
         </TabsContent>
 
@@ -2351,145 +2416,6 @@ function RespostasTab({
           Existem registros históricos sem versão do questionário vinculada no recorte; eles não
           entram na pontuação quantitativa.
         </p>
-      )}
-    </div>
-  );
-}
-
-function PlanoTab({
-  linhas,
-  dimensoes,
-  podeVerQualitativoSst,
-  obterIndicadoresGes,
-  medidasStore,
-  onChangeMedidasStore,
-  empresaId,
-  codigoEmpresa,
-  usuarioAtual,
-}: {
-  linhas: LinhaSetor[];
-  dimensoes: Dimension[];
-  podeVerQualitativoSst: boolean;
-  obterIndicadoresGes: (s: LinhaSetor) => ReturnType<typeof calcularIndicadoresParticipacaoGes>;
-  medidasStore: MedidasPreventivasState;
-  onChangeMedidasStore: (next: MedidasPreventivasState) => void;
-  empresaId: string;
-  codigoEmpresa: string;
-  usuarioAtual: string;
-}) {
-  if (linhas.length === 0) {
-    return (
-      <Card>
-        <CardContent className="py-12 text-center text-sm text-muted-foreground">
-          Sem respostas para gerar recomendações preliminares.
-        </CardContent>
-      </Card>
-    );
-  }
-  const temSigilo = linhas.some((p) => gesAvaliacaoQualitativa(p.n));
-  const visiveis = linhas.filter((p) => podeVerQualitativoSst || !gesAvaliacaoQualitativa(p.n));
-
-  const setoresComDecisao: Array<{
-    p: LinhaSetor;
-    ind: ReturnType<typeof calcularIndicadoresParticipacaoGes>;
-    dimsAtivas: Array<any>;
-  }> = [];
-  const setoresBaixos: string[] = [];
-
-  visiveis.forEach((p) => {
-    const ind = obterIndicadoresGes(p);
-    const dims = p.porDim
-      .filter((d) => d.nResp > 0 && !dominioDescritivo(d.dimId))
-      .map((d) => ({
-        ...d,
-        ...medidasDoDominio(dimRef(d.dimId, dimensoes), d.score),
-        crit: criticidadeFromScorePct(d.score),
-      }));
-    const dimsMedioAlto = dims.filter((d) => d.enquadrado && d.score >= 50);
-    if (dimsMedioAlto.length > 0) {
-      setoresComDecisao.push({ p, ind, dimsAtivas: dimsMedioAlto });
-    } else {
-      setoresBaixos.push(p.setor);
-    }
-  });
-
-  return (
-    <div className="space-y-4">
-      <p className="text-xs text-muted-foreground">
-        Exibindo apenas domínios com criticidade <strong>Média ou Alta (≥ 50%)</strong> para verificação de controle e aprovação do responsável técnico.
-      </p>
-      {!podeVerQualitativoSst && temSigilo && (
-        <p className="text-xs text-amber-900 bg-amber-50/70 border border-amber-200 rounded px-3 py-2">
-          Setores com menos de 3 respostas ficam restritos ao perfil técnico SST autorizado.
-        </p>
-      )}
-
-      {setoresComDecisao.length === 0 ? (
-        <Card>
-          <CardContent className="py-8 text-center text-sm text-muted-foreground">
-            Nenhum domínio com criticidade Média ou Alta no recorte selecionado. Nenhuma ação automática necessária.
-          </CardContent>
-        </Card>
-      ) : (
-        setoresComDecisao.map(({ p, ind, dimsAtivas }) => (
-          <Card key={p.setor}>
-            <CardContent className="pt-5 space-y-3">
-              <div className="flex items-center justify-between flex-wrap gap-2">
-                <div>
-                  <h2 className="text-base font-semibold">{p.setor}</h2>
-                  <p className="text-xs text-muted-foreground">
-                    Resp. válidas: {ind.respostasValidas} · Trab.: {ind.trabalhadoresCadastrados ?? "Não inform."}
-                    {gesAvaliacaoQualitativa(p.n) ? " · Amostra reduzida (resultado identificável — complementar em campo)" : ""}
-                  </p>
-                </div>
-              </div>
-              <Accordion type="multiple">
-                {dimsAtivas.map((d) => (
-                  <AccordionItem key={d.dimId} value={d.dimId}>
-                    <AccordionTrigger>
-                      <div className="flex items-center justify-between flex-1 pr-3">
-                        <span className="text-left font-medium text-sm">{d.dimTitle}</span>
-                        <div className="flex items-center gap-2 text-xs">
-                          <span className="text-muted-foreground tabular-nums">{d.score}%</span>
-                          <span className={`px-2 py-0.5 rounded-full font-medium ${d.crit.soft}`}>
-                            {rotuloTriagemQuestionario(d.crit.label)}
-                          </span>
-                        </div>
-                      </div>
-                    </AccordionTrigger>
-                    <AccordionContent>
-                      <SugestoesPlanoAcaoPanel
-                        store={medidasStore}
-                        onChangeStore={onChangeMedidasStore}
-                        empresaId={empresaId}
-                        codigoEmpresa={codigoEmpresa}
-                        setor={p.setor}
-                        ges={p.ges ?? p.setor}
-                        dominioId={d.dimId}
-                        dominioTitulo={d.dimTitle}
-                        scorePct={d.score}
-                        nRespostas={d.nResp}
-                        fatorRisco={mteParaDim(d.dimId).perigo || d.dimTitle}
-                        ehDescritivo={dominioDescritivo(d.dimId)}
-                        podeEditarSst={podeVerQualitativoSst}
-                        usuarioAtual={usuarioAtual}
-                      />
-                    </AccordionContent>
-                  </AccordionItem>
-                ))}
-              </Accordion>
-            </CardContent>
-          </Card>
-        ))
-      )}
-
-      {setoresBaixos.length > 0 && (
-        <details className="rounded-lg border bg-muted/20 px-4 py-2.5 text-xs text-muted-foreground">
-          <summary className="cursor-pointer font-medium select-none">
-            Setores exclusivamente com criticidade Baixa ({setoresBaixos.length}) — não geram ação automática
-          </summary>
-          <p className="mt-2">{setoresBaixos.join(" · ")}</p>
-        </details>
       )}
     </div>
   );

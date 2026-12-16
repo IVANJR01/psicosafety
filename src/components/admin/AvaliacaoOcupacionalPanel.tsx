@@ -36,6 +36,8 @@ import {
   Users,
 } from "lucide-react";
 import { toast } from "sonner";
+import { ConfirmDialog } from "@/components/admin/ConfirmDialog";
+import { abrirAnexoEvidencia, uploadAnexoEvidencia } from "@/lib/evidencias-storage";
 import {
   excluirAvaliacaoOcupacional,
   getRegistrosCampoEmpresa,
@@ -152,6 +154,8 @@ export function AvaliacaoOcupacionalPanel({
   const [salvandoEfetivoKey, setSalvandoEfetivoKey] = useState<string | null>(null);
   const [salvandoAv, setSalvandoAv] = useState(false);
   const [excluindoId, setExcluindoId] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [formAberto, setFormAberto] = useState(true);
 
   const [armazenamento, setArmazenamento] = useState<string | null>(null);
   const [efetivos, setEfetivos] = useState<RegistroEfetivoGes[]>([]);
@@ -365,6 +369,7 @@ export function AvaliacaoOcupacionalPanel({
   };
 
   const iniciarEdicaoAvaliacao = (av: RegistroAvaliacaoOcupacional) => {
+    setFormAberto(true);
     setEditingId(av.id);
     setGesSel(av.ges);
     setSetorManual(av.setorNome ?? "");
@@ -711,13 +716,25 @@ export function AvaliacaoOcupacionalPanel({
                 incluir perigos identificados exclusivamente em campo.
               </p>
             </div>
-            {editingId && (
-              <Button size="sm" variant="ghost" onClick={limparFormulario}>
-                Cancelar edição
+            <div className="flex items-center gap-2">
+              {editingId && (
+                <Button size="sm" variant="ghost" onClick={limparFormulario}>
+                  Cancelar edição
+                </Button>
+              )}
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => setFormAberto((prev) => !prev)}
+              >
+                {formAberto ? "Recolher formulário" : "Abrir formulário"}
               </Button>
-            )}
+            </div>
           </div>
 
+          {formAberto && (
+            <>
           {/* Campos essenciais visíveis: GES, Setor, Perigo, Situação, Matriz 5×5, Evidências, Controles, Justificativa */}
           <div className="grid gap-4 md:grid-cols-2">
             <div className="space-y-1.5">
@@ -1229,7 +1246,7 @@ export function AvaliacaoOcupacionalPanel({
                                   ? "bg-yellow-300 text-slate-950 hover:bg-yellow-400"
                                   : v >= 4
                                     ? "bg-lime-400 text-slate-950 hover:bg-lime-500"
-                                    : "bg-sky-500 text-white hover:bg-sky-600";
+                                    : "bg-sky-700 text-white hover:bg-sky-800";
                           return (
                             <button
                               key={`${pVal}-${sVal}`}
@@ -1412,29 +1429,25 @@ export function AvaliacaoOcupacionalPanel({
                   type="file"
                   accept="image/*,.pdf,.doc,.docx"
                   className="hidden"
-                  onChange={(e) => {
+                  onChange={async (e) => {
                     const file = e.target.files?.[0];
-                    if (!file) return;
-                    if (file.size > 2 * 1024 * 1024) {
-                      toast.error("Arquivo acima de 2 MB.");
-                      return;
-                    }
-                    const reader = new FileReader();
-                    reader.onload = () => {
-                      setAnexos((prev) => [
-                        ...prev,
-                        {
-                          id: `anx-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-                          nome: file.name,
-                          tipo: file.type || "application/octet-stream",
-                          tamanhoBytes: file.size,
-                          dataUrl: String(reader.result ?? ""),
-                          adicionadoEm: new Date().toISOString(),
-                        },
-                      ]);
-                    };
-                    reader.readAsDataURL(file);
                     e.target.value = "";
+                    if (!file || !empresaId) return;
+                    try {
+                      const anexo = await uploadAnexoEvidencia({
+                        empresaId,
+                        escopo: "campo",
+                        file,
+                      });
+                      setAnexos((prev) => [...prev, anexo]);
+                      toast.success(
+                        anexo.viaStorage
+                          ? `Arquivo "${anexo.nome}" enviado ao Storage.`
+                          : `Arquivo "${anexo.nome}" anexado.`,
+                      );
+                    } catch (err: any) {
+                      toast.error(err?.message ?? "Erro ao anexar arquivo.");
+                    }
                   }}
                 />
               </label>
@@ -1443,9 +1456,17 @@ export function AvaliacaoOcupacionalPanel({
                   key={anx.id}
                   className="inline-flex items-center gap-1 bg-muted px-2 py-0.5 rounded text-xs"
                 >
-                  <a href={anx.dataUrl} download={anx.nome} className="underline">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      abrirAnexoEvidencia(anx).catch((err: any) =>
+                        toast.error(err?.message ?? "Falha ao abrir anexo."),
+                      )
+                    }
+                    className="underline text-left hover:text-primary"
+                  >
                     {anx.nome}
-                  </a>
+                  </button>
                   <button
                     type="button"
                     onClick={() => setAnexos((prev) => prev.filter((x) => x.id !== anx.id))}
@@ -1544,6 +1565,8 @@ export function AvaliacaoOcupacionalPanel({
               )}
             </Button>
           </div>
+            </>
+          )}
         </CardContent>
       </Card>
 
@@ -1666,7 +1689,7 @@ export function AvaliacaoOcupacionalPanel({
                               size="icon"
                               variant="ghost"
                               disabled={!podeEditar || excluindoId === av.id}
-                              onClick={() => handleExcluirAvaliacao(av.id)}
+                              onClick={() => setConfirmDeleteId(av.id)}
                               title="Excluir avaliação"
                             >
                               {excluindoId === av.id ? (
@@ -1686,6 +1709,15 @@ export function AvaliacaoOcupacionalPanel({
           )}
         </CardContent>
       </Card>
+      <ConfirmDialog
+        open={!!confirmDeleteId}
+        onOpenChange={(o) => !o && setConfirmDeleteId(null)}
+        title="Remover avaliação ocupacional?"
+        description="Esta avaliação de campo P×S será removida do histórico e deixará de compor o próximo Relatório AEP."
+        confirmLabel="Remover avaliação"
+        destructive
+        onConfirm={() => (confirmDeleteId ? handleExcluirAvaliacao(confirmDeleteId) : undefined)}
+      />
     </div>
   );
 }

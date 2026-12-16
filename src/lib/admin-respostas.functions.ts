@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { supabaseAdmin } from "@/integrations/supabase/client.server";
+import { resolveServerDb } from "@/integrations/supabase/server-db.server";
 import type { CampanhaComEmpresa } from "./campanhas";
 import type { Answers, Dimension } from "./copsoq";
 import { carregarDimensoesServidor } from "./respostas-dimensoes.server";
@@ -26,21 +26,22 @@ export const getDadosPainelAdmin = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }): Promise<PainelAdminDados> => {
     const { userId } = context;
+    const db = resolveServerDb(context.supabase);
 
     const [{ data: profile }, { data: roleRows }] = await Promise.all([
-      supabaseAdmin
+      db
         .from("profiles")
         .select("empresa_id")
         .eq("user_id", userId)
         .maybeSingle(),
-      supabaseAdmin.from("user_roles").select("role").eq("user_id", userId),
+      db.from("user_roles").select("role").eq("user_id", userId),
     ]);
 
-    const roles = (roleRows ?? []).map((r) => String(r.role));
+    const roles = (roleRows ?? []).map((r: any) => String(r.role));
     const profileEmpresaId = profile?.empresa_id ?? null;
     const ehAdmin = roles.includes("admin");
 
-    let empQuery = supabaseAdmin
+    let empQuery = db
       .from("empresas")
       .select("id,codigo,nome,created_at,owner_user_id,logo_url,cnpj,razao_social,telefone,email,endereco,cidade,estado,responsavel_nome,responsavel_cargo,cnae,grau_risco,num_trabalhadores,resp_formacao,resp_registro")
       .order("created_at", { ascending: false });
@@ -55,7 +56,7 @@ export const getDadosPainelAdmin = createServerFn({ method: "GET" })
     const { data: empRows, error: empErr } = await empQuery;
     if (empErr) throw empErr;
 
-    const empresas: EmpresaComOwner[] = (empRows ?? []).map((row) => ({
+    const empresas: EmpresaComOwner[] = (empRows ?? []).map((row: any) => ({
       id: row.id,
       codigo: row.codigo,
       nome: row.nome,
@@ -99,7 +100,7 @@ export const getDadosPainelAdmin = createServerFn({ method: "GET" })
     async function fetchAllRespostas() {
       if (!ehAdmin && !filtroEmpresas) return [];
       return fetchAllPaginado<any>((from, to) => {
-        let q = supabaseAdmin
+        let q = db
           .from("respostas")
           .select(
             "id,empresa_id,codigo_empresa,nome_empresa,setor,funcao,answers,created_at,campanha_id,versao_id",
@@ -116,7 +117,7 @@ export const getDadosPainelAdmin = createServerFn({ method: "GET" })
 
     const [campRows, respRows, { data: versoesRows, error: versoesErr }] = await Promise.all([
       fetchAllPaginado<any>((from, to) =>
-        supabaseAdmin
+        db
           .from("campanhas")
           .select("*")
           .in("empresa_id", empIds)
@@ -125,7 +126,7 @@ export const getDadosPainelAdmin = createServerFn({ method: "GET" })
           .range(from, to),
       ),
       fetchAllRespostas(),
-      supabaseAdmin.from("questionario_versoes").select("id,nome,codigo"),
+      db.from("questionario_versoes").select("id,nome,codigo"),
     ]);
 
     if (versoesErr) throw versoesErr;
@@ -164,7 +165,7 @@ export const getDadosPainelAdmin = createServerFn({ method: "GET" })
     if (!roles.includes("admin") && !roles.includes("tecnico") && versaoIds.size > 0) {
       await Promise.all(
         [...versaoIds].map(async (vid) => {
-          dimensoesPorVersao.set(vid, await carregarDimensoesServidor(vid));
+          dimensoesPorVersao.set(vid, await carregarDimensoesServidor(vid, context.supabase));
         }),
       );
     }
@@ -202,19 +203,20 @@ export const excluirRespostaExcepcionalAdmin = createServerFn({ method: "POST" }
   )
   .handler(async ({ data, context }) => {
     const { userId } = context;
+    const db = resolveServerDb(context.supabase);
 
     return executarExclusaoRespostaServer(
       {
         fetchUserRoles: async (uid) => {
-          const { data: roleRows, error } = await supabaseAdmin
+          const { data: roleRows, error } = await db
             .from("user_roles")
             .select("role")
             .eq("user_id", uid);
           if (error) throw error;
-          return (roleRows ?? []).map((r) => String(r.role));
+          return (roleRows ?? []).map((r: any) => String(r.role));
         },
         fetchRespostaMeta: async (rid) => {
-          const { data: row, error } = await supabaseAdmin
+          const { data: row, error } = await db
             .from("respostas")
             .select("id,empresa_id,setor")
             .eq("id", rid)
@@ -223,7 +225,7 @@ export const excluirRespostaExcepcionalAdmin = createServerFn({ method: "POST" }
           return row ? { id: row.id, empresa_id: row.empresa_id ?? null, setor: row.setor ?? null } : null;
         },
         executarRpcAtomica: async (args) => {
-          const { data: rpcData, error } = await supabaseAdmin.rpc(
+          const { data: rpcData, error } = await db.rpc(
             "excluir_resposta_excepcional_auditada" as any,
             args,
           );

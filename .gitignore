@@ -22,6 +22,9 @@ dist-ssr
 .nitro
 *.local
 
+# Relatórios PDF gerados localmente em homologação/testes
+AEP-PSICOSAFETY-*.pdf
+
 # Wrangler / Cloudflare
 .wrangler/
 .dev.vars

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  gerarCodigoAleatorioSeguro,
   validarCheckoutElegibilidade,
   validarLimiteCriacaoCampanha,
   validarLimiteCriacaoEmpresa,
@@ -304,5 +305,31 @@ describe("blindagem de checkout e webhook Stripe (Etapa 7)", () => {
     expect(r1.empresaId).toBe("emp-1");
     expect(r2.empresaId).toBe("emp-1");
     expect([r1.criadaAgora, r2.criadaAgora].filter(Boolean)).toHaveLength(1);
+  });
+
+  it("bloqueia bypass administrativo baseado apenas em accountType sem papel formal admin em user_roles (SW-02)", () => {
+    expect(
+      validarLimiteCriacaoEmpresa({
+        roles: ["empresa"],
+        accountType: "admin",
+        status: "pending",
+        plan: planoEmpresa,
+        empresasAtuais: 0,
+      }),
+    ).toMatchObject({ ok: false, status: 403 });
+
+    expect(
+      validarLimiteCriacaoCampanha({
+        roles: ["consultor"],
+        accountType: "admin",
+        status: "active",
+        empresaAutorizada: false,
+        plan: planoConsultor,
+        avaliacoesAtuais: 0,
+      }),
+    ).toMatchObject({ ok: false, status: 403 });
+
+    const codigo = gerarCodigoAleatorioSeguro(8);
+    expect(codigo).toMatch(/^[23456789A-HJ-NP-Z]{8}$/);
   });
 });

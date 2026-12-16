@@ -112,18 +112,18 @@
   --card-foreground: oklch(0.97 0.01 260);
   --popover: oklch(0.21 0.04 265);
   --popover-foreground: oklch(0.97 0.01 260);
-  --primary: oklch(0.7 0.18 285);
+  --primary: oklch(0.68 0.14 258);
   --primary-foreground: oklch(0.16 0.03 265);
-  --primary-glow: oklch(0.78 0.15 280);
+  --primary-glow: oklch(0.75 0.12 248);
   --secondary: oklch(0.27 0.04 265);
   --secondary-foreground: oklch(0.97 0.01 260);
   --muted: oklch(0.27 0.04 265);
   --muted-foreground: oklch(0.7 0.02 260);
-  --accent: oklch(0.32 0.08 285);
+  --accent: oklch(0.32 0.06 258);
   --accent-foreground: oklch(0.97 0.01 260);
   --border: oklch(1 0 0 / 12%);
   --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.6 0.18 280);
+  --ring: oklch(0.68 0.14 258);
 }
 
 @layer base {
@@ -133,7 +133,7 @@
   html,
   body {
     max-width: 100%;
-    overflow-x: hidden;
+    overflow-x: clip;
   }
   body {
     background-color: var(--color-background);
@@ -222,14 +222,15 @@
     margin-top: 0.5rem;
   }
 
-  /* Tap targets confortáveis */
-  a,
-  button {
+  /* Tap targets confortáveis em controles interativos sem deformar links inline de texto */
+  nav a,
+  button,
+  [role="button"] {
     min-height: 44px;
   }
   .btn,
   [data-slot="button"] {
-    min-height: 48px;
+    min-height: 44px;
   }
 
   /* ───────────────────────────────────────────────

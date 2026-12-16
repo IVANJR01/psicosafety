@@ -42,11 +42,12 @@ async function carregarFallbackTecnico(serverErrorMsg: string): Promise<PainelAd
   }
 
   const ehAdmin = roles.includes("admin");
-  const [empresas, campanhas, respostas, ownerRowsRes] = await Promise.all([
+  const [empresas, campanhas, respostas, ownerRowsRes, versoesRes] = await Promise.all([
     listEmpresas({ ownerOnly: !ehAdmin }),
     listCampanhas(),
     listRespostas(),
     supabase.from("empresas").select("id,owner_user_id"),
+    supabase.from("questionario_versoes").select("id,nome,codigo"),
   ]);
 
   const ownersMap = new Map<string, string | null>(
@@ -65,7 +66,7 @@ async function carregarFallbackTecnico(serverErrorMsg: string): Promise<PainelAd
     campanhas,
     respostas,
     dimensoesPorVersao: new Map(),
-    versoesCatalogo: [],
+    versoesCatalogo: ((versoesRes.data ?? []) as Array<{ id: string; nome: string; codigo?: string }>),
   });
 }
 

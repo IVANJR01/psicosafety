@@ -1,4 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
+import { gerarCodigoAleatorioSeguro } from "./plan-limits-server";
 import { criarEmpresaComLimite } from "./plan-limits.functions";
 
 export type SetorRow = {
@@ -38,25 +39,10 @@ export type Empresa = {
 };
 
 function genCodigo() {
-  return Math.random().toString(36).slice(2, 8).toUpperCase();
+  return gerarCodigoAleatorioSeguro(6);
 }
 
-export async function hydrateEmpresa(row: any): Promise<Empresa> {
-  const [setores, funcoes] = await Promise.all([
-    supabase
-      .from("empresa_setores")
-      .select("id, nome, ges, status")
-      .eq("empresa_id", row.id)
-      .eq("status", "active")
-      .order("nome"),
-    supabase
-      .from("empresa_funcoes")
-      .select("id, nome, setor_id")
-      .eq("empresa_id", row.id)
-      .order("nome"),
-  ]);
-  const setoresFull: SetorRow[] = (setores.data ?? []) as any;
-  const funcoesFull: FuncaoRow[] = (funcoes.data ?? []) as any;
+function mapEmpresaRow(row: any, setoresFull: SetorRow[], funcoesFull: FuncaoRow[]): Empresa {
   return {
     id: row.id,
     codigo: row.codigo,
@@ -84,6 +70,27 @@ export async function hydrateEmpresa(row: any): Promise<Empresa> {
   };
 }
 
+export async function hydrateEmpresa(row: any): Promise<Empresa> {
+  const [setores, funcoes] = await Promise.all([
+    supabase
+      .from("empresa_setores")
+      .select("id, nome, ges, status")
+      .eq("empresa_id", row.id)
+      .eq("status", "active")
+      .order("nome"),
+    supabase
+      .from("empresa_funcoes")
+      .select("id, nome, setor_id")
+      .eq("empresa_id", row.id)
+      .order("nome"),
+  ]);
+  return mapEmpresaRow(
+    row,
+    (setores.data ?? []) as any,
+    (funcoes.data ?? []) as any,
+  );
+}
+
 export async function listEmpresas(opts?: { ownerOnly?: boolean }): Promise<Empresa[]> {
   let q = supabase.from("empresas").select("*").order("created_at", { ascending: false });
   if (opts?.ownerOnly) {
@@ -92,7 +99,44 @@ export async function listEmpresas(opts?: { ownerOnly?: boolean }): Promise<Empr
   }
   const { data, error } = await q;
   if (error) throw error;
-  return Promise.all((data ?? []).map(hydrateEmpresa));
+  const rows = data ?? [];
+  if (rows.length === 0) return [];
+
+  const empIds = rows.map((r: any) => r.id);
+  const [setoresRes, funcoesRes] = await Promise.all([
+    supabase
+      .from("empresa_setores")
+      .select("id, empresa_id, nome, ges, status")
+      .in("empresa_id", empIds)
+      .eq("status", "active")
+      .order("nome"),
+    supabase
+      .from("empresa_funcoes")
+      .select("id, empresa_id, nome, setor_id")
+      .in("empresa_id", empIds)
+      .order("nome"),
+  ]);
+
+  const setoresByEmp = new Map<string, SetorRow[]>();
+  for (const s of (setoresRes.data ?? []) as any[]) {
+    const arr = setoresByEmp.get(s.empresa_id) ?? [];
+    arr.push(s);
+    setoresByEmp.set(s.empresa_id, arr);
+  }
+  const funcoesByEmp = new Map<string, FuncaoRow[]>();
+  for (const f of (funcoesRes.data ?? []) as any[]) {
+    const arr = funcoesByEmp.get(f.empresa_id) ?? [];
+    arr.push(f);
+    funcoesByEmp.set(f.empresa_id, arr);
+  }
+
+  return rows.map((row: any) =>
+    mapEmpresaRow(
+      row,
+      setoresByEmp.get(row.id) ?? [],
+      funcoesByEmp.get(row.id) ?? [],
+    ),
+  );
 }
 
 export async function getEmpresa(codigo: string): Promise<Empresa | null> {

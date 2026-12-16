@@ -51,6 +51,7 @@ import {
 import { StatusBadge, type StatusKind } from "@/components/ui/status-badge";
 import { PageHeader } from "@/components/admin/PageHeader";
 import { EmptyState } from "@/components/admin/EmptyState";
+import { ConfirmDialog } from "@/components/admin/ConfirmDialog";
 import { listEmpresas, type Empresa } from "@/lib/storage";
 import { supabase } from "@/integrations/supabase/client";
 import {
@@ -98,6 +99,7 @@ function CampanhasPage() {
   const [openReaval, setOpenReaval] = useState(false);
   const [statsFor, setStatsFor] = useState<CampanhaComEmpresa | null>(null);
   const [editId, setEditId] = useState<string | null>(null);
+  const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
 
   const refresh = async () => {
     const info = await import("@/lib/account").then((m) => m.getCurrentAccountInfo());
@@ -115,10 +117,15 @@ function CampanhasPage() {
     [editId, campanhas],
   );
 
-  const remove = async (id: string) => {
-    if (!confirm("Excluir esta campanha? Respostas existentes serão mantidas.")) return;
+  const remove = (id: string) => {
+    setConfirmRemoveId(id);
+  };
+
+  const confirmarRemocaoCampanha = async () => {
+    if (!confirmRemoveId) return;
     try {
-      await deleteCampanha(id);
+      await deleteCampanha(confirmRemoveId);
+      setConfirmRemoveId(null);
       await refresh();
       toast.success("Campanha excluída");
     } catch (err: any) {
@@ -366,6 +373,15 @@ function CampanhasPage() {
         onSaved={refresh}
       />
       <ReavaliacaoStatsDialog campanha={statsFor} onClose={() => setStatsFor(null)} />
+      <ConfirmDialog
+        open={!!confirmRemoveId}
+        onOpenChange={(o) => !o && setConfirmRemoveId(null)}
+        title="Excluir campanha?"
+        description="Esta campanha será removida. Respostas existentes serão mantidas no histórico."
+        confirmLabel="Excluir campanha"
+        destructive
+        onConfirm={confirmarRemocaoCampanha}
+      />
     </div>
   );
 }

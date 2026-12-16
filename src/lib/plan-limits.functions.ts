@@ -1,29 +1,31 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { supabaseAdmin } from "@/integrations/supabase/client.server";
+import { resolveServerDb } from "@/integrations/supabase/server-db.server";
 import {
+  gerarCodigoAleatorioSeguro,
+  type PlanLimitsRow,
   validarLimiteCriacaoCampanha,
   validarLimiteCriacaoEmpresa,
-  type PlanLimitsRow,
 } from "./plan-limits-server";
 
 function genCodigoEmpresa() {
-  return `E${Date.now().toString(36).toUpperCase()}${Math.random().toString(36).slice(2, 5).toUpperCase()}`;
+  return `E${gerarCodigoAleatorioSeguro(9)}`;
 }
 
 function genCodigoCampanha() {
-  return Math.random().toString(36).slice(2, 10).toUpperCase();
+  return gerarCodigoAleatorioSeguro(8);
 }
 
-async function carregarContextoPlanoUsuario(userId: string) {
+async function carregarContextoPlanoUsuario(userId: string, contextSupabase?: any) {
+  const db = resolveServerDb(contextSupabase);
   const [{ data: profile, error: profErr }, { data: roleRows, error: roleErr }] = await Promise.all([
-    supabaseAdmin
+    db
       .from("profiles")
       .select("user_id, account_type, plan_id, status, empresa_id")
       .eq("user_id", userId)
       .maybeSingle(),
-    supabaseAdmin.from("user_roles").select("role").eq("user_id", userId),
+    db.from("user_roles").select("role").eq("user_id", userId),
   ]);
   if (profErr) throw profErr;
   if (roleErr) throw roleErr;
@@ -32,7 +34,7 @@ async function carregarContextoPlanoUsuario(userId: string) {
   const planId = (profile as any)?.plan_id ?? null;
   let plan: PlanLimitsRow | null = null;
   if (planId) {
-    const { data: p, error: planErr } = await supabaseAdmin
+    const { data: p, error: planErr } = await db
       .from("plans" as any)
       .select("id, nome, tipo, max_empresas, max_avaliacoes, ativo, stripe_price_id")
       .eq("id", planId)
@@ -41,6 +43,7 @@ async function carregarContextoPlanoUsuario(userId: string) {
     if (p) plan = p as unknown as PlanLimitsRow;
   }
   return {
+    db,
     roles,
     accountType: ((profile as any)?.account_type ?? "empresa_direta") as string,
     status: ((profile as any)?.status ?? null) as string | null,
@@ -61,10 +64,11 @@ export const criarEmpresaComLimite = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     const { userId } = context;
-    const ctx = await carregarContextoPlanoUsuario(userId);
-    const isAdmin = ctx.roles.includes("admin") || ctx.accountType === "admin";
+    const ctx = await carregarContextoPlanoUsuario(userId, context.supabase);
+    const { db } = ctx;
+    const isAdmin = ctx.roles.includes("admin");
 
-    const { count: empresasAtuais, error: countErr } = await supabaseAdmin
+    const { count: empresasAtuais, error: countErr } = await db
       .from("empresas")
       .select("id", { count: "exact", head: true })
       .eq("owner_user_id", userId);
@@ -104,7 +108,7 @@ export const criarEmpresaComLimite = createServerFn({ method: "POST" })
 
     for (let i = 0; i < 5; i++) {
       const codigo = genCodigoEmpresa();
-      const { data: inserted, error } = await supabaseAdmin
+      const { data: inserted, error } = await db
         .from("empresas")
         .insert({ ...payload, codigo } as any)
         .select()
@@ -113,12 +117,12 @@ export const criarEmpresaComLimite = createServerFn({ method: "POST" })
       if (!error && inserted) {
         // Trava pós-inserção contra concorrência simultânea acima de max_empresas
         if (!isAdmin && ctx.plan && ctx.plan.max_empresas > 0) {
-          const { count: aposInsercao } = await supabaseAdmin
+          const { count: aposInsercao } = await db
             .from("empresas")
             .select("id", { count: "exact", head: true })
             .eq("owner_user_id", userId);
           if ((aposInsercao ?? 0) > ctx.plan.max_empresas) {
-            await supabaseAdmin.from("empresas").delete().eq("id", (inserted as any).id);
+            await db.from("empresas").delete().eq("id", (inserted as any).id);
             throw new Error(
               `Limite de empresas do plano (${ctx.plan.max_empresas}) atingido.`,
             );
@@ -156,8 +160,10 @@ export const criarCampanhaComLimite = createServerFn({ method: "POST" })
       throw new Error("Selecione pelo menos 1 setor/GES para a campanha.");
     }
 
-    const ctx = await carregarContextoPlanoUsuario(userId);
-    const { data: empRow, error: empErr } = await supabaseAdmin
+    const ctx = await carregarContextoPlanoUsuario(userId, context.supabase);
+    const { db } = ctx;
+    const isAdmin = ctx.roles.includes("admin");
+    const { data: empRow, error: empErr } = await db
       .from("empresas")
       .select("id, nome, codigo, owner_user_id")
       .eq("id", data.empresa_id)
@@ -170,21 +176,21 @@ export const criarCampanhaComLimite = createServerFn({ method: "POST" })
 
     // Conta respostas (avaliações) nas empresas sob responsabilidade da conta
     let avaliacoesAtuais = 0;
-    if (ctx.accountType === "consultor") {
-      const { data: emps } = await supabaseAdmin
+    if (!isAdmin && ctx.accountType === "consultor") {
+      const { data: emps } = await db
         .from("empresas")
         .select("id")
         .eq("owner_user_id", userId);
       const ids = (emps ?? []).map((e: any) => e.id);
       if (ids.length > 0) {
-        const { count } = await supabaseAdmin
+        const { count } = await db
           .from("respostas")
           .select("id", { count: "exact", head: true })
           .in("empresa_id", ids);
         avaliacoesAtuais = count ?? 0;
       }
-    } else if (ctx.accountType !== "admin") {
-      const { count } = await supabaseAdmin
+    } else if (!isAdmin) {
+      const { count } = await db
         .from("respostas")
         .select("id", { count: "exact", head: true })
         .eq("empresa_id", data.empresa_id);
@@ -205,7 +211,7 @@ export const criarCampanhaComLimite = createServerFn({ method: "POST" })
 
     for (let i = 0; i < 5; i++) {
       const codigo = genCodigoCampanha();
-      const { data: inserted, error } = await supabaseAdmin
+      const { data: inserted, error } = await db
         .from("campanhas")
         .insert({
           empresa_id: data.empresa_id,
@@ -229,9 +235,9 @@ export const criarCampanhaComLimite = createServerFn({ method: "POST" })
             empresa_id: data.empresa_id,
             setor_id: sid,
           }));
-          const { error: secErr } = await supabaseAdmin.from("campaign_sectors").insert(rows);
+          const { error: secErr } = await db.from("campaign_sectors").insert(rows);
           if (secErr) {
-            await supabaseAdmin.from("campanhas").delete().eq("id", (inserted as any).id);
+            await db.from("campanhas").delete().eq("id", (inserted as any).id);
             throw secErr;
           }
         }

@@ -14,6 +14,25 @@ export type LimitCheckResult =
   | { ok: true }
   | { ok: false; status: number; motivo: string };
 
+const CODIGO_ALFABETO = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+
+/**
+ * Gera identificador aleatório criptograficamente seguro (sem 0/O/1/I para leitura humana).
+ */
+export function gerarCodigoAleatorioSeguro(tamanho = 8): string {
+  const bytes = new Uint8Array(tamanho);
+  if (typeof globalThis !== "undefined" && globalThis.crypto?.getRandomValues) {
+    globalThis.crypto.getRandomValues(bytes);
+  } else {
+    throw new Error("Web Crypto API indisponível para geração segura de código.");
+  }
+  let out = "";
+  for (let i = 0; i < tamanho; i++) {
+    out += CODIGO_ALFABETO[bytes[i] % CODIGO_ALFABETO.length];
+  }
+  return out;
+}
+
 export function validarLimiteCriacaoEmpresa(params: {
   roles: string[];
   accountType?: AccountType | string | null;
@@ -21,7 +40,7 @@ export function validarLimiteCriacaoEmpresa(params: {
   plan: PlanLimitsRow | null;
   empresasAtuais: number;
 }): LimitCheckResult {
-  const isAdmin = params.roles.includes("admin") || params.accountType === "admin";
+  const isAdmin = params.roles.includes("admin");
   if (isAdmin) return { ok: true };
 
   if (params.status && params.status !== "active") {
@@ -59,7 +78,7 @@ export function validarLimiteCriacaoCampanha(params: {
   plan: PlanLimitsRow | null;
   avaliacoesAtuais: number;
 }): LimitCheckResult {
-  const isAdmin = params.roles.includes("admin") || params.accountType === "admin";
+  const isAdmin = params.roles.includes("admin");
   if (isAdmin) return { ok: true };
 
   if (!params.empresaAutorizada) {
