@@ -153,7 +153,53 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
       y += 4;
     };
 
+    // ============== CAPA ORIGINAL ==============
+    {
+      const e0 = data.empresa as any;
+      const razaoCapa = String(e0?.razao_social ?? e0?.nome ?? data.empresaNome ?? "").trim();
+      const PRETO: [number, number, number] = [0, 0, 0];
+      const centro = getW() / 2;
+
+      rgb(PRETO);
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(13);
+      doc.text(razaoCapa.toUpperCase(), centro, 118, {
+        align: "center",
+        maxWidth: getW() - margin * 2,
+      } as any);
+
+      doc.setFontSize(46);
+      doc.text("AEP", centro, 372, { align: "center" });
+      doc.setFontSize(14);
+      doc.text("AVALIAÇÃO ERGONÔMICA PRELIMINAR — RISCOS PSICOSSOCIAIS", centro, 404, {
+        align: "center",
+      });
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(11);
+      doc.text("Fatores de Riscos Psicossociais Relacionados ao Trabalho", centro, 424, {
+        align: "center",
+      });
+      if (!data.avaliacaoEmCampoConcluida) {
+        doc.setFont("helvetica", "bold");
+        doc.setFontSize(10);
+        rgb([180, 83, 9]);
+        doc.text("DOCUMENTO PRELIMINAR — PENDENTE DE AVALIAÇÃO EM CAMPO", centro, 452, {
+          align: "center",
+        });
+      }
+      if (data.rascunho) {
+        doc.setFont("helvetica", "bold");
+        doc.setFontSize(9.5);
+        rgb([120, 120, 120]);
+        doc.text("RASCUNHO — DEMONSTRAÇÃO COM DADOS FICTÍCIOS", centro, getH() - 64, {
+          align: "center",
+        });
+      }
+    }
+
     // ============== 1. IDENTIFICAÇÃO ==============
+    doc.addPage();
+    y = margin + 10;
     const pw0 = getW();
     fillRgb(ACCENT);
     doc.roundedRect(margin, y, pw0 - margin * 2, 46, 6, 6, "F");
@@ -555,10 +601,8 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
             normPlano(s.setor ?? "") === setorAlvoPlano ||
             normPlano(s.label).includes(setorAlvoPlano),
         );
-        let temExtraPlano = false;
         gesSetor.forEach((s) => {
           (s.riscosCampoExtras ?? []).forEach((ex) => {
-            temExtraPlano = true;
             if (ex.acoesPlano?.length) {
               ex.acoesPlano.forEach((ap) => {
                 itens.push({
@@ -591,41 +635,32 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
         });
 
         if (st.semRespostas) {
-          if (!temExtraPlano) {
-            itens.push({
-              ordem: 0,
-              pct: 0,
-              row: [
-                st.setorNome,
-                "Sem coleta quantitativa no ciclo",
-                "• Realizar avaliação qualitativa das condições reais de trabalho e escuta com a equipe",
-                respPadrao,
-                "Definir em campo",
-              ],
-            });
-          }
           return;
         }
 
         st.fatoresConsolidados
           .filter((f) => f.n > 0 && !f.pendente && f.dim.id !== "saude")
           .forEach((f) => {
+            // Regra do Plano de Ação:
+            // - Ações automáticas da triagem psicossocial somente para MÉDIO (50–79%) ou ALTO (80–100%).
+            // - BAIXO (0–49%) não gera ação automática (preserva apenas perigos confirmados em campo).
+            const confirmadoCampo = Boolean(f.avaliacaoOcupacionalConfirmada && f.riscoConfirmado);
+            if (!confirmadoCampo && f.scorePct < 50) return;
+
             const mte =
               f.semEnquadramento === "nao_mapeado"
                 ? mteParaDim(f.dim.id, f.riscoConfirmado?.nivel)
                 : mteParaDimensao(f.dim);
             if (/perigo a identificar em campo/i.test(mte.perigo)) return;
-            const acoes =
-              f.avaliacaoOcupacionalConfirmada && f.riscoConfirmado
-                ? getRecomendacoesPorFaixa(f.dim.id, f.riscoConfirmado.nivel5)
-                : getRecomendacoesPorCriticidade(f.dim.id, f.scorePct);
+            const acoes = confirmadoCampo
+              ? getRecomendacoesPorFaixa(f.dim.id, f.riscoConfirmado!.nivel5)
+              : getRecomendacoesPorCriticidade(f.dim.id, f.scorePct);
             const medTxt = acoes.length
               ? formatAcoes(acoes)
               : `• Verificar condições reais de trabalho e controles para "${mte.perigo}"`;
-            const prazo =
-              f.avaliacaoOcupacionalConfirmada && f.riscoConfirmado
-                ? NIVEL_PRAZO[f.riscoConfirmado.nivel]
-                : "Definir após avaliação em campo";
+            const prazo = confirmadoCampo
+              ? NIVEL_PRAZO[f.riscoConfirmado!.nivel]
+              : "Definir após avaliação em campo";
             itens.push({
               ordem: f.riscoConfirmado?.valor ?? 0,
               pct: f.scorePct,
@@ -775,20 +810,18 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
 
     // ============== Cabeçalho / Rodapé ==============
     const pages = doc.getNumberOfPages();
-    for (let p = 1; p <= pages; p++) {
+    for (let p = 2; p <= pages; p++) {
       doc.setPage(p);
       const curW = doc.internal.pageSize.getWidth();
       const curH = doc.internal.pageSize.getHeight();
-      if (p >= 2) {
-        fillRgb(PRIMARY);
-        doc.rect(0, 0, curW, 18, "F");
-        rgb([255, 255, 255]);
-        doc.setFontSize(8);
-        doc.setFont("helvetica", "bold");
-        doc.text("AEP — AVALIAÇÃO ERGONÔMICA PRELIMINAR  •  RISCOS PSICOSSOCIAIS", margin, 12);
-        doc.setFont("helvetica", "normal");
-        doc.text(truncate(data.empresaNome, 50), curW - margin, 12, { align: "right" });
-      }
+      fillRgb(PRIMARY);
+      doc.rect(0, 0, curW, 18, "F");
+      rgb([255, 255, 255]);
+      doc.setFontSize(8);
+      doc.setFont("helvetica", "bold");
+      doc.text("AEP — AVALIAÇÃO ERGONÔMICA PRELIMINAR  •  RISCOS PSICOSSOCIAIS", margin, 12);
+      doc.setFont("helvetica", "normal");
+      doc.text(truncate(data.empresaNome, 50), curW - margin, 12, { align: "right" });
       doc.setDrawColor(220);
       doc.setLineWidth(0.4);
       doc.line(margin, curH - 28, curW - margin, curH - 28);
