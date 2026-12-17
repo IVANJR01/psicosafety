@@ -302,6 +302,11 @@ export type LinhaSetorAep = {
    */
   fatorPrincipal: LinhaFator | null;
   riscoMaior: ClassRisco | null; // maior risco do setor (null = pendente)
+  /**
+   * Preenchido no grupo "Demais setores agrupados": os GES com menos de 3
+   * respostas que foram somados para ter resultado sem identificar ninguém.
+   */
+  agrupados?: Array<{ ges: string | null; setor: string; label: string }>;
 };
 
 // ----- Texto interpretativo automático (genérico, por nível) -----
@@ -664,6 +669,31 @@ export const MTE_POR_DIM: Record<string, MteFator[]> = {
 // única de AEP, PGR e telas); re-exportados aqui para quem já importa daqui.
 export { ITENS_INTERFACE_SOBRECARGA, itensInterfaceCorrespondentes };
 
+/**
+ * Para cada um dos 13 fatores do Guia, os domínios DO QUESTIONÁRIO APLICADO
+ * que podem enquadrá-lo (Anexo I). Fator sem domínio no instrumento aparece
+ * como não contemplado, em vez de um nome genérico que não existe no
+ * questionário. Interface só conta se tiver os itens aprovados.
+ */
+export const NAO_CONTEMPLADO = "Não contemplado pelo questionário aplicado";
+
+export function dominiosDoInstrumentoPorFator(
+  dims: Array<DimRef & { title: string }>,
+): Map<string, string[]> {
+  const out = new Map<string, string[]>(MTE_MAPA.map((m) => [m.perigo, [] as string[]]));
+  for (const d of dims) {
+    const enq = enquadramentoDaDimensao(d);
+    if ("motivo" in enq) continue;
+    const c = dimensaoCanonica(d.id);
+    const fatores = c ? (MTE_POR_DIM[c] ?? []) : [];
+    for (const f of fatores) {
+      const arr = out.get(f.perigo);
+      if (arr && !arr.includes(d.title)) arr.push(d.title);
+    }
+  }
+  return out;
+}
+
 export type MotivoSemEnquadramento = "descritivo" | "nao_mapeado" | "sem_itens_correspondentes";
 
 /**
@@ -759,6 +789,9 @@ export function dominiosNaoContemplados(
 /** Abaixo disto o resultado de um GES reflete poucas pessoas. */
 export const MIN_RESPOSTAS_REPRESENTATIVAS = 3;
 
+/** Rótulo do grupo que soma os GES com menos de 3 respostas. */
+export const ROTULO_DEMAIS_SETORES = "Demais setores agrupados";
+
 /**
  * GES com menos de 3 respondentes: o resultado do grupo é atribuível à
  * pessoa. O relatório não imprime percentual, P, S, faixa nem ranking desses
@@ -836,6 +869,113 @@ export function suprimirSubgruposFuncoes(funcoes: FuncaoAgg[]): ResultadoSupress
 /** "P4 (67%)": P com o percentual de origem, para auditoria. */
 export function rotuloProbabilidade(prob: number, scorePct: number): string {
   return `P${prob} (${Math.round(scorePct)}%)`;
+}
+
+/**
+ * Classificação PROVISÓRIA (P × S) de um fator enquadrado, para o AEP atender
+ * ao item 1.5.7.3.2 (i) da NR-01 — "avaliação dos riscos, incluindo a
+ * classificação" — enquanto a avaliação de campo não é feita:
+ * - P: triagem pelo percentual do questionário (faixas 0–20 … 81–100%);
+ * - S: referência do método para a consequência potencial do Guia MTE.
+ * Sempre marcada como provisória: o responsável técnico confirma ou ajusta P,
+ * S e os controles existentes em campo (Guia MTE, p. 12 — avaliação
+ * qualitativa pelo profissional, NR-17 item 17.3.1.1).
+ * `null` quando o fator não tem enquadramento, severidade ou respostas.
+ */
+export type ClassificacaoProvisoria = { p: number; s: number; valor: number; faixa: Nivel5 };
+
+export function classificacaoProvisoria(f: LinhaFator): ClassificacaoProvisoria | null {
+  if (!classificavel(f) || !f.sev) return null;
+  return { p: f.prob, s: f.sev, valor: f.risco.valor, faixa: f.risco.nivel5 };
+}
+
+export const MARCA_PROVISORIA = "PROVISÓRIA — confirmar em campo";
+
+/**
+ * Conteúdo mínimo do inventário de riscos (NR-01, subitem 1.5.7.3.2), que o
+ * Guia MTE (p. 13) aplica também à AEP: o que este relatório já traz e o que
+ * fica a cargo do responsável técnico em campo. Não declara como atendido o
+ * que o questionário não levanta.
+ */
+export type SituacaoItemInventario = "Atendido" | "Parcial" | "Provisório" | "Pendente";
+export type ItemConteudoMinimo = {
+  item: string;
+  conteudo: string;
+  situacao: SituacaoItemInventario;
+  onde: string;
+};
+
+export function conteudoMinimoInventario(opts: {
+  temControlesInformados: boolean;
+}): ItemConteudoMinimo[] {
+  return [
+    {
+      item: "a",
+      conteudo: "Caracterização dos processos e ambientes de trabalho",
+      situacao: "Pendente",
+      onde: "Não levantado pelo questionário. Descrever em campo (processo produtivo, setores, postos).",
+    },
+    {
+      item: "b",
+      conteudo: "Caracterização das atividades",
+      situacao: "Parcial",
+      onde: "GES e funções na seção 05. Descrever a atividade real em campo (Guia MTE, p. 11).",
+    },
+    {
+      item: "c",
+      conteudo: "Descrição dos perigos, com fontes e/ou circunstâncias",
+      situacao: "Parcial",
+      onde: "Fator do Guia MTE e indício do questionário na seção 09. Identificar fontes e circunstâncias em campo.",
+    },
+    {
+      item: "d",
+      conteudo: "Possíveis lesões ou agravos à saúde",
+      situacao: "Atendido",
+      onde: "Seção 09, conforme a listagem do Guia MTE.",
+    },
+    {
+      item: "e",
+      conteudo: "Grupos de trabalhadores expostos",
+      situacao: "Atendido",
+      onde: "GES nas seções 05 e 09.",
+    },
+    {
+      item: "f",
+      conteudo: "Medidas de prevenção implementadas",
+      situacao: opts.temControlesInformados ? "Parcial" : "Pendente",
+      onde: opts.temControlesInformados
+        ? "Controles informados pela empresa na seção 09. Confirmar implementação e eficácia em campo."
+        : "Nenhum controle informado. Verificar em campo e registrar.",
+    },
+    {
+      item: "g",
+      conteudo: "Caracterização da exposição",
+      situacao: "Pendente",
+      onde: "Descrever duração, frequência e intensidade da exposição em campo (Guia MTE, p. 12).",
+    },
+    {
+      item: "h",
+      conteudo: "Resultados da avaliação de ergonomia (NR-17)",
+      situacao: "Atendido",
+      onde: "Esta AEP (NR-17, subitem 17.3.1).",
+    },
+    {
+      item: "i",
+      conteudo: "Avaliação dos riscos, incluindo a classificação para o plano de ação",
+      situacao: "Provisório",
+      onde: "Classificação P × S provisória na seção 09, a confirmar em campo.",
+    },
+  ];
+}
+
+export function textoClassificacaoProvisoria(f: LinhaFator): string | null {
+  const c = classificacaoProvisoria(f);
+  if (!c) return null;
+  return (
+    `P${c.p} × S${c.s} = ${c.valor} — ${c.faixa}\n` +
+    `${MARCA_PROVISORIA}. P pela triagem do questionário (${Math.round(f.scorePct)}%); ` +
+    `S pela consequência potencial (Guia MTE).`
+  );
 }
 
 /**
@@ -1097,7 +1237,10 @@ export type AepDataset = {
 };
 
 export function assertAgrupamentoGesAplicado(data: AepDataset): void {
-  const linhas = data.setores ?? [];
+  // O grupo "Demais setores agrupados" não é um GES: confere os GES que o compõem.
+  const linhas = (data.setores ?? []).flatMap((s) =>
+    s.agrupados ? s.agrupados.map((a) => ({ ...s, ges: a.ges, label: a.label })) : [s],
+  );
   if (linhas.length === 0) return;
   const semGesOuRotulo = linhas.some((s) => !s.ges || !/^GES\s+/i.test(s.label));
   const gesVistos = new Set<string>();
@@ -1317,9 +1460,51 @@ export function buildAepDataset(opts: {
     b.setoresNomes.add(setor);
     b.items.push(r);
   });
+  // GES com menos de 3 respostas têm resultado atribuível à pessoa. Em vez de
+  // omiti-los, somam-se num grupo "Demais setores agrupados" quando são 2 ou
+  // mais e juntos têm 3 ou mais respostas (decisão do responsável técnico,
+  // dez/2026; Guia MTE, p. 10: manter o anonimato). Um único GES pequeno, ou
+  // pequenos que somados não chegam a 3, seguem em avaliação qualitativa.
+  type Descritor = { b: Bucket; setorJoin: string; label: string };
+  const descritores: Descritor[] = [...buckets.values()].map((b) => {
+    const gesFmt = formatGes(b.ges);
+    const setoresCadastrados =
+      agruparPorGes && gesFmt
+        ? (setoresPorGesFormatado.get(gesFmt) ?? [...b.setoresNomes])
+        : [...b.setoresNomes];
+    const setorJoin = [...new Set([...setoresCadastrados, ...b.setoresNomes])]
+      .sort((x, y) => x.localeCompare(y, "pt-BR"))
+      .join(" / ");
+    return { b, setorJoin, label: formatSetorLabel(setorJoin, b.ges) };
+  });
+  const pequenosPorEmpresa = new Map<string, Descritor[]>();
+  descritores
+    .filter((d) => gesAvaliacaoQualitativa(d.b.items.length))
+    .forEach((d) => {
+      const k = d.b.codigoEmpresa.toLowerCase();
+      pequenosPorEmpresa.set(k, [...(pequenosPorEmpresa.get(k) ?? []), d]);
+    });
+  const agrupaveis = new Set<Descritor>();
+  const gruposDemais: Descritor[][] = [];
+  pequenosPorEmpresa.forEach((lista) => {
+    const total = lista.reduce((n, d) => n + d.b.items.length, 0);
+    if (lista.length >= 2 && !gesAvaliacaoQualitativa(total)) {
+      lista.forEach((d) => agrupaveis.add(d));
+      gruposDemais.push(lista);
+    }
+  });
+
   const setores: LinhaSetorAep[] = [];
-  buckets.forEach((b) => {
-    const arr = b.items;
+  const montarLinha = (
+    arr: Resposta[],
+    meta: {
+      setor: string;
+      ges: string | null;
+      label: string;
+      codigoEmpresa: string;
+      agrupados?: LinhaSetorAep["agrupados"];
+    },
+  ) => {
     const fatores: LinhaFator[] = dims.map((d) => {
       const scores = arr
         .map((r) => dimensionRiskScoreOuNulo(d, r.answers))
@@ -1365,29 +1550,49 @@ export function buildAepDataset(opts: {
     const funcoes: FuncaoAgg[] = [...funcMap.entries()]
       .map(([funcao, n]) => ({ funcao, n }))
       .sort((a, b2) => b2.n - a.n);
-    // Quando agrupado por GES, exibir TODOS os setores cadastrados naquele GES,
-    // mesmo os sem resposta neste ciclo. O GES é avaliado como um todo.
-    const gesFmt = formatGes(b.ges);
-    const setoresCadastrados =
-      agruparPorGes && gesFmt
-        ? (setoresPorGesFormatado.get(gesFmt) ?? [...b.setoresNomes])
-        : [...b.setoresNomes];
-    const setorJoin = [...new Set([...setoresCadastrados, ...b.setoresNomes])]
-      .sort((x, y) => x.localeCompare(y, "pt-BR"))
-      .join(" / ");
     setores.push({
-      setor: setorJoin,
-      ges: b.ges,
-      label: formatSetorLabel(setorJoin, b.ges),
-      codigoEmpresa: b.codigoEmpresa,
+      setor: meta.setor,
+      ges: meta.ges,
+      label: meta.label,
+      codigoEmpresa: meta.codigoEmpresa,
       n: arr.length,
       funcoes,
       fatores,
       fatorPrincipal,
       riscoMaior,
+      ...(meta.agrupados ? { agrupados: meta.agrupados } : {}),
     });
+  };
+  // Quando agrupado por GES, o rótulo traz TODOS os setores cadastrados no
+  // GES, mesmo os sem resposta neste ciclo: o GES é avaliado como um todo.
+  descritores
+    .filter((d) => !agrupaveis.has(d))
+    .forEach((d) =>
+      montarLinha(d.b.items, {
+        setor: d.setorJoin,
+        ges: d.b.ges,
+        label: d.label,
+        codigoEmpresa: d.b.codigoEmpresa,
+      }),
+    );
+  gruposDemais.forEach((lista) => {
+    const ordenada = [...lista].sort((a, b2) =>
+      a.label.localeCompare(b2.label, "pt-BR", { numeric: true }),
+    );
+    montarLinha(
+      ordenada.flatMap((d) => d.b.items),
+      {
+        setor: ordenada.map((d) => d.setorJoin).join(" / "),
+        ges: null,
+        label: `${ROTULO_DEMAIS_SETORES}: ${ordenada.map((d) => d.label).join("; ")}`,
+        codigoEmpresa: ordenada[0].b.codigoEmpresa,
+        agrupados: ordenada.map((d) => ({ ges: d.b.ges, setor: d.setorJoin, label: d.label })),
+      },
+    );
   });
   setores.sort((a, b) => {
+    // O grupo "Demais setores agrupados" vai por último.
+    if (!!a.agrupados !== !!b.agrupados) return a.agrupados ? 1 : -1;
     const ga = Number(String(a.ges ?? "").replace(/\D/g, ""));
     const gb = Number(String(b.ges ?? "").replace(/\D/g, ""));
     if (Number.isFinite(ga) && Number.isFinite(gb) && ga !== gb) return ga - gb;

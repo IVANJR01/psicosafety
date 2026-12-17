@@ -1,4 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
+import {
+  agruparGruposPequenos,
+  ehGrupoAgrupado,
+  ROTULO_DEMAIS_SETORES,
+} from "@/lib/agrupamento-sigilo";
 import { useEffect, useMemo, useState } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
@@ -201,7 +206,12 @@ function datasetDentroDoEscopoReavaliacao(
 }
 
 function Relatorio() {
-  const { dados, carregando, erro: erroPainel, recarregar: recarregarPainel } = usePainelAdminDados();
+  const {
+    dados,
+    carregando,
+    erro: erroPainel,
+    recarregar: recarregarPainel,
+  } = usePainelAdminDados();
   const respostas = dados?.respostas ?? [];
   const empresas = dados?.empresas ?? [];
   const campanhas = dados?.campanhas ?? [];
@@ -425,27 +435,41 @@ function Relatorio() {
       bucket.arr.push(r);
       bucket.setores.add(setor);
     });
-    const out: LinhaSetor[] = [];
-    buckets.forEach(({ arr, setores, ges }) => {
-      const setor = formatSetorLabel([...setores].sort().join(" / "), ges);
-      const porDim = dimensoes.map((d) => {
-        const scores = arr
-          .map((r) => dimensionRiskScoreOuNulo(d, r.answers))
-          .filter((v): v is number => v !== null);
-        const score = scores.length
-          ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length)
-          : 0;
-        return {
-          dimId: d.id,
-          dimTitle: d.title,
-          score,
-          sev: severidadeFromScore(score),
-          nResp: scores.length,
-        };
-      });
-      out.push({ setor, n: arr.length, porDim });
+    // Por empresa: GES com menos de 3 respostas são somados em "Demais setores
+    // agrupados" (agrupamento-sigilo.ts), com resultado e sem identificar ninguém.
+    const porEmpresa = new Map<string, Map<string, Resposta[]>>();
+    buckets.forEach(({ arr, setores, ges }, k) => {
+      const emp = k.split("|")[0];
+      const label = formatSetorLabel([...setores].sort().join(" / "), ges);
+      if (!porEmpresa.has(emp)) porEmpresa.set(emp, new Map());
+      porEmpresa.get(emp)!.set(label, arr);
     });
-    return out.sort((a, b) => a.setor.localeCompare(b.setor, "pt-BR", { numeric: true }));
+    const out: LinhaSetor[] = [];
+    [...porEmpresa.values()]
+      .flatMap((grupos) => agruparGruposPequenos(grupos, ROTULO_DEMAIS_SETORES))
+      .forEach(({ chave: setor, itens: arr }) => {
+        const porDim = dimensoes.map((d) => {
+          const scores = arr
+            .map((r) => dimensionRiskScoreOuNulo(d, r.answers))
+            .filter((v): v is number => v !== null);
+          const score = scores.length
+            ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length)
+            : 0;
+          return {
+            dimId: d.id,
+            dimTitle: d.title,
+            score,
+            sev: severidadeFromScore(score),
+            nResp: scores.length,
+          };
+        });
+        out.push({ setor, n: arr.length, porDim });
+      });
+    return out.sort(
+      (a, b) =>
+        Number(ehGrupoAgrupado(a.setor)) - Number(ehGrupoAgrupado(b.setor)) ||
+        a.setor.localeCompare(b.setor, "pt-BR", { numeric: true }),
+    );
   }, [filtradas, dimensoes, gesMap]);
 
   const recorteSigiloInsuficiente =
@@ -1549,8 +1573,8 @@ function Relatorio() {
         </p>
         {recorteSigiloInsuficiente ? (
           <p className="text-sm">
-            Setor com menos de 3 respostas válidas: resultados quantitativos suprimidos por
-            sigilo; encaminhar para avaliação qualitativa em campo.
+            Setor com menos de 3 respostas válidas: resultados quantitativos suprimidos por sigilo;
+            encaminhar para avaliação qualitativa em campo.
           </p>
         ) : (
           <ApuracaoTabela titulo="GERAL" linhas={apuracaoGeral} />
@@ -1560,7 +1584,9 @@ function Relatorio() {
             if (!podeVerQualitativoSst) return null;
             return (
               <div key={s.setor} className="mt-4">
-                <h3 className="font-bold text-primary uppercase tracking-wide text-sm">{s.setor}</h3>
+                <h3 className="font-bold text-primary uppercase tracking-wide text-sm">
+                  {s.setor}
+                </h3>
                 <p className="text-xs text-muted-foreground">
                   &lt; 3 respostas válidas — resultados quantitativos suprimidos por sigilo
                   (avaliação qualitativa em campo).
@@ -1614,7 +1640,8 @@ function ApuracaoTabelaInner({ linhas }: { linhas: ApuLinha[] }) {
               <Th className="w-[12%] text-center">TRIAGEM PSICOS.</Th>
               <Th className="w-[16%]">AGENTE / SITUAÇÃO</Th>
               <Th className="w-[15%]">
-                FATOR A VERIFICAR<div className="text-[10px] font-normal opacity-80">(Guia MTE)</div>
+                FATOR A VERIFICAR
+                <div className="text-[10px] font-normal opacity-80">(Guia MTE)</div>
               </Th>
               <Th className="w-[14%]">
                 POSSÍVEL CONSEQUÊNCIA
@@ -1651,7 +1678,9 @@ function ApuracaoTabelaInner({ linhas }: { linhas: ApuLinha[] }) {
                     ) : c.pendente ? (
                       <span className="text-xs text-muted-foreground">{c.nivel}</span>
                     ) : (
-                      <span className={`inline-block px-2 py-0.5 rounded text-xs font-bold ${crit.soft}`}>
+                      <span
+                        className={`inline-block px-2 py-0.5 rounded text-xs font-bold ${crit.soft}`}
+                      >
                         {crit.label} (P{c.p} prelim.)
                       </span>
                     )}
@@ -1869,10 +1898,10 @@ function PlanoTab({
                   <span className="text-xs text-muted-foreground">&lt; 3 respostas (sigilo)</span>
                 </div>
                 <p className="text-xs text-amber-900/80">
-                  Amostra com menos de 3 respostas válidas. Recomendações organizacionais específicas
-                  e classificação quantitativa P×S suprimidas para evitar atribuição de percepção
-                  individual ao setor e preservar o sigilo; realizar avaliação qualitativa em campo
-                  (observação da atividade e escuta protegida).
+                  Amostra com menos de 3 respostas válidas. Recomendações organizacionais
+                  específicas e classificação quantitativa P×S suprimidas para evitar atribuição de
+                  percepção individual ao setor e preservar o sigilo; realizar avaliação qualitativa
+                  em campo (observação da atividade e escuta protegida).
                 </p>
               </CardContent>
             </Card>
