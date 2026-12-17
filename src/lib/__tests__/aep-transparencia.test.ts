@@ -435,10 +435,12 @@ describe("revisão técnica dez/2026: auditoria de P, sigilo de GES < 3 e supres
         "Subgrupos de funções com até 3 respostas válidas individualmente",
       );
       expect(conteudoNormalizado).toContain("Controles existentes: verificação pendente em campo.");
-      expect(conteudoNormalizado).toContain("Faixa preliminar correspondente:");
-      expect(conteudoNormalizado).toContain(
-        "Probabilidade e severidade ocupacionais ainda não definidas.",
-      );
+      // Decisão do responsável técnico (dez/2026): o AEP traz classificação
+      // P × S PROVISÓRIA (NR-01, 1.5.7.3.2 "i"), marcada para confirmação em campo.
+      expect(conteudoNormalizado).toContain("P4 × S4 = 16 — INTOLERÁVEL");
+      expect(conteudoNormalizado).toContain("PROVISÓRIA — confirmar em campo.");
+      // GES < 3 respostas continua sem P, S ou P×S.
+      expect(conteudoNormalizado).toContain("Sem P, S ou escore quantitativo atribuído.");
       expect(conteudoNormalizado).not.toContain("Data: ____");
       expect(savedFiles).toHaveLength(1);
     } finally {
@@ -532,10 +534,7 @@ describe("revisão técnica dez/2026: auditoria de P, sigilo de GES < 3 e supres
     expect(t.avaliacaoOcupacionalConfirmada).toBe(false);
     expect(t.status).toContain("P×S pendente em campo");
 
-    const aggs = aggregateDimensions(
-      [resposta(semDemandas, 3)],
-      semDemandas,
-    );
+    const aggs = aggregateDimensions([resposta(semDemandas, 3)], semDemandas);
     expect(aggs[0].classificacaoOcupacionalConfirmada).toBe(false);
     expect(distribCriticidade(aggs).reduce((s, x) => s + x.value, 0)).toBe(aggs.length);
   });

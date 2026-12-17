@@ -664,6 +664,31 @@ export const MTE_POR_DIM: Record<string, MteFator[]> = {
 // única de AEP, PGR e telas); re-exportados aqui para quem já importa daqui.
 export { ITENS_INTERFACE_SOBRECARGA, itensInterfaceCorrespondentes };
 
+/**
+ * Para cada um dos 13 fatores do Guia, os domínios DO QUESTIONÁRIO APLICADO
+ * que podem enquadrá-lo (Anexo I). Fator sem domínio no instrumento aparece
+ * como não contemplado, em vez de um nome genérico que não existe no
+ * questionário. Interface só conta se tiver os itens aprovados.
+ */
+export const NAO_CONTEMPLADO = "Não contemplado pelo questionário aplicado";
+
+export function dominiosDoInstrumentoPorFator(
+  dims: Array<DimRef & { title: string }>,
+): Map<string, string[]> {
+  const out = new Map<string, string[]>(MTE_MAPA.map((m) => [m.perigo, [] as string[]]));
+  for (const d of dims) {
+    const enq = enquadramentoDaDimensao(d);
+    if ("motivo" in enq) continue;
+    const c = dimensaoCanonica(d.id);
+    const fatores = c ? (MTE_POR_DIM[c] ?? []) : [];
+    for (const f of fatores) {
+      const arr = out.get(f.perigo);
+      if (arr && !arr.includes(d.title)) arr.push(d.title);
+    }
+  }
+  return out;
+}
+
 export type MotivoSemEnquadramento = "descritivo" | "nao_mapeado" | "sem_itens_correspondentes";
 
 /**
@@ -836,6 +861,113 @@ export function suprimirSubgruposFuncoes(funcoes: FuncaoAgg[]): ResultadoSupress
 /** "P4 (67%)": P com o percentual de origem, para auditoria. */
 export function rotuloProbabilidade(prob: number, scorePct: number): string {
   return `P${prob} (${Math.round(scorePct)}%)`;
+}
+
+/**
+ * Classificação PROVISÓRIA (P × S) de um fator enquadrado, para o AEP atender
+ * ao item 1.5.7.3.2 (i) da NR-01 — "avaliação dos riscos, incluindo a
+ * classificação" — enquanto a avaliação de campo não é feita:
+ * - P: triagem pelo percentual do questionário (faixas 0–20 … 81–100%);
+ * - S: referência do método para a consequência potencial do Guia MTE.
+ * Sempre marcada como provisória: o responsável técnico confirma ou ajusta P,
+ * S e os controles existentes em campo (Guia MTE, p. 12 — avaliação
+ * qualitativa pelo profissional, NR-17 item 17.3.1.1).
+ * `null` quando o fator não tem enquadramento, severidade ou respostas.
+ */
+export type ClassificacaoProvisoria = { p: number; s: number; valor: number; faixa: Nivel5 };
+
+export function classificacaoProvisoria(f: LinhaFator): ClassificacaoProvisoria | null {
+  if (!classificavel(f) || !f.sev) return null;
+  return { p: f.prob, s: f.sev, valor: f.risco.valor, faixa: f.risco.nivel5 };
+}
+
+export const MARCA_PROVISORIA = "PROVISÓRIA — confirmar em campo";
+
+/**
+ * Conteúdo mínimo do inventário de riscos (NR-01, subitem 1.5.7.3.2), que o
+ * Guia MTE (p. 13) aplica também à AEP: o que este relatório já traz e o que
+ * fica a cargo do responsável técnico em campo. Não declara como atendido o
+ * que o questionário não levanta.
+ */
+export type SituacaoItemInventario = "Atendido" | "Parcial" | "Provisório" | "Pendente";
+export type ItemConteudoMinimo = {
+  item: string;
+  conteudo: string;
+  situacao: SituacaoItemInventario;
+  onde: string;
+};
+
+export function conteudoMinimoInventario(opts: {
+  temControlesInformados: boolean;
+}): ItemConteudoMinimo[] {
+  return [
+    {
+      item: "a",
+      conteudo: "Caracterização dos processos e ambientes de trabalho",
+      situacao: "Pendente",
+      onde: "Não levantado pelo questionário. Descrever em campo (processo produtivo, setores, postos).",
+    },
+    {
+      item: "b",
+      conteudo: "Caracterização das atividades",
+      situacao: "Parcial",
+      onde: "GES e funções na seção 05. Descrever a atividade real em campo (Guia MTE, p. 11).",
+    },
+    {
+      item: "c",
+      conteudo: "Descrição dos perigos, com fontes e/ou circunstâncias",
+      situacao: "Parcial",
+      onde: "Fator do Guia MTE e indício do questionário na seção 09. Identificar fontes e circunstâncias em campo.",
+    },
+    {
+      item: "d",
+      conteudo: "Possíveis lesões ou agravos à saúde",
+      situacao: "Atendido",
+      onde: "Seção 09, conforme a listagem do Guia MTE.",
+    },
+    {
+      item: "e",
+      conteudo: "Grupos de trabalhadores expostos",
+      situacao: "Atendido",
+      onde: "GES nas seções 05 e 09.",
+    },
+    {
+      item: "f",
+      conteudo: "Medidas de prevenção implementadas",
+      situacao: opts.temControlesInformados ? "Parcial" : "Pendente",
+      onde: opts.temControlesInformados
+        ? "Controles informados pela empresa na seção 09. Confirmar implementação e eficácia em campo."
+        : "Nenhum controle informado. Verificar em campo e registrar.",
+    },
+    {
+      item: "g",
+      conteudo: "Caracterização da exposição",
+      situacao: "Pendente",
+      onde: "Descrever duração, frequência e intensidade da exposição em campo (Guia MTE, p. 12).",
+    },
+    {
+      item: "h",
+      conteudo: "Resultados da avaliação de ergonomia (NR-17)",
+      situacao: "Atendido",
+      onde: "Esta AEP (NR-17, subitem 17.3.1).",
+    },
+    {
+      item: "i",
+      conteudo: "Avaliação dos riscos, incluindo a classificação para o plano de ação",
+      situacao: "Provisório",
+      onde: "Classificação P × S provisória na seção 09, a confirmar em campo.",
+    },
+  ];
+}
+
+export function textoClassificacaoProvisoria(f: LinhaFator): string | null {
+  const c = classificacaoProvisoria(f);
+  if (!c) return null;
+  return (
+    `P${c.p} × S${c.s} = ${c.valor} — ${c.faixa}\n` +
+    `${MARCA_PROVISORIA}. P pela triagem do questionário (${Math.round(f.scorePct)}%); ` +
+    `S pela consequência potencial (Guia MTE).`
+  );
 }
 
 /**
