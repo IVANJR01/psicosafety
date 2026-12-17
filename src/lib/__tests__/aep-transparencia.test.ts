@@ -611,7 +611,7 @@ describe("revisão técnica dez/2026: auditoria de P, sigilo de GES < 3 e supres
     expect(isPerfilTecnicoSst(["empresa"])).toBe(false);
   });
 
-  it("montarResumoGerencialEmpresa não entrega linhas individuais, cargos nem setores < 3 ao perfil gerencial", async () => {
+  it("montarResumoGerencialEmpresa soma setores < 3 em grupo e não entrega linhas individuais nem cargos ao perfil gerencial", async () => {
     const semDemandasComVersao = semDemandas;
     const respostasMgh = [
       ...Array.from({ length: 18 }, (_, i) =>
@@ -667,12 +667,11 @@ describe("revisão técnica dez/2026: auditoria de P, sigilo de GES < 3 e supres
     });
 
     const json = JSON.stringify(resumo);
-    // Nenhum setor < 3, nenhum cargo individual e nenhuma resposta individual chega ao payload
+    // Decisão do responsável técnico (dez/2026): setores < 3 são SOMADOS em
+    // "Demais setores agrupados" (4 respostas), que tem resultado coletivo.
+    // Nenhum cargo individual, nenhuma resposta individual e nenhuma linha
+    // própria de setor < 3 chega ao payload.
     for (const proibido of [
-      "Limpeza",
-      "Separação",
-      "Loja",
-      "Administrativo",
       "Auxiliar de Serviços Gerais",
       "ConferenteUnico",
       "AtendenteUnica",
@@ -684,46 +683,20 @@ describe("revisão técnica dez/2026: auditoria de P, sigilo de GES < 3 e supres
     ]) {
       expect(json).not.toContain(proibido);
     }
+    for (const pequeno of ["Limpeza", "Separação", "Loja", "Administrativo"]) {
+      expect(resumo.setoresColetivos.some((s) => s.setor === pequeno)).toBe(false);
+    }
 
-    // Total 22 é suprimido para impedir subtração (22 - 18 = 4)
-    expect(resumo.totalRespondentes).toBeNull();
-    expect(resumo.contagem).toBeNull();
-    expect(resumo.ocultarTotalRespondentes).toBe(true);
-    expect(resumo.temSetorSigilo).toBe(true);
-    expect(resumo.escopoGeralRestritoASetoresColetivos).toBe(true);
-    expect(resumo.setoresAvaliadosCount).toBe(1);
-    expect(resumo.setoresColetivos).toHaveLength(1);
-    expect(resumo.setoresColetivos[0].setor).toBe("Costura");
-    expect(resumo.setoresColetivos[0].n).toBe(18);
-    expect(resumo.aggGeral.every((a) => a.n === 18)).toBe(true);
+    // Sem grupo < 3 isolado, o total deixa de ser reconstruível e volta a aparecer.
+    expect(resumo.totalRespondentes).toBe(22);
+    expect(resumo.ocultarTotalRespondentes).toBe(false);
+    expect(resumo.temSetorSigilo).toBe(false);
+    expect(resumo.setoresColetivos.map((s) => [s.setor, s.n])).toEqual([
+      ["Costura", 18],
+      ["Demais setores agrupados (Administrativo, Limpeza, Loja, Separação)", 4],
+    ]);
+    expect(resumo.aggGeral.every((a) => a.n === 22)).toBe(true);
     expect(resumo.aggGeral.every((a) => a.classificacaoOcupacionalConfirmada === false)).toBe(true);
-
-    // Anti-inferência estatística (não-interferência): mudar respostas dos setores < 3
-    // de 1 (0%) para 5 (100%) não altera nem 1 bit do payload retornado ao perfil gerencial.
-    const respostasOutroExtremo = respostasMgh.map((r) =>
-      r.setor === "Costura"
-        ? r
-        : resposta(semDemandasComVersao, 1, {
-            id: r.id,
-            setor: r.setor,
-            cargo: r.cargo,
-            versaoId: r.versaoId,
-            criadoEm: r.criadoEm,
-          }),
-    );
-    const resumoExtremo1 = montarResumoGerencialEmpresa({
-      empresa: {
-        id: "22222222-2222-2222-2222-222222222222",
-        codigo: "MGH",
-        nome: "M G HOLANDA",
-      },
-      todasRespostas: respostasOutroExtremo,
-      dimensoesDaVersao: semDemandasComVersao,
-      versoesCatalogo: [
-        { id: "11111111-1111-1111-1111-111111111111", nome: "Interno v1", codigo: "interno-v1" },
-      ],
-    });
-    expect(JSON.stringify(resumo)).toBe(JSON.stringify(resumoExtremo1));
 
     // O PGR PDF gerencial gera a partir do resumo agregado sem depender de Resposta[]
     const textosPdf: string[] = [];
@@ -748,8 +721,8 @@ describe("revisão técnica dez/2026: auditoria de P, sigilo de GES < 3 e supres
       await gerarPgrPdfGerencial(resumo);
       const txt = textosPdf.join(" ").replace(/\s+/g, " ");
       expect(txt).toContain("Costura 18");
+      expect(txt).toContain("Demais setores agrupados");
       expect(txt).toContain("P e S a definir em campo (ref. met.: S4 — não atribuído)");
-      expect(txt).not.toContain("Limpeza");
       expect(txt).not.toMatch(/\b(TOLERÁVEL|MODERADO|SUBSTANCIAL|INTOLERÁVEL)\b/);
       expect(txt).not.toMatch(/até (30|90|180) dias|até 1 ano/i);
     } finally {

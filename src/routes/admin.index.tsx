@@ -1,4 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
+import {
+  agruparGruposPequenos,
+  ehGrupoAgrupado,
+  ROTULO_DEMAIS_FUNCOES,
+  ROTULO_DEMAIS_SETORES,
+} from "@/lib/agrupamento-sigilo";
 import { useEffect, useMemo, useState } from "react";
 import {
   Building2,
@@ -68,7 +74,12 @@ export const Route = createFileRoute("/admin/")({
 const ALL = "__all__";
 
 function Dashboard() {
-  const { dados, carregando, erro: erroPainel, recarregar: recarregarPainel } = usePainelAdminDados();
+  const {
+    dados,
+    carregando,
+    erro: erroPainel,
+    recarregar: recarregarPainel,
+  } = usePainelAdminDados();
   const respostas = dados?.respostas ?? [];
   const empresas = dados?.empresas ?? [];
   const campanhas = dados?.campanhas ?? [];
@@ -98,10 +109,7 @@ function Dashboard() {
   }, []);
 
   const resumosSel = useMemo(
-    () =>
-      empresaSel === ALL
-        ? resumos
-        : resumos.filter((r) => r.empresa.codigo === empresaSel),
+    () => (empresaSel === ALL ? resumos : resumos.filter((r) => r.empresa.codigo === empresaSel)),
     [resumos, empresaSel],
   );
 
@@ -180,9 +188,7 @@ function Dashboard() {
       const scores = filtradas
         .map((r) => dimensionRiskScoreOuNulo(d, r.answers))
         .filter((v): v is number => v !== null);
-      const avg = scores.length
-        ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length)
-        : 0;
+      const avg = scores.length ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length) : 0;
       const r = triagemDaDimensao(d, avg);
       return {
         name: d.title.split(" ")[0],
@@ -223,11 +229,14 @@ function Dashboard() {
       }
       return out.sort((a, b) => b.media - a.media);
     }
-    return agregarPor(filtradas, dimensoes, (r) => r.setor || "(sem setor)");
+    return agregarPor(filtradas, dimensoes, (r) => r.setor || "(sem setor)", ROTULO_DEMAIS_SETORES);
   }, [modoAgregado, resumosSel, setorSel, filtradas, dimensoes]);
 
   const porFuncao = useMemo(
-    () => (modoAgregado ? [] : agregarPor(filtradas, dimensoes, (r) => r.cargo || "(sem função)")),
+    () =>
+      modoAgregado
+        ? []
+        : agregarPor(filtradas, dimensoes, (r) => r.cargo || "(sem função)", ROTULO_DEMAIS_FUNCOES),
     [modoAgregado, filtradas, dimensoes],
   );
 
@@ -586,11 +595,14 @@ function Dashboard() {
               </span>
             ) : null}
           </div>
-          {(!modoAgregado && filtradas.length === 0) || (modoAgregado && dimChart.every((d) => d.score === 0)) ? (
+          {(!modoAgregado && filtradas.length === 0) ||
+          (modoAgregado && dimChart.every((d) => d.score === 0)) ? (
             <p className="text-sm text-muted-foreground py-12 text-center">
               Sem respostas para o filtro selecionado.
             </p>
-          ) : (setorSel !== ALL || funcaoSel !== ALL) && !modoAgregado && gesAvaliacaoQualitativa(filtradas.length) ? (
+          ) : (setorSel !== ALL || funcaoSel !== ALL) &&
+            !modoAgregado &&
+            gesAvaliacaoQualitativa(filtradas.length) ? (
             <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded p-4 text-center">
               O filtro selecionado isola menos de 3 respostas. Resultados quantitativos suprimidos
               para impedir identificação indireta.
@@ -705,6 +717,7 @@ function agregarPor(
   respostas: Resposta[],
   dimensoes: Dimension[],
   pickKey: (r: Resposta) => string,
+  rotuloAgrupados: string,
 ): LinhaAgregada[] {
   const buckets = new Map<string, Resposta[]>();
   respostas.forEach((r) => {
@@ -713,7 +726,8 @@ function agregarPor(
     buckets.get(k)!.push(r);
   });
   const linhas: LinhaAgregada[] = [];
-  buckets.forEach((arr, chave) => {
+  // Grupos com menos de 3 respostas são somados em "Demais … agrupados".
+  agruparGruposPequenos(buckets, rotuloAgrupados).forEach(({ chave, itens: arr }) => {
     const porDim = dimensoes.map((d) => {
       const scores = arr
         .map((r) => dimensionRiskScoreOuNulo(d, r.answers))
@@ -728,7 +742,10 @@ function agregarPor(
       : 0;
     linhas.push({ chave, n: arr.length, media, porDim });
   });
-  return linhas.sort((a, b) => b.media - a.media);
+  return linhas.sort(
+    (a, b) =>
+      Number(ehGrupoAgrupado(a.chave)) - Number(ehGrupoAgrupado(b.chave)) || b.media - a.media,
+  );
 }
 
 function BreakdownCard({
