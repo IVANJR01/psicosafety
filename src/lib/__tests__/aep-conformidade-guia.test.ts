@@ -173,12 +173,11 @@ describe("PDF do AEP conforme o Guia MTE", () => {
   it("traz classificação provisória, conteúdo mínimo e base normativa correta", async () => {
     const t = await textoDoPdf();
     expect(t).toContain("INVENTÁRIO PRELIMINAR DE RISCOS E SUBSÍDIOS AO PGR");
-    expect(t).toContain("P4 × S4 = 16 — INTOLERÁVEL");
-    expect(t).toContain("PROVISÓRIA — confirmar em campo.");
+    expect(t).toContain("P4 × S4 = 16 INTOLERÁVEL");
+    expect(t).toContain("Toda classificação abaixo é PROVISÓRIA");
     expect(t).toContain("Conteúdo mínimo do inventário de riscos (NR-01, subitem 1.5.7.3.2)");
     expect(t).toContain("PLANO DE AÇÃO PRELIMINAR");
-    expect(t).toContain("(provisória)");
-    expect(t).toContain("Portaria MTE nº 1.419, de 27 de agosto de 2024");
+    expect(t).toContain("Portaria MTE nº 1.419/2024");
     // Fator do Guia sem pergunta no instrumento é citado pelo nome.
     expect(t).toContain("Fatores do Guia MTE sem pergunta respondida nesta coleta");
     expect(t).toContain("Trabalho remoto e isolado");
@@ -190,7 +189,7 @@ describe("PDF do AEP conforme o Guia MTE", () => {
     expect(t).not.toContain("Manual MTE 2026");
     expect(t).not.toContain("Nº Trab.");
     // GES < 3 respostas continua sem P, S ou P×S.
-    expect(t).toContain("Sem P, S ou escore quantitativo atribuído.");
+    expect(t).toContain("Avaliação qualitativa em campo, sem P × S");
   });
 });
 

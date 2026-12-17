@@ -15,8 +15,22 @@ const versoes: VersaoExport[] = [
 ];
 
 const dims: DimensaoExport[] = [
-  { id: "d-org", slug: "organizacao", titulo: "Organização", ordem: 2, ativo: true, versao_id: "v1" },
-  { id: "d-dem", slug: "demandas", titulo: "Exigências laborais", ordem: 1, ativo: true, versao_id: null },
+  {
+    id: "d-org",
+    slug: "organizacao",
+    titulo: "Organização",
+    ordem: 2,
+    ativo: true,
+    versao_id: "v1",
+  },
+  {
+    id: "d-dem",
+    slug: "demandas",
+    titulo: "Exigências laborais",
+    ordem: 1,
+    ativo: true,
+    versao_id: null,
+  },
 ];
 
 const pergs: PerguntaExport[] = [

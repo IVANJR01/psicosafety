@@ -386,7 +386,10 @@ describe("segurança e atomicidade: excluirRespostaExcepcionalAdmin e RLS", () =
 
   it("8. ausência de acesso direto indevido a `respostas` nas rotas/componentes e cobertura na proposta RLS", () => {
     const rootDir = path.resolve(__dirname, "..", "..", "..");
-    const checkDirs = [path.join(rootDir, "src", "routes"), path.join(rootDir, "src", "components")];
+    const checkDirs = [
+      path.join(rootDir, "src", "routes"),
+      path.join(rootDir, "src", "components"),
+    ];
 
     const offending: string[] = [];
     for (const dir of checkDirs) {

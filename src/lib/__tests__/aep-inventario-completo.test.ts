@@ -96,7 +96,11 @@ async function gerar(ds: ReturnType<typeof montar>, arquivo?: string) {
 
 const ASSEDIO = "Assédio de qualquer natureza no trabalho";
 const SOBRECARGA = "Excesso de demandas no trabalho (sobrecarga)";
-const doGes = (linhas: string[][], ges: string) => linhas.filter((l) => l[0].includes(ges));
+/** O nome do GES só vem na primeira linha dele; as seguintes herdam. */
+const doGes = (linhas: string[][], ges: string) => {
+  let atual = "";
+  return linhas.filter((l) => (atual = l[0] || atual).includes(ges));
+};
 
 describe("inventário e plano trazem todos os fatores do GES", () => {
   const ds = montar(
@@ -197,7 +201,7 @@ describe("domínio sem nenhuma resposta", () => {
 
   it("medida de risco TOLERÁVEL é a do fator da linha, não um texto fixo", async () => {
     const { plano } = await gerar(ds);
-    const demais = plano.find((l) => l[0].includes("Demais") && l[1] === SOBRECARGA)!;
+    const demais = doGes(plano, "Demais").find((l) => l[1] === SOBRECARGA)!;
     expect(demais[2]).toContain("jornada");
     expect(plano.flat().join(" ")).not.toContain("Verificar autonomia e organização da atividade");
   });
