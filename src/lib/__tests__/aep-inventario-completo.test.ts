@@ -190,7 +190,7 @@ describe("domínio sem nenhuma resposta", () => {
     const { texto } = await gerar(ds, process.env.AEP_PDF_EXEMPLO);
     const aviso = texto.indexOf(`não medido nesta coleta: ${titulo}`);
     expect(aviso).toBeGreaterThan(0);
-    expect(aviso).toBeLessThan(texto.indexOf("INTRODUÇÃO"));
+    expect(aviso).toBeLessThan(texto.indexOf("INVENTÁRIO PRELIMINAR"));
     expect(texto).toContain("(19 itens respondidos)");
   });
 

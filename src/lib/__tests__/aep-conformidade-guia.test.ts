@@ -175,7 +175,9 @@ describe("PDF do AEP conforme o Guia MTE", () => {
     expect(t).toContain("INVENTÁRIO PRELIMINAR DE RISCOS E SUBSÍDIOS AO PGR");
     expect(t).toContain("P4 × S4 = 16 INTOLERÁVEL");
     expect(t).toContain("Toda classificação abaixo é PROVISÓRIA");
-    expect(t).toContain("Conteúdo mínimo do inventário de riscos (NR-01, subitem 1.5.7.3.2)");
+    // Só o exigido: plano com responsável e acompanhamento (NR-01, 1.5.5.2.2).
+    expect(t).toContain("Responsável");
+    expect(t).toContain("Como conferir");
     expect(t).toContain("PLANO DE AÇÃO PRELIMINAR");
     expect(t).toContain("Portaria MTE nº 1.419/2024");
     // Fator do Guia sem pergunta no instrumento é citado pelo nome.
@@ -184,7 +186,7 @@ describe("PDF do AEP conforme o Guia MTE", () => {
     expect(t).toContain("revista em até 2 anos");
     expect(t).not.toContain("ciclo anual");
     // Relatório enxuto: sem sumário, ranking repetido e anexos I e II.
-    expect(t).not.toMatch(/SUMÁRIO|CONCLUSÕES E RECOMENDAÇÕES PRELIMINARES|Anexo I/);
+    expect(t).not.toMatch(/SUMÁRIO|INTRODUÇÃO|RESULTADO DA AVALIAÇÃO|CONCLUSÕES E RECOMENDAÇÕES PRELIMINARES|Anexo I/);
     // Citação sem fonte verificável e coluna que repetia o nº de respostas.
     expect(t).not.toContain("Manual MTE 2026");
     expect(t).not.toContain("Nº Trab.");
