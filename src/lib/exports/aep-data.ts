@@ -302,6 +302,11 @@ export type LinhaSetorAep = {
    */
   fatorPrincipal: LinhaFator | null;
   riscoMaior: ClassRisco | null; // maior risco do setor (null = pendente)
+  /**
+   * Preenchido no grupo "Demais setores agrupados": os GES com menos de 3
+   * respostas que foram somados para ter resultado sem identificar ninguém.
+   */
+  agrupados?: Array<{ ges: string | null; setor: string; label: string }>;
 };
 
 // ----- Texto interpretativo automático (genérico, por nível) -----
@@ -784,6 +789,9 @@ export function dominiosNaoContemplados(
 /** Abaixo disto o resultado de um GES reflete poucas pessoas. */
 export const MIN_RESPOSTAS_REPRESENTATIVAS = 3;
 
+/** Rótulo do grupo que soma os GES com menos de 3 respostas. */
+export const ROTULO_DEMAIS_SETORES = "Demais setores agrupados";
+
 /**
  * GES com menos de 3 respondentes: o resultado do grupo é atribuível à
  * pessoa. O relatório não imprime percentual, P, S, faixa nem ranking desses
@@ -1229,7 +1237,10 @@ export type AepDataset = {
 };
 
 export function assertAgrupamentoGesAplicado(data: AepDataset): void {
-  const linhas = data.setores ?? [];
+  // O grupo "Demais setores agrupados" não é um GES: confere os GES que o compõem.
+  const linhas = (data.setores ?? []).flatMap((s) =>
+    s.agrupados ? s.agrupados.map((a) => ({ ...s, ges: a.ges, label: a.label })) : [s],
+  );
   if (linhas.length === 0) return;
   const semGesOuRotulo = linhas.some((s) => !s.ges || !/^GES\s+/i.test(s.label));
   const gesVistos = new Set<string>();
@@ -1449,9 +1460,51 @@ export function buildAepDataset(opts: {
     b.setoresNomes.add(setor);
     b.items.push(r);
   });
+  // GES com menos de 3 respostas têm resultado atribuível à pessoa. Em vez de
+  // omiti-los, somam-se num grupo "Demais setores agrupados" quando são 2 ou
+  // mais e juntos têm 3 ou mais respostas (decisão do responsável técnico,
+  // dez/2026; Guia MTE, p. 10: manter o anonimato). Um único GES pequeno, ou
+  // pequenos que somados não chegam a 3, seguem em avaliação qualitativa.
+  type Descritor = { b: Bucket; setorJoin: string; label: string };
+  const descritores: Descritor[] = [...buckets.values()].map((b) => {
+    const gesFmt = formatGes(b.ges);
+    const setoresCadastrados =
+      agruparPorGes && gesFmt
+        ? (setoresPorGesFormatado.get(gesFmt) ?? [...b.setoresNomes])
+        : [...b.setoresNomes];
+    const setorJoin = [...new Set([...setoresCadastrados, ...b.setoresNomes])]
+      .sort((x, y) => x.localeCompare(y, "pt-BR"))
+      .join(" / ");
+    return { b, setorJoin, label: formatSetorLabel(setorJoin, b.ges) };
+  });
+  const pequenosPorEmpresa = new Map<string, Descritor[]>();
+  descritores
+    .filter((d) => gesAvaliacaoQualitativa(d.b.items.length))
+    .forEach((d) => {
+      const k = d.b.codigoEmpresa.toLowerCase();
+      pequenosPorEmpresa.set(k, [...(pequenosPorEmpresa.get(k) ?? []), d]);
+    });
+  const agrupaveis = new Set<Descritor>();
+  const gruposDemais: Descritor[][] = [];
+  pequenosPorEmpresa.forEach((lista) => {
+    const total = lista.reduce((n, d) => n + d.b.items.length, 0);
+    if (lista.length >= 2 && !gesAvaliacaoQualitativa(total)) {
+      lista.forEach((d) => agrupaveis.add(d));
+      gruposDemais.push(lista);
+    }
+  });
+
   const setores: LinhaSetorAep[] = [];
-  buckets.forEach((b) => {
-    const arr = b.items;
+  const montarLinha = (
+    arr: Resposta[],
+    meta: {
+      setor: string;
+      ges: string | null;
+      label: string;
+      codigoEmpresa: string;
+      agrupados?: LinhaSetorAep["agrupados"];
+    },
+  ) => {
     const fatores: LinhaFator[] = dims.map((d) => {
       const scores = arr
         .map((r) => dimensionRiskScoreOuNulo(d, r.answers))
@@ -1497,29 +1550,49 @@ export function buildAepDataset(opts: {
     const funcoes: FuncaoAgg[] = [...funcMap.entries()]
       .map(([funcao, n]) => ({ funcao, n }))
       .sort((a, b2) => b2.n - a.n);
-    // Quando agrupado por GES, exibir TODOS os setores cadastrados naquele GES,
-    // mesmo os sem resposta neste ciclo. O GES é avaliado como um todo.
-    const gesFmt = formatGes(b.ges);
-    const setoresCadastrados =
-      agruparPorGes && gesFmt
-        ? (setoresPorGesFormatado.get(gesFmt) ?? [...b.setoresNomes])
-        : [...b.setoresNomes];
-    const setorJoin = [...new Set([...setoresCadastrados, ...b.setoresNomes])]
-      .sort((x, y) => x.localeCompare(y, "pt-BR"))
-      .join(" / ");
     setores.push({
-      setor: setorJoin,
-      ges: b.ges,
-      label: formatSetorLabel(setorJoin, b.ges),
-      codigoEmpresa: b.codigoEmpresa,
+      setor: meta.setor,
+      ges: meta.ges,
+      label: meta.label,
+      codigoEmpresa: meta.codigoEmpresa,
       n: arr.length,
       funcoes,
       fatores,
       fatorPrincipal,
       riscoMaior,
+      ...(meta.agrupados ? { agrupados: meta.agrupados } : {}),
     });
+  };
+  // Quando agrupado por GES, o rótulo traz TODOS os setores cadastrados no
+  // GES, mesmo os sem resposta neste ciclo: o GES é avaliado como um todo.
+  descritores
+    .filter((d) => !agrupaveis.has(d))
+    .forEach((d) =>
+      montarLinha(d.b.items, {
+        setor: d.setorJoin,
+        ges: d.b.ges,
+        label: d.label,
+        codigoEmpresa: d.b.codigoEmpresa,
+      }),
+    );
+  gruposDemais.forEach((lista) => {
+    const ordenada = [...lista].sort((a, b2) =>
+      a.label.localeCompare(b2.label, "pt-BR", { numeric: true }),
+    );
+    montarLinha(
+      ordenada.flatMap((d) => d.b.items),
+      {
+        setor: ordenada.map((d) => d.setorJoin).join(" / "),
+        ges: null,
+        label: `${ROTULO_DEMAIS_SETORES}: ${ordenada.map((d) => d.label).join("; ")}`,
+        codigoEmpresa: ordenada[0].b.codigoEmpresa,
+        agrupados: ordenada.map((d) => ({ ges: d.b.ges, setor: d.setorJoin, label: d.label })),
+      },
+    );
   });
   setores.sort((a, b) => {
+    // O grupo "Demais setores agrupados" vai por último.
+    if (!!a.agrupados !== !!b.agrupados) return a.agrupados ? 1 : -1;
     const ga = Number(String(a.ges ?? "").replace(/\D/g, ""));
     const gb = Number(String(b.ges ?? "").replace(/\D/g, ""));
     if (Number.isFinite(ga) && Number.isFinite(gb) && ga !== gb) return ga - gb;

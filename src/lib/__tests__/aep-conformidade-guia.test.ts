@@ -3,7 +3,9 @@ import * as pdfLoader from "@/lib/pdf-loader";
 import { DIMENSIONS } from "@/lib/copsoq";
 import { gerarRelatorioAEPpdf, ordenarMedidasOrganizacionaisPrimeiro } from "@/lib/exports/aep-pdf";
 import {
+  assertAgrupamentoGesAplicado,
   buildAepDataset,
+  ROTULO_DEMAIS_SETORES,
   classificacaoProvisoria,
   conteudoMinimoInventario,
   dominiosDoInstrumentoPorFator,
@@ -177,5 +179,71 @@ describe("PDF do AEP conforme o Guia MTE", () => {
     expect(t).not.toContain("Nº Trab.");
     // GES < 3 respostas continua sem P, S ou P×S.
     expect(t).toContain("Sem P, S ou escore quantitativo atribuído.");
+  });
+});
+
+describe("GES com menos de 3 respostas: grupo 'Demais setores agrupados'", () => {
+  const gesMap = (setores: string[]) =>
+    Object.fromEntries(
+      setores.map((s, i) => [gesMapKey("FIC", s), String(i + 1).padStart(2, "0")]),
+    );
+  const montar = (grupos: Array<[string, number]>) => {
+    const nomes = grupos.map(([s]) => s);
+    return buildAepDataset({
+      empresa: null,
+      empresaNome: "Empresa Fictícia",
+      setorFiltro: "",
+      campanhaNome: "",
+      responsavelTecnico: "",
+      respostas: grupos.flatMap(([s, n]) => respostas(s, n, { demandas: 3 })),
+      agruparPorGes: true,
+      gesPorSetor: gesMap(nomes),
+      gesCadastrados: nomes.map((s, i) => ({
+        codigoEmpresa: "FIC",
+        setor: s,
+        ges: String(i + 1).padStart(2, "0"),
+      })),
+      dimensoes: DIMENSIONS,
+    });
+  };
+
+  it("soma os GES pequenos num grupo com resultado e P × S provisório", () => {
+    const ds = montar([
+      ["Administrativo", 2],
+      ["Costura", 18],
+      ["Separação", 2],
+      ["Loja", 1],
+      ["Limpeza", 2],
+    ]);
+    expect(ds.setores.map((s) => s.n)).toEqual([18, 7]);
+    const demais = ds.setores[1];
+    expect(demais.label.startsWith(ROTULO_DEMAIS_SETORES)).toBe(true);
+    expect(demais.agrupados?.map((a) => a.setor)).toEqual([
+      "Administrativo",
+      "Separação",
+      "Loja",
+      "Limpeza",
+    ]);
+    expect(classificacaoProvisoria(demais.fatorPrincipal!)).not.toBeNull();
+    // A guarda de agrupamento por GES aceita o grupo (confere os GES que o compõem).
+    expect(() => assertAgrupamentoGesAplicado(ds)).not.toThrow();
+  });
+
+  it("um único GES pequeno não é agrupado: segue em avaliação qualitativa", () => {
+    const ds = montar([
+      ["Costura", 18],
+      ["Loja", 2],
+    ]);
+    expect(ds.setores.find((s) => s.setor === "Loja")?.n).toBe(2);
+    expect(ds.setores.some((s) => s.agrupados)).toBe(false);
+  });
+
+  it("GES pequenos que somados não chegam a 3 respostas não são agrupados", () => {
+    const ds = montar([
+      ["Costura", 18],
+      ["Loja", 1],
+      ["Limpeza", 1],
+    ]);
+    expect(ds.setores.some((s) => s.agrupados)).toBe(false);
   });
 });

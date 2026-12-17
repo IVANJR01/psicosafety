@@ -31,6 +31,7 @@ import {
   notaAmostraReduzida,
   rotuloProbabilidade,
   classificacaoProvisoria,
+  ROTULO_DEMAIS_SETORES,
   conteudoMinimoInventario,
   dominiosDoInstrumentoPorFator,
   NAO_CONTEMPLADO,
@@ -408,6 +409,8 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
     const gesRepFormatados = new Set(
       data.setores
         .filter((s) => !gesAvaliacaoQualitativa(s.n))
+        // GES somados no grupo "Demais setores agrupados" também têm resultado.
+        .flatMap((s) => (s.agrupados ? s.agrupados.map((a) => ({ ...s, ...a })) : [s]))
         .map((s) =>
           (s.ges
             ? `GES ${String(s.ges)
@@ -525,7 +528,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
     y = (doc as any).lastAutoTable.finalY + 20;
 
     // ============== 02. SUMÁRIO ==============
-    sectionTitle("Sumário");
+    sectionTitle("Sumário", { samePageIfFits: 330 });
     // Espelha as seções realmente emitidas, na ordem em que `sectionTitle` as
     // numera. Ao acrescentar ou remover uma seção, esta lista tem de ser
     // atualizada junto — ela é fixa, não se monta sozinha.
@@ -562,30 +565,17 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
     y = (doc as any).lastAutoTable.finalY + 18;
 
     // ============== 03. INTRODUÇÃO ==============
-    sectionTitle("Introdução");
+    sectionTitle("Introdução", { samePageIfFits: 140 });
     paragraph(
-      "A Avaliação Ergonômica Preliminar (AEP) integra as ações de identificação, reconhecimento e " +
-        "avaliação dos riscos ocupacionais da empresa, conforme determinam a NR-01 (Gerenciamento de " +
-        "Riscos Ocupacionais — GRO/PGR) e a NR-17 (Ergonomia). Esta avaliação fornece subsídios técnicos " +
-        "para a composição do Inventário de Riscos do PGR e, quando indicado, para a realização da " +
-        "Análise Ergonômica do Trabalho (AET) aprofundada.",
-    );
-    paragraph(
-      "Os fatores psicossociais aqui avaliados são tratados como riscos ocupacionais relacionados à " +
-        "organização do trabalho, à gestão e às relações no ambiente laboral. NÃO se trata de diagnóstico " +
-        "clínico individual: o foco é ocupacional, organizacional e preventivo, com linguagem alinhada ao " +
-        "Guia de Fatores de Riscos Psicossociais Relacionados ao Trabalho do MTE.",
-    );
-    callout(
-      "Este relatório não substitui avaliação clínica individual. Os resultados refletem a percepção " +
-        "coletiva dos trabalhadores no momento da aplicação e devem subsidiar decisões de prevenção, " +
-        "controle e mitigação de riscos ocupacionais conforme NR-01.",
-      ACCENT,
+      "Esta Avaliação Ergonômica Preliminar (AEP) identifica e avalia os fatores de risco psicossociais " +
+        "relacionados ao trabalho, conforme a NR-01 (GRO/PGR), a NR-17 e o Guia do MTE, e subsidia o " +
+        "Inventário de Riscos e o Plano de Ação do PGR. Avalia as condições de trabalho, a partir da " +
+        "percepção coletiva e anônima dos trabalhadores; não é diagnóstico clínico individual.",
     );
 
     // ============== 04. METODOLOGIA ==============
     // Mantém na mesma página da Introdução se houver espaço (~200pt necessários)
-    sectionTitle("Metodologia Aplicada", { samePageIfFits: 180 });
+    sectionTitle("Metodologia Aplicada", { samePageIfFits: 160 });
 
     if (opts.contextoReavaliacao) {
       const ctx = opts.contextoReavaliacao;
@@ -618,48 +608,15 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
         "Riscos e o Plano de Ação.",
     );
 
-    subTitle("4.1 Coleta dos dados");
-    paragraph(
-      // O questionário é próprio, estruturado sobre os domínios do COPSOQ III — não
-      // é a versão validada do COPSOQ III nem do COPSOQBR (ver nota em copsoq.ts).
-      `Aplicação de questionário psicossocial próprio (${DIMENSIONS.reduce((n, d) => n + d.questions.length, 0)} itens), estruturado sobre os domínios do COPSOQ III — não se trata da versão validada do COPSOQ III nem do COPSOQBR — aos trabalhadores ` +
-        "participantes, com respostas anônimas e tratamento coletivo. A finalidade é ocupacional " +
-        "e preventiva — o relatório não possui finalidade diagnóstica clínica individual.",
-    );
-
-    subTitle("4.2 Tratamento dos resultados psicossociais");
-    paragraph(
-      "As respostas são consolidadas por domínio do questionário e convertidas em percentual de " +
-        "criticidade, representando a percepção coletiva dos trabalhadores. A Classificação " +
-        "Psicossocial segue as faixas: 0–49% = BAIXO · 50–79% = MÉDIO · 80–100% = ALTO.",
-    );
-
-    subTitle("4.3 Mapeamento técnico ocupacional");
-    paragraph(
-      "O mapeamento de um domínio do questionário para um fator do Guia MTE não é automático: depende da correspondência técnica entre os itens aplicados, as condições reais observadas e o catálogo do Guia. Indicadores exclusivamente descritivos (como Saúde e bem-estar) e domínios com enquadramento pendente permanecem apenas na seção 06.",
-      9.5,
-    );
-
-    subTitle("4.4 Integração ao GRO/PGR");
-    paragraph(
-      "Os achados são integrados ao Inventário de Riscos do PGR pela matriz Probabilidade × Severidade (5×5). " +
-        "O percentual de criticidade (questionário) não equivale à probabilidade de adoecimento: atua apenas como " +
-        "triagem inicial. Conforme a NR-01 (subitem 1.5.4.4.5.3), a Probabilidade (P) definitiva deve considerar as " +
-        "exigências reais da atividade e a eficácia dos controles existentes verificados em campo.",
-      9.5,
-    );
-
-    subTitle("4.5 Inventário de Riscos e Plano de Ação");
-    paragraph(
-      'Cada GES com amostra representativa recebe classificação PROVISÓRIA (P × S) na seção 09 (NR-01, subitem 1.5.7.3.2 "i"), confirmada ou ajustada pelo responsável técnico em campo; prazos e prioridades da seção 10 seguem essa classificação.',
-      9.5,
-    );
-
-    callout(
-      "Questionário = percentual e Classificação Psicossocial (descrição da percepção coletiva). " +
-        "PGR = matriz P × S (nível de risco, provisório até a avaliação em campo), Inventário e Plano de Ação.",
-      ACCENT,
-    );
+    // Questionário próprio, estruturado sobre os domínios do COPSOQ III — não é a
+    // versão validada do COPSOQ III nem do COPSOQBR (ver nota em copsoq.ts).
+    bullets([
+      `Coleta: questionário psicossocial próprio (${DIMENSIONS.reduce((n, d) => n + d.questions.length, 0)} itens), estruturado sobre os domínios do COPSOQ III (não é a versão validada), com respostas anônimas e tratamento coletivo.`,
+      "Resultado do questionário: percentual de criticidade por domínio e Classificação Psicossocial (0–49% BAIXO · 50–79% MÉDIO · 80–100% ALTO), que descreve a percepção coletiva e não é nível de risco.",
+      "Enquadramento: cada domínio só gera perigo quando corresponde tecnicamente a um dos fatores do Guia MTE (Anexo I). Saúde e bem-estar é apenas descritivo.",
+      "Nível de risco: matriz P × S 5×5 (seção 08). P vem da triagem do percentual e S da consequência potencial indicada no Guia. A classificação é PROVISÓRIA (seção 09) até o responsável técnico confirmá-la em campo, considerando a atividade real e os controles existentes (NR-01, subitem 1.5.4.4.5.3).",
+      'Sigilo: GES com menos de 3 respostas são somados no grupo "Demais setores agrupados", para que todos tenham resultado sem identificar ninguém (Guia MTE, p. 10).',
+    ]);
 
     // ---- Fatores lançados no Inventário / Plano por GES ----
     // Saúde e bem-estar (descritivo) e Interface (enquadramento pendente)
@@ -676,11 +633,9 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
     };
 
     // ============== 05. GES / SETORES / FUNÇÕES ==============
-    sectionTitle("Caracterização dos GES / Setores / Funções Avaliadas");
+    sectionTitle("Caracterização dos GES / Setores / Funções Avaliadas", { samePageIfFits: 200 });
     paragraph(
-      "Identificação de todos os Grupos de Exposição Similar (GES) participantes do ciclo. " +
-        "Todos os GES são identificados na tabela abaixo, mas somente os grupos com amostra representativa (>= 3 respostas) recebem apresentação quantitativa e discriminação de funções (respeitadas as regras de sigilo); " +
-        "grupos com menos de 3 respostas constam na tabela direcionados exclusivamente à avaliação qualitativa em campo, com funções, quantidades individuais e escores omitidos para evitar identificação dos respondentes.",
+      'Grupos de Exposição Similar (GES) participantes. Funções com até 3 respostas têm a contagem omitida, e GES com menos de 3 respostas entram no grupo "Demais setores agrupados", para não identificar respondentes.',
     );
 
     if (data.setores.length === 0) {
@@ -781,7 +736,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
     }
 
     // ============== 06. RESULTADO DA AVALIAÇÃO COPSOQBR ==============
-    sectionTitle("Resultado da Avaliação do Questionário Psicossocial");
+    sectionTitle("Resultado da Avaliação do Questionário Psicossocial", { samePageIfFits: 260 });
     paragraph(
       "Os resultados abaixo representam exclusivamente a consolidação dos domínios avaliados pelo " +
         "questionário, com percentual de criticidade e Classificação Psicossocial (faixas: 0–49% = BAIXO · " +
@@ -931,7 +886,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
     }
 
     // ============== 07. CONCLUSÕES E RECOMENDAÇÕES PRELIMINARES ==============
-    sectionTitle("Conclusões e Recomendações Preliminares");
+    sectionTitle("Conclusões e Recomendações Preliminares", { samePageIfFits: 260 });
 
     const classifRankTop: Record<string, number> = { CRÍTICO: 4, ALTO: 3, MÉDIO: 2, BAIXO: 1 };
     // Todos os domínios com respostas, do maior para o menor percentual. O
@@ -1522,7 +1477,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
         // Fundo claro da faixa e texto na cor da faixa: legível também no
         // texto explicativo da célula (o vermelho sólido com texto branco não era).
         d.cell.styles.fillColor = NIVEL5_FILL[faixa];
-        d.cell.styles.textColor = NIVEL5_COR[faixa];
+        d.cell.styles.textColor = [17, 24, 39];
       },
     });
 
@@ -1580,17 +1535,10 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
     if (incluirPlanoAcao) {
       sectionTitle("Plano de Ação Preliminar");
       paragraph(
-        "As medidas abaixo são SUGESTÕES técnicas de verificação em campo, derivadas dos indícios apontados " +
-          "pelo questionário em cada GES. Não são obrigações e não substituem a decisão da empresa: cabe à " +
-          "organização, na devolutiva técnica, escolher as medidas que vai adotar e definir, para cada uma, o " +
-          "responsável formal, a data prevista, a forma de acompanhamento e a evidência esperada (NR-01, item 1.5.5).",
-      );
-      paragraph(
-        "Prazo e prioridade abaixo são PROVISÓRIOS: decorrem da classificação provisória (P × S) da seção 09 e " +
-          "devem ser confirmados após a avaliação em campo. As medidas que modificam a organização do trabalho " +
-          "aparecem primeiro, por terem preferência sobre as intervenções individuais (Guia MTE, p. 15; NR-01, " +
-          'subitens 1.4.1 "g" e 1.5.5.1.2). O plano de ação do PGR deve registrar cronograma, responsáveis e ' +
-          "forma de acompanhamento e aferição dos resultados (NR-01, subitem 1.5.5.2.2).",
+        "Medidas sugeridas por GES, com prazo e prioridade PROVISÓRIOS (decorrem da classificação da seção 09). " +
+          "Medidas que modificam a organização do trabalho vêm antes das individuais (Guia MTE, p. 15; NR-01, " +
+          'subitem 1.4.1 "g"). A empresa escolhe as medidas e registra no plano do PGR cronograma, responsáveis ' +
+          "e forma de acompanhamento e aferição (NR-01, subitem 1.5.5.2.2).",
       );
 
       const ordem: NivelRisco[] = ["Crítico", "Alto", "Médio", "Baixo"];
@@ -1726,7 +1674,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
           .map((s) => formatLabelGes(s.label).replace(/\n/g, " "))
           .join("; ");
         callout(
-          `Providência geral — avaliação qualitativa em campo (grupos com menos de 3 respostas: ${listaPeqPlano}): realizar observação das condições reais de trabalho, análise da atividade, verificação das medidas de controle existentes e escuta protegida com as equipes, sem atribuição de escore individual do questionário nem criação de agrupamento fictício.`,
+          `Providência geral — avaliação qualitativa em campo (grupos com menos de 3 respostas: ${listaPeqPlano}): realizar observação das condições reais de trabalho, análise da atividade, verificação das medidas de controle existentes e escuta protegida com as equipes, sem atribuição de escore individual do questionário.`,
           ACCENT,
         );
       }
@@ -1735,7 +1683,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
     }
 
     // ============== 11. CONCLUSÃO TÉCNICA ==============
-    sectionTitle("Conclusão Técnica");
+    sectionTitle("Conclusão Técnica", { samePageIfFits: 520 });
     const nivelGeral: NivelRisco =
       data.contagemNiveis.Crítico > 0
         ? "Crítico"
@@ -2197,6 +2145,11 @@ function protectWords(s: string): string {
 //   "GES 05 — PACK / EXPEDIÇÃO / SEPARAÇÃO"  →  "GES 05 —\nPACK / EXPEDIÇÃO / SEPARAÇÃO"
 function formatLabelGes(label: string): string {
   if (!label) return "—";
+  // Grupo dos GES com menos de 3 respostas: um GES por linha.
+  if (label.startsWith(`${ROTULO_DEMAIS_SETORES}:`)) {
+    const partes = label.slice(ROTULO_DEMAIS_SETORES.length + 1).split(";");
+    return [ROTULO_DEMAIS_SETORES + ":", ...partes.map((p) => p.trim())].join("\n");
+  }
   const m = label.match(/^(GES\s*\d+)\s*[—\-–]\s*(.+)$/i);
   if (!m) {
     // Sem prefixo GES — ainda assim protege espaços internos
