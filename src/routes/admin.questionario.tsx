@@ -22,6 +22,13 @@ import {
   gerarPdfQuestionario,
   type VersaoExport,
 } from "@/lib/exports/questionario-export";
+import { getUsoVersoesQuestionario } from "@/lib/protecao-respostas.functions";
+import {
+  MSG_QUESTIONARIO_TRAVADO,
+  camposEditaveisPergunta,
+  dimensaoTravada,
+  type UsoVersoes,
+} from "@/lib/protecao-respostas";
 import { toast } from "sonner";
 import { ConfirmDialog } from "@/components/admin/ConfirmDialog";
 import { PageHeader } from "@/components/admin/PageHeader";
@@ -60,6 +67,8 @@ function QuestionarioAdmin() {
   const [opcs, setOpcs] = useState<Opc[]>([]);
   const [versoes, setVersoes] = useState<VersaoExport[]>([]);
   const [exportandoPdf, setExportandoPdf] = useState(false);
+  // null = servidor ainda não confirmou (ou falhou): tudo travado.
+  const [uso, setUso] = useState<UsoVersoes | null>(null);
   const [loading, setLoading] = useState(true);
   const [savingId, setSavingId] = useState<string | null>(null);
   const [openDim, setOpenDim] = useState<Record<string, boolean>>({});
@@ -77,6 +86,20 @@ function QuestionarioAdmin() {
       supabase.from("questionario_opcoes").select("*").order("ordem"),
       supabase.from("questionario_versoes").select("id,codigo,nome,vigente").order("created_at"),
     ]);
+    try {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+      setUso(
+        await getUsoVersoesQuestionario({
+          headers: { Authorization: `Bearer ${session?.access_token ?? ""}` },
+        }),
+      );
+    } catch (err) {
+      console.error("Uso das versões indisponível — edição travada", err);
+      setUso(null);
+      toast.error("Não foi possível conferir se há respostas. A edição das perguntas ficou travada.");
+    }
     if (d.error || p.error || o.error) {
       toast.error("Erro ao carregar questionário");
     } else {
@@ -92,12 +115,17 @@ function QuestionarioAdmin() {
     reload();
   }, []);
 
+  const travada = (dimId: string) => {
+    const d = dims.find((x) => x.id === dimId);
+    return !d || dimensaoTravada(d, uso);
+  };
+
   const saveDim = async (d: Dim) => {
     setSavingId(d.id);
     const { error } = await supabase
       .from("questionario_dimensoes")
       .update({
-        slug: d.slug.trim(),
+        ...(dimensaoTravada(d, uso) ? {} : { slug: d.slug.trim() }),
         titulo: d.titulo.trim(),
         descricao: d.descricao,
         ordem: d.ordem,
@@ -114,14 +142,7 @@ function QuestionarioAdmin() {
     setSavingId(p.id);
     const { error } = await supabase
       .from("questionario_perguntas")
-      .update({
-        codigo: p.codigo.trim(),
-        texto: p.texto.trim(),
-        escala: p.escala,
-        reverse: p.reverse,
-        ordem: p.ordem,
-        ativo: p.ativo,
-      })
+      .update(camposEditaveisPergunta(p, travada(p.dimensao_id)))
       .eq("id", p.id);
     setSavingId(null);
     if (error) return toast.error(error.message);
@@ -130,6 +151,8 @@ function QuestionarioAdmin() {
   };
 
   const saveOpc = async (o: Opc) => {
+    const perg = pergs.find((p) => p.id === o.pergunta_id);
+    if (!perg || travada(perg.dimensao_id)) return toast.error(MSG_QUESTIONARIO_TRAVADO);
     const { error } = await supabase
       .from("questionario_opcoes")
       .update({
@@ -160,6 +183,7 @@ function QuestionarioAdmin() {
   };
 
   const addPerg = async (dimId: string) => {
+    if (travada(dimId)) return toast.error(MSG_QUESTIONARIO_TRAVADO);
     const codigo = prompt("Código único da pergunta (ex.: d5):")?.trim();
     if (!codigo) return;
     const ord =
@@ -196,6 +220,15 @@ function QuestionarioAdmin() {
 
   const removeItem = async () => {
     if (!confirmDel) return;
+    const dimId =
+      confirmDel.kind === "dim"
+        ? confirmDel.id
+        : (pergs.find((p) => p.id === confirmDel.id)?.dimensao_id ?? "");
+    if (travada(dimId)) {
+      setConfirmDel(null);
+      toast.error(MSG_QUESTIONARIO_TRAVADO);
+      return;
+    }
     const table = confirmDel.kind === "dim" ? "questionario_dimensoes" : "questionario_perguntas";
     const { error } = await supabase.from(table).delete().eq("id", confirmDel.id);
     setConfirmDel(null);
@@ -242,8 +275,8 @@ function QuestionarioAdmin() {
         description={
           <>
             Edite dimensões, perguntas e escalas do questionário psicossocial — as mudanças refletem
-            imediatamente no link público. Atenção: alterar <strong>código</strong> de uma pergunta
-            quebra a comparação com respostas antigas.
+            imediatamente no link público. Versão que já tem respostas fica <strong>protegida</strong>
+            : só dá para ativar, desativar e reordenar.
           </>
         }
         actions={
@@ -275,6 +308,7 @@ function QuestionarioAdmin() {
           .filter((p) => p.dimensao_id === d.id)
           .sort((a, b) => a.ordem - b.ordem);
         const open = openDim[d.id] ?? true;
+        const trava = dimensaoTravada(d, uso);
         return (
           <Card key={d.id} className="overflow-hidden">
             <CardHeader className="bg-secondary/40">
@@ -353,6 +387,8 @@ function QuestionarioAdmin() {
                       size="sm"
                       variant="ghost"
                       className="text-destructive"
+                      disabled={trava}
+                      aria-label="Remover dimensão"
                       onClick={() => setConfirmDel({ kind: "dim", id: d.id, nome: d.titulo })}
                     >
                       <Trash2 className="h-3.5 w-3.5" />
@@ -363,6 +399,13 @@ function QuestionarioAdmin() {
             </CardHeader>
             {open && (
               <CardContent className="pt-4 space-y-3">
+                {trava && (
+                  <p className="rounded-md border bg-secondary/40 px-3 py-2 text-sm">
+                    {uso
+                      ? MSG_QUESTIONARIO_TRAVADO
+                      : "Conferindo se há respostas. Edição travada até a confirmação."}
+                  </p>
+                )}
                 {dimPergs.length === 0 && (
                   <p className="text-sm text-muted-foreground italic">
                     Sem perguntas nesta dimensão.
@@ -380,6 +423,7 @@ function QuestionarioAdmin() {
                         </Badge>
                         <Textarea
                           value={p.texto}
+                          disabled={trava}
                           onChange={(e) =>
                             setPergs(
                               pergs.map((x) =>
@@ -397,6 +441,7 @@ function QuestionarioAdmin() {
                           <Input
                             className="h-8 w-24 font-mono"
                             value={p.codigo}
+                            disabled={trava}
                             onChange={(e) =>
                               setPergs(
                                 pergs.map((x) =>
@@ -410,6 +455,7 @@ function QuestionarioAdmin() {
                           <Label className="text-xs">Escala</Label>
                           <Select
                             value={p.escala}
+                            disabled={trava}
                             onValueChange={(v) =>
                               setPergs(
                                 pergs.map((x) =>
@@ -432,6 +478,7 @@ function QuestionarioAdmin() {
                           <Label className="text-xs">Inverter (alto = bom)</Label>
                           <Switch
                             checked={p.reverse}
+                            disabled={trava}
                             onCheckedChange={(v) =>
                               setPergs(pergs.map((x) => (x.id === p.id ? { ...x, reverse: v } : x)))
                             }
@@ -479,6 +526,8 @@ function QuestionarioAdmin() {
                             size="sm"
                             variant="ghost"
                             className="text-destructive"
+                            disabled={trava}
+                            aria-label="Remover pergunta"
                             onClick={() =>
                               setConfirmDel({ kind: "perg", id: p.id, nome: p.codigo })
                             }
@@ -498,6 +547,7 @@ function QuestionarioAdmin() {
                               <Button
                                 size="sm"
                                 variant="outline"
+                                disabled={trava}
                                 onClick={() => addOpcsForCustom(p.id)}
                               >
                                 <Plus className="h-3.5 w-3.5 mr-1" /> Criar 5 opções
@@ -512,6 +562,7 @@ function QuestionarioAdmin() {
                                 max={5}
                                 className="h-8 w-16"
                                 value={o.valor}
+                                disabled={trava}
                                 onChange={(e) =>
                                   setOpcs(
                                     opcs.map((x) =>
@@ -523,6 +574,7 @@ function QuestionarioAdmin() {
                               <Input
                                 className="h-8 flex-1"
                                 value={o.rotulo}
+                                disabled={trava}
                                 onChange={(e) =>
                                   setOpcs(
                                     opcs.map((x) =>
@@ -531,7 +583,13 @@ function QuestionarioAdmin() {
                                   )
                                 }
                               />
-                              <Button size="sm" variant="outline" onClick={() => saveOpc(o)}>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                disabled={trava}
+                                aria-label="Salvar opção"
+                                onClick={() => saveOpc(o)}
+                              >
                                 <Save className="h-3.5 w-3.5" />
                               </Button>
                             </div>
@@ -542,7 +600,12 @@ function QuestionarioAdmin() {
                   );
                 })}
                 <div className="pt-2">
-                  <Button size="sm" variant="outline" onClick={() => addPerg(d.id)}>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={trava}
+                    onClick={() => addPerg(d.id)}
+                  >
                     <Plus className="h-4 w-4 mr-1" /> Adicionar pergunta
                   </Button>
                 </div>

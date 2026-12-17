@@ -47,6 +47,7 @@ import {
 import { gerarPgrPdf, gerarPgrPdfGerencial } from "@/lib/pgr-pdf";
 import { type Resposta } from "@/lib/storage";
 import { usePainelAdminDados } from "@/lib/use-painel-admin";
+import { baixarCsvRespostas } from "@/lib/protecao-respostas";
 import {
   listCampaignSectors,
   aplicarVigenciaReavaliacao,
@@ -941,6 +942,43 @@ function Relatorio() {
               </>
             )}
           </Button>
+          {podeVerQualitativoSst && (
+            <Button
+              variant="outline"
+              disabled={respostas.length === 0}
+              onClick={() => {
+                // Cópia de segurança: todas as respostas da empresa, sem os
+                // demais filtros da tela nem a substituição por reavaliação.
+                const empresaId = empresas.find((e) => e.codigo === empresaSel)?.id;
+                const copia =
+                  empresaSel === ALL
+                    ? respostas
+                    : respostas.filter(
+                        (r) =>
+                          r.codigoEmpresa === empresaSel ||
+                          (!!empresaId && r.empresaId === empresaId),
+                      );
+                if (copia.length === 0) {
+                  toast.error("Esta empresa não tem respostas para baixar.");
+                  return;
+                }
+                if (
+                  !confirm(
+                    `Baixar ${copia.length} resposta(s)?\n\nO arquivo é SIGILOSO: traz setor, função e respostas individuais. Não envie à empresa nem às lideranças.`,
+                  )
+                )
+                  return;
+                const dia = new Date().toISOString().slice(0, 10);
+                baixarCsvRespostas(
+                  copia,
+                  `respostas-${empresaSel === ALL ? "todas" : empresaSel}-${dia}.csv`,
+                );
+                toast.success(`${copia.length} resposta(s) no arquivo`);
+              }}
+            >
+              <Download className="h-4 w-4 mr-1.5" /> Baixar respostas
+            </Button>
+          )}
         </div>
       </div>
 
