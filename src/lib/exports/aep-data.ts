@@ -9,6 +9,7 @@ import {
   DOMINIOS_REFERENCIA,
   dimensionRiskScoreOuNulo,
   indicadoresComplementaresDoQuestionario,
+  perguntasIndicadorPrincipal,
   type Dimension,
   type IndicadorComplementarQuestionario,
 } from "@/lib/copsoq";
@@ -639,7 +640,7 @@ export const MTE_MAPA: MteFator[] = [
  * literais. Nada fora da lista vai para a coluna Perigo.
  *
  * Saúde e bem-estar NÃO entra: mede desfecho (estresse, esgotamento, sono),
- * não condição de trabalho. É resultado descritivo do questionário (seção 06)
+ * não condição de trabalho. É resultado descritivo do questionário (seção 05)
  * e não gera linha de inventário nem de plano (decisão do responsável técnico,
  * que substitui a classificação provisória P × S4 adotada antes).
  */
@@ -671,7 +672,7 @@ export { ITENS_INTERFACE_SOBRECARGA, itensInterfaceCorrespondentes };
 
 /**
  * Para cada um dos 13 fatores do Guia, os domínios DO QUESTIONÁRIO APLICADO
- * que podem enquadrá-lo (Anexo I). Fator sem domínio no instrumento aparece
+ * que podem enquadrá-lo. Fator sem domínio no instrumento aparece
  * como não contemplado, em vez de um nome genérico que não existe no
  * questionário. Interface só conta se tiver os itens aprovados.
  */
@@ -808,7 +809,7 @@ export function gesAvaliacaoQualitativa(nRespostas: number): boolean {
 export const MAX_FUNCAO_SUPRIMIDA = 3;
 
 export type ResultadoSupressaoFuncoes = {
-  /** Linhas prontas para exibição na coluna "Funções avaliadas" da Seção 05. */
+  /** Linhas prontas para exibição na coluna "Funções avaliadas" da Seção 04. */
   linhasExibicao: string[];
   /** Nomes de função seguros para exibição (sem identificar subgrupos <= 3). */
   nomesVisiveis: string[];
@@ -907,6 +908,8 @@ export type ItemConteudoMinimo = {
 
 export function conteudoMinimoInventario(opts: {
   temControlesInformados: boolean;
+  /** O cadastro traz quantos trabalhadores há em cada GES (Manual GRO/PGR, p. 92). */
+  temTotalPorGes?: boolean;
 }): ItemConteudoMinimo[] {
   return [
     {
@@ -919,32 +922,34 @@ export function conteudoMinimoInventario(opts: {
       item: "b",
       conteudo: "Caracterização das atividades",
       situacao: "Parcial",
-      onde: "GES e funções na seção 05. Descrever a atividade real em campo (Guia MTE, p. 11).",
+      onde: "GES e funções na seção 04. Descrever a atividade real em campo (Guia MTE, p. 11).",
     },
     {
       item: "c",
       conteudo: "Descrição dos perigos, com fontes e/ou circunstâncias",
       situacao: "Parcial",
-      onde: "Fator do Guia MTE e indício do questionário na seção 09. Identificar fontes e circunstâncias em campo.",
+      onde: "Fator do Guia MTE e indício do questionário na seção 07. Identificar fontes e circunstâncias em campo.",
     },
     {
       item: "d",
       conteudo: "Possíveis lesões ou agravos à saúde",
       situacao: "Atendido",
-      onde: "Seção 09, conforme a listagem do Guia MTE.",
+      onde: "Seção 07, conforme a listagem do Guia MTE.",
     },
     {
       item: "e",
       conteudo: "Grupos de trabalhadores expostos",
-      situacao: "Atendido",
-      onde: "GES nas seções 05 e 09.",
+      situacao: opts.temTotalPorGes ? "Atendido" : "Parcial",
+      onde: opts.temTotalPorGes
+        ? "GES nas seções 04 e 07."
+        : "GES nas seções 04 e 07. Falta informar quantos trabalhadores há em cada GES (Manual GRO/PGR, p. 92).",
     },
     {
       item: "f",
       conteudo: "Medidas de prevenção implementadas",
       situacao: opts.temControlesInformados ? "Parcial" : "Pendente",
       onde: opts.temControlesInformados
-        ? "Controles informados pela empresa na seção 09. Confirmar implementação e eficácia em campo."
+        ? "Controles informados pela empresa na seção 07. Confirmar implementação e eficácia em campo."
         : "Nenhum controle informado. Verificar em campo e registrar.",
     },
     {
@@ -956,14 +961,14 @@ export function conteudoMinimoInventario(opts: {
     {
       item: "h",
       conteudo: "Resultados da avaliação de ergonomia (NR-17)",
-      situacao: "Atendido",
-      onde: "Esta AEP (NR-17, subitem 17.3.1).",
+      situacao: "Parcial",
+      onde: "Esta AEP cobre só os fatores psicossociais. Mobiliário, máquinas, cargas e conforto (NR-17) precisam de avaliação própria.",
     },
     {
       item: "i",
       conteudo: "Avaliação dos riscos, incluindo a classificação para o plano de ação",
       situacao: "Provisório",
-      onde: "Classificação P × S provisória na seção 09, a confirmar em campo.",
+      onde: "Classificação P × S provisória na seção 07, a confirmar em campo.",
     },
   ];
 }
@@ -971,15 +976,103 @@ export function conteudoMinimoInventario(opts: {
 export function textoClassificacaoProvisoria(f: LinhaFator): string | null {
   const c = classificacaoProvisoria(f);
   if (!c) return null;
+  // Percentual de comportamentos ofensivos por GES não é impresso: comparado
+  // com o resultado geral, indicaria de qual setor veio o relato.
+  const origem =
+    dimensaoCanonica(f.dim.id) === "ofensivos"
+      ? "percentual omitido por sigilo"
+      : `${Math.round(f.scorePct)}%`;
   return (
     `P${c.p} × S${c.s} = ${c.valor} — ${c.faixa}\n` +
-    `${MARCA_PROVISORIA}. P pela triagem do questionário (${Math.round(f.scorePct)}%); ` +
+    `${MARCA_PROVISORIA}. P pela triagem do questionário (${origem}); ` +
     `S pela consequência potencial (Guia MTE).`
   );
 }
 
+/** Linha do inventário: um perigo do Guia MTE e os domínios que o indicam. */
+export type LinhaInventario = { fator: LinhaFator; indicios: LinhaFator[] };
+
 /**
- * Ressalva de amostra reduzida para o ranking executivo (seção 07): mesma
+ * TODOS os fatores do GES que vão ao inventário e ao plano, do maior para o
+ * menor risco. Antes só entrava o `fatorPrincipal`: um GES com 75% em
+ * comportamentos ofensivos saía sem nenhuma linha de assédio quando outro
+ * domínio era maior, e a NR-01 (1.5.4.4.2) pede o nível de CADA risco.
+ *
+ * Domínios que apontam para o mesmo perigo (Demandas e Interface → sobrecarga)
+ * formam uma linha só, com a maior classificação. Domínio não mapeado fica por
+ * último, sem classificação; Saúde e bem-estar continua fora.
+ *
+ * `relatoOfensivo`: o relato já tem linha própria (verificação sigilosa, sem
+ * setor). Repetir comportamentos ofensivos por GES com risco TOLERÁVEL diria
+ * "monitorar" ao lado de "verificar já" e poderia indicar o setor do relato;
+ * a linha por GES só aparece de MODERADO para cima.
+ */
+export function linhasInventarioDoGes(
+  s: Pick<LinhaSetorAep, "fatores">,
+  relatoOfensivo = false,
+): LinhaInventario[] {
+  const ordenados = s.fatores
+    .filter(classificavel)
+    .filter(
+      (f) =>
+        !relatoOfensivo || dimensaoCanonica(f.dim.id) !== "ofensivos" || f.risco.nivel !== "Baixo",
+    )
+    .sort((a, b) => b.risco.valor - a.risco.valor || b.scorePct - a.scorePct);
+  const porPerigo = new Map<string, LinhaInventario>();
+  for (const f of ordenados) {
+    const { perigo } = mteParaDimensao(f.dim);
+    const linha = porPerigo.get(perigo);
+    if (linha) linha.indicios.push(f);
+    else porPerigo.set(perigo, { fator: f, indicios: [f] });
+  }
+  const naoMapeados = s.fatores
+    .filter((f) => f.n > 0 && f.semEnquadramento === "nao_mapeado")
+    .map((f) => ({ fator: f, indicios: [f] }));
+  return [...porPerigo.values(), ...naoMapeados];
+}
+
+/**
+ * Houve ao menos uma resposta acima da opção de menor risco nos itens de
+ * OCORRÊNCIA de comportamentos ofensivos? A média dilui: 1 pessoa em 22 com
+ * "Sempre" em tudo dá 5%. Só responde sim ou não, para o relatório inteiro —
+ * nunca quantas pessoas nem de qual setor — e exige 3 ou mais respondentes.
+ */
+export function haRelatoComportamentoOfensivo(
+  dims: ReadonlyArray<Dimension>,
+  respostas: ReadonlyArray<Pick<Resposta, "answers">>,
+): boolean {
+  return dims
+    .filter((d) => dimensaoCanonica(d.id) === "ofensivos")
+    .some((d) => {
+      const riscos = respostas
+        .map((r) => maiorRiscoMarcado(d, r.answers))
+        .filter((v): v is number => v !== null);
+      return riscos.length >= MIN_RESPOSTAS_REPRESENTATIVAS && riscos.some((v) => v > 1);
+    });
+}
+
+/** Maior risco (1–5) marcado nos itens principais do domínio, ou `null` sem resposta. */
+function maiorRiscoMarcado(d: Dimension, answers: Resposta["answers"]): number | null {
+  const vals = perguntasIndicadorPrincipal(d)
+    .filter((q) => answers[q.id])
+    .map((q) => (q.reverse ? 6 - answers[q.id] : answers[q.id]));
+  return vals.length ? Math.max(...vals) : null;
+}
+
+/** Domínios que a coleta não mediu: fora do instrumento ou sem nenhuma resposta. */
+export function dominiosNaoMedidos(
+  data: Pick<AepDataset, "fatoresGerais" | "dominiosNaoContemplados">,
+): string[] {
+  return [
+    ...new Set([
+      ...data.dominiosNaoContemplados,
+      ...data.fatoresGerais.filter((f) => f.n === 0).map((f) => f.dim.title),
+    ]),
+  ];
+}
+
+/**
+ * Ressalva de amostra reduzida para o ranking executivo: mesma
  * regra do inventário (< 3 respostas). Vazio quando a amostra basta.
  */
 export function notaAmostraReduzida(nRespostas: number): string {
@@ -1012,7 +1105,7 @@ export type FundamentacaoSeveridade = {
 };
 
 /**
- * Regra de revisão comum a todos os domínios (Anexo II). S é a gravidade da
+ * Regra de revisão comum a todos os domínios. S é a gravidade da
  * consequência potencial; frequência, duração da exposição e controles
  * existentes entram na Probabilidade. Misturar os dois faria a mesma
  * exposição contar duas vezes no P×S.
@@ -1215,6 +1308,10 @@ export type AepDataset = {
   indicadoresComplementares?: IndicadorComplementarQuestionario[];
   /** Domínios de referência que o instrumento aplicado não contém. */
   dominiosNaoContemplados: string[];
+  /** Perguntas do questionário aplicado que receberam ao menos uma resposta. */
+  itensRespondidos: number;
+  /** Há relato de comportamento ofensivo (sim/não; sem contagem nem setor). */
+  relatoOfensivo: boolean;
   /** Severidade adotada por domínio do instrumento, com justificativa. */
   fundamentacaoSeveridade: FundamentacaoSeveridade[];
   setores: LinhaSetorAep[];
@@ -1733,6 +1830,10 @@ export function buildAepDataset(opts: {
     fatoresGerais,
     indicadoresComplementares: indicadoresComplementaresDoQuestionario(dims, respostas),
     dominiosNaoContemplados: dominiosNaoContemplados(dims),
+    itensRespondidos: dims
+      .flatMap((d) => d.questions)
+      .filter((q) => respostas.some((r) => r.answers?.[q.id])).length,
+    relatoOfensivo: haRelatoComportamentoOfensivo(dims, respostas),
     fundamentacaoSeveridade: fundamentacaoSeveridade(dims),
     setores,
     top10,

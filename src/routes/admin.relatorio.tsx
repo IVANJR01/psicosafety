@@ -87,6 +87,7 @@ import {
   mteParaDimensao,
   MSG_RELATORIO_GES_BLOQUEADO,
   type GesMap,
+  dominiosNaoMedidos,
 } from "@/lib/exports/aep-data";
 import { dimRef } from "@/lib/empresa-stats";
 import { carregarGesCadastradosDoModuloSetores } from "@/lib/exports/aep-ges-client";
@@ -887,6 +888,18 @@ function Relatorio() {
                       "O relatório de reavaliação está tentando incluir setores fora do escopo da campanha.",
                     );
                   }
+                }
+
+                const naoMedidos = dominiosNaoMedidos(dataset);
+                if (
+                  naoMedidos.length > 0 &&
+                  !confirm(
+                    `Atenção: nenhuma resposta em ${naoMedidos.join(", ")}.\n\nEsse risco não foi medido e precisa ser avaliado em campo. O relatório vai sair com esse aviso na primeira página.\n\nGerar mesmo assim?`,
+                  )
+                ) {
+                  toast.dismiss(loadingId);
+                  toast.info("Exportação cancelada. Nenhum arquivo foi gerado.");
+                  return;
                 }
 
                 etapa = "gerar_pdf";

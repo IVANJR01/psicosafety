@@ -12,7 +12,6 @@ import {
   gesMapKey,
   MARCA_PROVISORIA,
   MTE_MAPA,
-  NAO_CONTEMPLADO,
   textoClassificacaoProvisoria,
 } from "@/lib/exports/aep-data";
 import type { Resposta } from "@/lib/storage";
@@ -121,6 +120,13 @@ describe("conteúdo mínimo do inventário (1.5.7.3.2)", () => {
     expect(sit.g).toBe("Pendente"); // caracterização da exposição
     expect(sit.f).toBe("Pendente"); // sem controles informados
     expect(sit.i).toBe("Provisório"); // classificação provisória
+    expect(sit.e).toBe("Parcial"); // falta o total de trabalhadores por GES
+    expect(sit.h).toBe("Parcial"); // só psicossocial, não é a ergonomia toda
+    const comTotal = conteudoMinimoInventario({
+      temControlesInformados: false,
+      temTotalPorGes: true,
+    });
+    expect(comTotal.find((i) => i.item === "e")!.situacao).toBe("Atendido");
   });
 
   it("controles informados pela empresa tornam o item f parcial, não atendido", () => {
@@ -173,7 +179,13 @@ describe("PDF do AEP conforme o Guia MTE", () => {
     expect(t).toContain("PLANO DE AÇÃO PRELIMINAR");
     expect(t).toContain("(provisória)");
     expect(t).toContain("Portaria MTE nº 1.419, de 27 de agosto de 2024");
-    expect(t).toContain(NAO_CONTEMPLADO);
+    // Fator do Guia sem pergunta no instrumento é citado pelo nome.
+    expect(t).toContain("Fatores do Guia MTE sem pergunta respondida nesta coleta");
+    expect(t).toContain("Trabalho remoto e isolado");
+    expect(t).toContain("revista em até 2 anos");
+    expect(t).not.toContain("ciclo anual");
+    // Relatório enxuto: sem sumário, ranking repetido e anexos I e II.
+    expect(t).not.toMatch(/SUMÁRIO|CONCLUSÕES E RECOMENDAÇÕES PRELIMINARES|Anexo I/);
     // Citação sem fonte verificável e coluna que repetia o nº de respostas.
     expect(t).not.toContain("Manual MTE 2026");
     expect(t).not.toContain("Nº Trab.");
