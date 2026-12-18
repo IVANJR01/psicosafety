@@ -98,7 +98,7 @@ import { CorrigirSetorDialog } from "@/components/admin/CorrigirSetorDialog";
 import { RespostasOcultasCard } from "@/components/admin/RespostasOcultasCard";
 import {
   AjusteProbabilidadeDialog,
-  type AjustesP,
+  type ResultadoAjusteP,
 } from "@/components/admin/AjusteProbabilidadeDialog";
 import type { GesInventario } from "@/lib/exports/aep-data";
 import { Loader2 } from "lucide-react";
@@ -242,10 +242,10 @@ function Relatorio() {
   // Ajuste de P em campo antes de gerar a AEP (não é gravado no banco).
   const [ajusteP, setAjusteP] = useState<{
     ges: GesInventario[];
-    resolver: (a: AjustesP | null) => void;
+    resolver: (a: ResultadoAjusteP | null) => void;
   } | null>(null);
   const pedirAjustesP = (ges: GesInventario[]) =>
-    new Promise<AjustesP | null>((resolver) => setAjusteP({ ges, resolver }));
+    new Promise<ResultadoAjusteP | null>((resolver) => setAjusteP({ ges, resolver }));
 
   useEffect(() => {
     if (!dados) return;
@@ -923,8 +923,8 @@ function Relatorio() {
                 }
 
                 etapa = "confirmar_p_em_campo";
-                const ajustesP = await pedirAjustesP(dataset.gesInventario);
-                if (!ajustesP) {
+                const ajusteCampo = await pedirAjustesP(dataset.gesInventario);
+                if (!ajusteCampo) {
                   toast.dismiss(loadingId);
                   toast.info("Exportação cancelada. Nenhum arquivo foi gerado.");
                   return;
@@ -938,7 +938,8 @@ function Relatorio() {
                     ).carregarControlesExistentes(dataset.empresa.id)
                   : undefined;
                 await gerarRelatorioAEPpdf(dataset, {
-                  ajustesP,
+                  ajustesP: ajusteCampo.ajustes,
+                  justificativasP: ajusteCampo.justificativas,
                   incluirGraficos: true,
                   incluirPlanoAcao: true,
                   incluirAnexos: true,

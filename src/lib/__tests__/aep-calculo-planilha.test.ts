@@ -122,12 +122,12 @@ describe("fórmulas da planilha", () => {
 });
 
 describe("GES 02 – Costura (planilha)", () => {
-  // Uma resposta com exatamente as médias da planilha.
-  const respostas = [{ answers: MEDIAS }];
+  // Três respostas iguais (mínimo por item) com exatamente as médias da planilha.
+  const respostas = Array.from({ length: 3 }, () => ({ answers: MEDIAS }));
   const linhas = perigosDoGrupo(respostas, dims);
   const porPerigo = Object.fromEntries(linhas.map((l) => [l.perigo, l]));
 
-  it("Excesso de demandas: média dos itens d1–d4, i1, i2; S4; DORT pela sobrecarga/ritmo", () => {
+  it("Excesso de demandas: média dos itens d1–d4, i1, i2; S4; DORT como no Guia", () => {
     const l = porPerigo["Excesso de demandas no trabalho (sobrecarga)"];
     const esperado = [2.8, 3.2, 2.1, 2.4, 3, 2.78].map((m) => ((m - 1) / 4) * 100);
     expect(l.criticidade).toBeCloseTo(esperado.reduce((a, b) => a + b) / 6);
@@ -136,7 +136,7 @@ describe("GES 02 – Costura (planilha)", () => {
     expect(l.r).toBe(12);
     expect(l.nivel).toBe("Moderado");
     expect(l.plano).toBe(true);
-    expect(l.agravos).toContain("DORT");
+    expect(l.agravos).toBe("Transtorno mental; DORT");
   });
 
   it("Assédio usa a maior S dos itens (of2 = 5)", () => {

@@ -107,15 +107,18 @@ describe("inventário e plano trazem todos os fatores do GES", () => {
     grupo("Produção", 18, { demandas: 4, organizacao: 4, relacoes: 5, ofensivos: 4 }),
   );
 
-  it("assédio de 75% não some quando outro fator é maior", async () => {
+  it("assédio de 75% não some: vai para a linha sigilosa da empresa, não para o GES", async () => {
     const { inventario, plano } = await gerar(ds);
     const inv = doGes(inventario, "Produção").map((l) => l[1]);
     // Uma linha por perigo do Guia MTE, sem repetir.
     expect(new Set(inv).size).toBe(inv.length);
-    expect(inv).toContain(ASSEDIO);
     expect(inv).toContain(SOBRECARGA);
-    // Assédio com S5 (item de assédio sexual) e criticidade alta entra no plano.
-    expect(doGes(plano, "Produção").map((l) => l[1])).toContain(ASSEDIO);
+    // Com relato, o GES não mostra assédio (indicaria o setor do relato)...
+    expect(inv).not.toContain(ASSEDIO);
+    // ...mas o assédio está no inventário e no plano, na linha da empresa.
+    for (const tabela of [inventario, plano]) {
+      expect(tabela.some((l) => l[1] === ASSEDIO && /Todos os setores/.test(l[0]))).toBe(true);
+    }
   });
 
   it("Demandas e Interface viram uma linha só de sobrecarga, com o maior risco", () => {
@@ -149,10 +152,12 @@ describe("relato de comportamento ofensivo", () => {
       expect(linhas[0].join(" ")).not.toMatch(/Costura|Loja|Limpeza|\d+ (pessoa|resposta)/);
     }
     expect(plano[0][1]).toBe(ASSEDIO); // primeira do plano
-    // A nota do questionário aparece, mas só a geral da empresa.
+    // O relato veio de um GES com menos de 3 respostas (Loja). A nota geral só
+    // conta GES com 3+ respostas e daria 0% ao lado de "houve relato": o
+    // contraste apontaria o GES pequeno. Por isso sai sem nota e sem P × S.
     const inv = inventario.find((l) => l[1] === ASSEDIO && /sigilo/.test(l[0]))!;
-    expect(inv[2]).toMatch(/Nota geral do questionário: \d+%/);
-    expect(inv[5]).toMatch(/P\d × S\d = \d+/);
+    expect(inv[2]).not.toMatch(/Nota geral|\d+%/);
+    expect(inv[5]).not.toMatch(/P\d × S\d/);
     expect(inv[5]).toContain("VERIFICAÇÃO SIGILOSA");
   });
 
