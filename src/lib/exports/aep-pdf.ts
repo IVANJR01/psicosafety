@@ -828,10 +828,23 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
           : ""),
       // Critério de decisão (NR-01, 1.5.4.4.2.2): nível → ação → prioridade →
       // prazo máximo, com os MESMOS prazos do Plano (NIVEL_PRAZO).
-      `Decisão: INTOLERÁVEL, ação imediata (${NIVEL_PRIORIDADE[nivel4From5("INTOLERÁVEL")]}; ${NIVEL_PRAZO[nivel4From5("INTOLERÁVEL")]}) · ` +
-        `SUBSTANCIAL, controle necessário (${NIVEL_PRIORIDADE[nivel4From5("SUBSTANCIAL")]}; ${NIVEL_PRAZO[nivel4From5("SUBSTANCIAL")]}) · ` +
-        `MODERADO, controle adicional (${NIVEL_PRIORIDADE[nivel4From5("MODERADO")]}; ${NIVEL_PRAZO[nivel4From5("MODERADO")]}) · ` +
-        `TOLERÁVEL e TRIVIAL, monitorar (${NIVEL_PRAZO[nivel4From5("TOLERÁVEL")]}).`,
+      "Decisão: " +
+        (
+          [
+            ["INTOLERÁVEL", "ação imediata"],
+            ["SUBSTANCIAL", "controle necessário"],
+            ["MODERADO", "controle adicional"],
+            ["TOLERÁVEL", "monitorar"],
+          ] as [Nivel5, string][]
+        )
+          .map(([n5, acao]) => {
+            const n4 = nivel4From5(n5);
+            const prio = NIVEL_PRIORIDADE[n4].split(" — ")[0];
+            const prazo = NIVEL_PRAZO[n4].match(/\(([^)]+)\)/)?.[1] ?? NIVEL_PRAZO[n4];
+            return `${n5 === "TOLERÁVEL" ? "TOLERÁVEL e TRIVIAL" : n5}, ${acao}, ${prio} prioridade, ${prazo}`;
+          })
+          .join(" · ") +
+        ".",
       "Mais trabalhadores expostos antecipam o prazo (NR-01, 1.5.5.2.1.1); descumprir requisito de NR eleva P ao máximo (NR-01, 1.5.4.4.5.1).",
     ]);
 
