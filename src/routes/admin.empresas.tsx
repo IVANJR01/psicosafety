@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { useDialogo } from "@/components/DialogoProvider";
 import { useEffect, useMemo, useState, useRef } from "react";
 import {
   Copy,
@@ -98,6 +99,7 @@ function Empresas() {
 
   // Excluir a empresa apaga as respostas dela no banco (ON DELETE CASCADE).
   // Só segue se o servidor confirmar que não há nenhuma; em caso de erro, não exclui.
+  const { confirmar } = useDialogo();
   const remove = async (codigo: string) => {
     try {
       const {
@@ -112,7 +114,14 @@ function Empresas() {
         toast.error(bloqueio, { duration: 10000 });
         return;
       }
-      if (!confirm("Excluir esta empresa? Ela não tem respostas. Esta ação não pode ser desfeita."))
+      if (
+        !(await confirmar({
+          titulo: "Excluir esta empresa?",
+          descricao: "Ela não tem respostas. Esta ação não pode ser desfeita.",
+          confirmar: "Excluir",
+          destrutivo: true,
+        }))
+      )
         return;
       await deleteEmpresa(codigo);
       toast.success("Empresa excluída");
@@ -409,8 +418,16 @@ function FuncoesPorSetor({ empresa, onChange }: { empresa: Empresa; onChange: ()
     }
   };
 
+  const { confirmar } = useDialogo();
   const remove = async (id: string, nomeFuncao: string) => {
-    if (!window.confirm(`Remover a função "${nomeFuncao}"?`)) return;
+    if (
+      !(await confirmar({
+        titulo: `Remover a função "${nomeFuncao}"?`,
+        confirmar: "Remover",
+        destrutivo: true,
+      }))
+    )
+      return;
     try {
       await removeFuncao(empresa.codigo, id);
       onChange();

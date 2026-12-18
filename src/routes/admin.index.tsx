@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { SkeletonPainel } from "@/components/ui/skeleton";
 import { ordemPtBr } from "@/lib/utils";
 import {
   agruparGruposPequenos,
@@ -323,14 +324,6 @@ function Dashboard() {
 
       <AvisoVersaoQuestionario pv={pv} />
 
-      {carregando && !dados && (
-        <Card>
-          <CardContent className="pt-6 text-sm text-muted-foreground">
-            Carregando painel administrativo...
-          </CardContent>
-        </Card>
-      )}
-
       {erroPainel && !dados && (
         <Card className="border-destructive/40 bg-destructive/5">
           <CardContent className="pt-6 space-y-3">
@@ -428,6 +421,7 @@ function Dashboard() {
         return (
           <div className="grid gap-3 grid-cols-2 md:grid-cols-3 xl:grid-cols-6">
             <KpiCard
+              carregando={carregando && !dados}
               icon={FileText}
               label="Avaliações realizadas"
               value={totalAvaliacoes}
@@ -440,14 +434,23 @@ function Dashboard() {
                     : undefined
               }
             />
-            {!isConsultor && <KpiCard icon={Building2} label="Empresas" value={totalEmpresas} />}
+            {!isConsultor && (
+              <KpiCard
+                carregando={carregando && !dados}
+                icon={Building2}
+                label="Empresas"
+                value={totalEmpresas}
+              />
+            )}
             <KpiCard
+              carregando={carregando && !dados}
               icon={Megaphone}
               label="Campanhas ativas"
               value={campanhasAtivas}
               hint="Em vigência hoje"
             />
             <KpiCard
+              carregando={carregando && !dados}
               icon={Layers}
               label="GES avaliados"
               value={gesAvaliados}
@@ -455,12 +458,14 @@ function Dashboard() {
             />
             {/* O módulo de planos ainda não existe: "—", não um 0 que parece medido. */}
             <KpiCard
+              carregando={carregando && !dados}
               icon={ListChecks}
               label="Planos de ação"
               value={<span className="text-muted-foreground">—</span>}
               hint="Módulo em desenvolvimento"
             />
             <KpiCard
+              carregando={carregando && !dados}
               icon={MessageSquareWarning}
               tone={totalDenuncias > 0 ? "warning" : "default"}
               label="Denúncias"
@@ -468,6 +473,7 @@ function Dashboard() {
               hint={denunciasMes > 0 ? `${denunciasMes} este mês` : "Nenhuma este mês"}
             />
             <KpiCard
+              carregando={carregando && !dados}
               icon={AlertTriangle}
               tone={pendenciasCriticas > 0 ? "warning" : "default"}
               label="Respostas sem função"
@@ -478,222 +484,250 @@ function Dashboard() {
         );
       })()}
 
-      {/* Distribuição por dimensão + Histórico */}
-      <div className="grid gap-6 lg:grid-cols-2">
-        <Card className="overflow-hidden">
-          <CardContent className="pt-6">
-            <div className="flex items-start justify-between gap-4 mb-4">
-              <div>
-                <h2 className="text-lg font-semibold tracking-tight">Distribuição por dimensão</h2>
-                <p className="text-xs text-muted-foreground mt-0.5">
-                  Peso relativo de cada dimensão COPSOQ no risco total
-                </p>
-              </div>
-            </div>
-            {(!modoAgregado && filtradas.length === 0) ||
-            (modoAgregado && dimChart.every((d) => !d.score)) ? (
-              <p className="text-sm text-muted-foreground py-12 text-center">Sem dados.</p>
-            ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
-                <div className="h-56 relative">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <PieChart>
-                      <Pie
-                        data={distrib}
-                        dataKey="score"
-                        nameKey="name"
-                        innerRadius={55}
-                        outerRadius={85}
-                        paddingAngle={2}
-                        stroke="none"
-                      >
-                        {distrib.map((d, i) => (
-                          <Cell key={i} fill={d.fill} />
-                        ))}
-                      </Pie>
-                      <Tooltip formatter={(v) => [v == null ? "—" : `${v}%`, "Criticidade"]} />
-                    </PieChart>
-                  </ResponsiveContainer>
-                  <div className="absolute inset-0 grid place-items-center pointer-events-none">
-                    <div className="text-center">
-                      <div className="text-3xl font-extrabold tracking-tight">
-                        {modoAgregado ? "≥ 3" : filtradas.length}
-                      </div>
-                      <div className="text-[10px] uppercase tracking-wider text-muted-foreground">
-                        {modoAgregado ? "grupos coletivos" : "respostas"}
-                      </div>
-                    </div>
+      {/* Enquanto carrega, gráficos e tabelas dão lugar ao esqueleto: antes
+          apareciam "Sem dados." e zeros que pareciam resultado. */}
+      {carregando && !dados ? (
+        <SkeletonPainel kpis={0} />
+      ) : (
+        <>
+          {/* Distribuição por dimensão + Histórico */}
+          <div className="grid gap-6 lg:grid-cols-2">
+            <Card className="overflow-hidden">
+              <CardContent className="pt-6">
+                <div className="flex items-start justify-between gap-4 mb-4">
+                  <div>
+                    <h2 className="text-lg font-semibold tracking-tight">
+                      Distribuição por dimensão
+                    </h2>
+                    <p className="text-xs text-muted-foreground mt-0.5">
+                      Peso relativo de cada dimensão COPSOQ no risco total
+                    </p>
                   </div>
                 </div>
-                <div className="space-y-2.5">
-                  {distrib.map((d) => (
-                    <div key={d.name}>
-                      <div className="flex items-center justify-between text-xs mb-1">
-                        <span className="inline-flex items-center gap-1.5">
-                          <span className="h-2 w-2 rounded-full" style={{ background: d.fill }} />
-                          <span className="font-medium">{d.name}</span>
-                        </span>
-                        <span
-                          className={
-                            d.pct === null ? "text-muted-foreground" : "font-semibold tabular-nums"
-                          }
-                          title={d.pct === null ? "Não medido: nenhuma resposta" : undefined}
-                        >
-                          {d.pct === null ? "—" : `${d.pct}%`}
-                        </span>
-                      </div>
-                      <div className="h-1.5 rounded-full bg-muted overflow-hidden">
-                        <div
-                          className="h-full rounded-full"
-                          style={{ width: `${d.pct ?? 0}%`, background: d.fill }}
-                        />
+                {(!modoAgregado && filtradas.length === 0) ||
+                (modoAgregado && dimChart.every((d) => !d.score)) ? (
+                  <p className="text-sm text-muted-foreground py-12 text-center">Sem dados.</p>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
+                    <div className="h-56 relative">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <PieChart>
+                          <Pie
+                            data={distrib}
+                            dataKey="score"
+                            nameKey="name"
+                            innerRadius={55}
+                            outerRadius={85}
+                            paddingAngle={2}
+                            stroke="none"
+                          >
+                            {distrib.map((d, i) => (
+                              <Cell key={i} fill={d.fill} />
+                            ))}
+                          </Pie>
+                          <Tooltip formatter={(v) => [v == null ? "—" : `${v}%`, "Criticidade"]} />
+                        </PieChart>
+                      </ResponsiveContainer>
+                      <div className="absolute inset-0 grid place-items-center pointer-events-none">
+                        <div className="text-center">
+                          <div className="text-3xl font-extrabold tracking-tight">
+                            {modoAgregado ? "≥ 3" : filtradas.length}
+                          </div>
+                          <div className="text-[10px] uppercase tracking-wider text-muted-foreground">
+                            {modoAgregado ? "grupos coletivos" : "respostas"}
+                          </div>
+                        </div>
                       </div>
                     </div>
-                  ))}
+                    <div className="space-y-2.5">
+                      {distrib.map((d) => (
+                        <div key={d.name}>
+                          <div className="flex items-center justify-between text-xs mb-1">
+                            <span className="inline-flex items-center gap-1.5">
+                              <span
+                                className="h-2 w-2 rounded-full"
+                                style={{ background: d.fill }}
+                              />
+                              <span className="font-medium">{d.name}</span>
+                            </span>
+                            <span
+                              className={
+                                d.pct === null
+                                  ? "text-muted-foreground"
+                                  : "font-semibold tabular-nums"
+                              }
+                              title={d.pct === null ? "Não medido: nenhuma resposta" : undefined}
+                            >
+                              {d.pct === null ? "—" : `${d.pct}%`}
+                            </span>
+                          </div>
+                          <div className="h-1.5 rounded-full bg-muted overflow-hidden">
+                            <div
+                              className="h-full rounded-full"
+                              style={{ width: `${d.pct ?? 0}%`, background: d.fill }}
+                            />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardContent className="pt-6">
+                <div className="flex items-start justify-between gap-4 mb-4">
+                  <div>
+                    <h2 className="text-lg font-semibold tracking-tight">
+                      Histórico de avaliações
+                    </h2>
+                    <p className="text-xs text-muted-foreground mt-0.5">Últimos 6 meses</p>
+                  </div>
+                  <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+                    <span
+                      className="h-2 w-2 rounded-full"
+                      style={{ background: "var(--primary)" }}
+                    />{" "}
+                    Avaliações realizadas
+                  </span>
                 </div>
-              </div>
-            )}
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardContent className="pt-6">
-            <div className="flex items-start justify-between gap-4 mb-4">
-              <div>
-                <h2 className="text-lg font-semibold tracking-tight">Histórico de avaliações</h2>
-                <p className="text-xs text-muted-foreground mt-0.5">Últimos 6 meses</p>
-              </div>
-              <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-                <span className="h-2 w-2 rounded-full" style={{ background: "var(--primary)" }} />{" "}
-                Avaliações realizadas
-              </span>
-            </div>
-            <div className="h-64">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={historico}>
-                  <defs>
-                    <linearGradient id="barGrad" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="var(--primary)" stopOpacity={0.95} />
-                      <stop offset="100%" stopColor="var(--primary)" stopOpacity={0.4} />
-                    </linearGradient>
-                  </defs>
-                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
-                  <XAxis
-                    dataKey="name"
-                    tick={{ fill: "var(--muted-foreground)", fontSize: 12 }}
-                    axisLine={false}
-                    tickLine={false}
-                  />
-                  <YAxis
-                    tick={{ fill: "var(--muted-foreground)", fontSize: 12 }}
-                    axisLine={false}
-                    tickLine={false}
-                  />
-                  <Tooltip
-                    contentStyle={{
-                      background: "var(--card)",
-                      border: "1px solid var(--border)",
-                      borderRadius: 8,
-                    }}
-                  />
-                  <Bar dataKey="respostas" fill="url(#barGrad)" radius={[8, 8, 0, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Risco por dimensão */}
-      <Card>
-        <CardContent className="pt-6">
-          <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
-            <div>
-              <h2 className="text-lg font-semibold tracking-tight">Risco médio por dimensão</h2>
-              <p className="text-xs text-muted-foreground mt-0.5">
-                Média das respostas filtradas · cor = classificação P×S
-              </p>
-            </div>
-            {/* Antes: "Crítico: <maior dimensão>" sempre, mesmo com 20%. Agora diz
-                só o que é: a dimensão de maior percentual e a faixa dela. */}
-            {piorDim?.score ? (
-              <span className="inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full bg-secondary text-foreground font-medium">
-                <AlertTriangle className="h-3.5 w-3.5" /> Maior percentual: {piorDim.name} •{" "}
-                {piorDim.score}% ({piorDim.faixa})
-              </span>
-            ) : null}
+                <div className="h-64">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={historico}>
+                      <defs>
+                        <linearGradient id="barGrad" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="0%" stopColor="var(--primary)" stopOpacity={0.95} />
+                          <stop offset="100%" stopColor="var(--primary)" stopOpacity={0.4} />
+                        </linearGradient>
+                      </defs>
+                      <CartesianGrid
+                        strokeDasharray="3 3"
+                        stroke="var(--border)"
+                        vertical={false}
+                      />
+                      <XAxis
+                        dataKey="name"
+                        tick={{ fill: "var(--muted-foreground)", fontSize: 12 }}
+                        axisLine={false}
+                        tickLine={false}
+                      />
+                      <YAxis
+                        tick={{ fill: "var(--muted-foreground)", fontSize: 12 }}
+                        axisLine={false}
+                        tickLine={false}
+                      />
+                      <Tooltip
+                        contentStyle={{
+                          background: "var(--card)",
+                          border: "1px solid var(--border)",
+                          borderRadius: 8,
+                        }}
+                      />
+                      <Bar dataKey="respostas" fill="url(#barGrad)" radius={[8, 8, 0, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              </CardContent>
+            </Card>
           </div>
-          {(!modoAgregado && filtradas.length === 0) ||
-          (modoAgregado && dimChart.every((d) => !d.score)) ? (
-            <p className="text-sm text-muted-foreground py-12 text-center">
-              Sem respostas para o filtro selecionado.
-            </p>
-          ) : (setorSel !== ALL || funcaoSel !== ALL) &&
-            !modoAgregado &&
-            gesAvaliacaoQualitativa(filtradas.length) ? (
-            <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded p-4 text-center">
-              O filtro selecionado isola menos de 3 respostas. Resultados quantitativos suprimidos
-              para impedir identificação indireta.
-            </p>
-          ) : (
-            <div className="h-72">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={dimChart}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
-                  <XAxis
-                    dataKey="name"
-                    tick={{ fill: "var(--muted-foreground)", fontSize: 12 }}
-                    axisLine={false}
-                    tickLine={false}
-                  />
-                  <YAxis
-                    domain={[0, 100]}
-                    tick={{ fill: "var(--muted-foreground)", fontSize: 12 }}
-                    axisLine={false}
-                    tickLine={false}
-                  />
-                  <Tooltip
-                    contentStyle={{
-                      background: "var(--card)",
-                      border: "1px solid var(--border)",
-                      borderRadius: 8,
-                      color: "var(--foreground)",
-                    }}
-                    formatter={(v, _n, item) => [
-                      v == null
-                        ? "—"
-                        : `${v}% — ${(item?.payload as { label?: string })?.label ?? ""}`,
-                      "Risco",
-                    ]}
-                  />
-                  <Bar dataKey="score" radius={[8, 8, 0, 0]}>
-                    {dimChart.map((d, i) => (
-                      <Cell key={i} fill={d.fill} />
-                    ))}
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-          )}
-        </CardContent>
-      </Card>
 
-      {/* Lado a lado só em telas largas: em 1280–1440 cada tabela ficava com
+          {/* Risco por dimensão */}
+          <Card>
+            <CardContent className="pt-6">
+              <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
+                <div>
+                  <h2 className="text-lg font-semibold tracking-tight">Risco médio por dimensão</h2>
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    Média das respostas filtradas · cor = classificação P×S
+                  </p>
+                </div>
+                {/* Antes: "Crítico: <maior dimensão>" sempre, mesmo com 20%. Agora diz
+                só o que é: a dimensão de maior percentual e a faixa dela. */}
+                {piorDim?.score ? (
+                  <span className="inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full bg-secondary text-foreground font-medium">
+                    <AlertTriangle className="h-3.5 w-3.5" /> Maior percentual: {piorDim.name} •{" "}
+                    {piorDim.score}% ({piorDim.faixa})
+                  </span>
+                ) : null}
+              </div>
+              {(!modoAgregado && filtradas.length === 0) ||
+              (modoAgregado && dimChart.every((d) => !d.score)) ? (
+                <p className="text-sm text-muted-foreground py-12 text-center">
+                  Sem respostas para o filtro selecionado.
+                </p>
+              ) : (setorSel !== ALL || funcaoSel !== ALL) &&
+                !modoAgregado &&
+                gesAvaliacaoQualitativa(filtradas.length) ? (
+                <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded p-4 text-center">
+                  O filtro selecionado isola menos de 3 respostas. Resultados quantitativos
+                  suprimidos para impedir identificação indireta.
+                </p>
+              ) : (
+                <div className="h-72">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={dimChart}>
+                      <CartesianGrid
+                        strokeDasharray="3 3"
+                        stroke="var(--border)"
+                        vertical={false}
+                      />
+                      <XAxis
+                        dataKey="name"
+                        tick={{ fill: "var(--muted-foreground)", fontSize: 12 }}
+                        axisLine={false}
+                        tickLine={false}
+                      />
+                      <YAxis
+                        domain={[0, 100]}
+                        tick={{ fill: "var(--muted-foreground)", fontSize: 12 }}
+                        axisLine={false}
+                        tickLine={false}
+                      />
+                      <Tooltip
+                        contentStyle={{
+                          background: "var(--card)",
+                          border: "1px solid var(--border)",
+                          borderRadius: 8,
+                          color: "var(--foreground)",
+                        }}
+                        formatter={(v, _n, item) => [
+                          v == null
+                            ? "—"
+                            : `${v}% — ${(item?.payload as { label?: string })?.label ?? ""}`,
+                          "Risco",
+                        ]}
+                      />
+                      <Bar dataKey="score" radius={[8, 8, 0, 0]}>
+                        {dimChart.map((d, i) => (
+                          <Cell key={i} fill={d.fill} />
+                        ))}
+                      </Bar>
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          {/* Lado a lado só em telas largas: em 1280–1440 cada tabela ficava com
           metade da largura e as últimas dimensões sumiam numa rolagem interna. */}
-      <div className="grid gap-6 2xl:grid-cols-2">
-        <BreakdownCard
-          titulo="Triagem por GES / Setores"
-          dados={porSetor}
-          dimensoes={dimensoes}
-          ocultarNomesSigilo={!podeVerQualitativoSst}
-        />
-        <BreakdownCard
-          titulo="Triagem por Função"
-          dados={porFuncao}
-          dimensoes={dimensoes}
-          ocultarNomesSigilo={true}
-        />
-      </div>
+          <div className="grid gap-6 2xl:grid-cols-2">
+            <BreakdownCard
+              titulo="Triagem por GES / Setores"
+              dados={porSetor}
+              dimensoes={dimensoes}
+              ocultarNomesSigilo={!podeVerQualitativoSst}
+            />
+            <BreakdownCard
+              titulo="Triagem por Função"
+              dados={porFuncao}
+              dimensoes={dimensoes}
+              ocultarNomesSigilo={true}
+            />
+          </div>
+        </>
+      )}
     </div>
   );
 }

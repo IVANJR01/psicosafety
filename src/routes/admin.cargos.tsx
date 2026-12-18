@@ -1,4 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { SkeletonTabela } from "@/components/ui/skeleton";
+import { useDialogo } from "@/components/DialogoProvider";
 import { useEffect, useRef, useState } from "react";
 import { Plus, Trash2, Building2, Layers, Upload, Download, FileSpreadsheet } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -144,9 +146,18 @@ function CargosPage() {
     load();
   };
 
+  const { confirmar } = useDialogo();
   const remover = async (id: string) => {
     const nome = funcoes.find((f) => f.id === id)?.nome ?? "este cargo";
-    if (!window.confirm(`Remover "${nome}"? Esta ação não pode ser desfeita.`)) return;
+    if (
+      !(await confirmar({
+        titulo: `Remover "${nome}"?`,
+        descricao: "Esta ação não pode ser desfeita.",
+        confirmar: "Remover",
+        destrutivo: true,
+      }))
+    )
+      return;
     const { error } = await supabase.from("empresa_funcoes").delete().eq("id", id);
     if (error) return toast.error(error.message);
     toast.success("Cargo removido");
@@ -364,7 +375,7 @@ function CargosPage() {
         </CardHeader>
         <CardContent>
           {loading ? (
-            <div className="text-sm text-muted-foreground">Carregando...</div>
+            <SkeletonTabela linhas={4} colunas={3} />
           ) : funcoesEmpresa.length === 0 ? (
             <div className="text-sm text-muted-foreground py-6 text-center">
               Nenhum cargo cadastrado para esta empresa.

@@ -1,4 +1,5 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { Skeleton } from "@/components/ui/skeleton";
 import { useEffect, useMemo, useState } from "react";
 import { ShieldCheck, ArrowLeft, ArrowRight, Send } from "lucide-react";
 import logoPsicosafety from "@/assets/psicosafety-logo.webp";
@@ -213,8 +214,21 @@ function Questionario() {
   }
   if (empresa === undefined) {
     return (
-      <div className="min-h-screen grid place-items-center text-muted-foreground">
-        Carregando...
+      <div
+        className="min-h-screen max-w-2xl mx-auto px-4 py-10 space-y-6"
+        role="status"
+        aria-busy="true"
+        aria-label="Carregando questionário"
+      >
+        <Skeleton className="h-4 w-1/2" />
+        <Skeleton className="h-2 w-full" />
+        <div className="rounded-2xl border bg-card p-6 space-y-4">
+          <Skeleton className="h-7 w-2/3" />
+          <Skeleton className="h-24 w-full" />
+          <Skeleton className="h-10 w-full" />
+          <Skeleton className="h-10 w-full" />
+        </div>
+        <span className="sr-only">Carregando…</span>
       </div>
     );
   }

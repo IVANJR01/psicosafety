@@ -1,4 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { SkeletonTabela } from "@/components/ui/skeleton";
+import { useDialogo } from "@/components/DialogoProvider";
 import { useEffect, useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -181,8 +183,16 @@ function QuestionarioAdmin() {
     await loadDimensions(true);
   };
 
+  const { pedirTexto } = useDialogo();
   const addDim = async () => {
-    const slug = prompt("Slug da nova dimensão (ex.: nova-dimensao):")?.trim();
+    const slug = (
+      await pedirTexto({
+        titulo: "Nova dimensão",
+        rotulo: "Slug da nova dimensão",
+        placeholder: "ex.: nova-dimensao",
+        confirmar: "Criar",
+      })
+    )?.trim();
     if (!slug) return;
     // Sem versão, o bloco não apareceria no link: entra sempre na vigente.
     const versaoId = vigenteId(versoes);
@@ -208,7 +218,14 @@ function QuestionarioAdmin() {
 
   const addPerg = async (dimId: string) => {
     if (travada(dimId)) return toast.error(MSG_QUESTIONARIO_TRAVADO);
-    const codigo = prompt("Código único da pergunta (ex.: d5):")?.trim();
+    const codigo = (
+      await pedirTexto({
+        titulo: "Nova pergunta",
+        rotulo: "Código único da pergunta",
+        placeholder: "ex.: d5",
+        confirmar: "Criar",
+      })
+    )?.trim();
     if (!codigo) return;
     const ord =
       Math.max(0, ...pergs.filter((p) => p.dimensao_id === dimId).map((p) => p.ordem)) + 1;
@@ -281,8 +298,8 @@ function QuestionarioAdmin() {
 
   if (loading) {
     return (
-      <div className="flex items-center gap-2 text-muted-foreground py-12 justify-center">
-        <Loader2 className="h-4 w-4 animate-spin" /> Carregando questionário…
+      <div className="py-6">
+        <SkeletonTabela linhas={6} colunas={3} />
       </div>
     );
   }

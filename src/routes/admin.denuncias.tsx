@@ -1,4 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { qrPngDataUrl, qrSvgDataUrl } from "@/lib/qr";
+import { Skeleton } from "@/components/ui/skeleton";
 import { useEffect, useMemo, useState } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -124,7 +126,17 @@ function DenunciasAdmin() {
     : "";
   const linkDenuncia = `${origin}/denuncia${codigoQuery}`;
   const linkAcompanhamento = `${origin}/denuncia/consulta`;
-  const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=8&data=${encodeURIComponent(linkDenuncia)}`;
+  // QR gerado no navegador (sem enviar o link da empresa a terceiros; funciona offline).
+  const [qrSrc, setQrSrc] = useState<string | null>(null);
+  useEffect(() => {
+    setQrSrc(qrSvgDataUrl(linkDenuncia));
+  }, [linkDenuncia]);
+  const baixarQr = () => {
+    const a = document.createElement("a");
+    a.href = qrPngDataUrl(linkDenuncia);
+    a.download = "qr-canal-denuncia.png";
+    a.click();
+  };
 
   const copy = (txt: string, label: string) => {
     navigator.clipboard.writeText(txt).then(() => toast.success(`${label} copiado`));
@@ -228,11 +240,13 @@ function DenunciasAdmin() {
             </div>
 
             <div className="flex flex-col items-center gap-2 rounded-lg border bg-background p-4">
-              <img src={qrUrl} alt="QR Code do Canal de Denúncia" className="h-40 w-40 rounded" />
-              <Button size="sm" variant="outline" asChild>
-                <a href={qrUrl} download="qr-canal-denuncia.png" target="_blank" rel="noreferrer">
-                  <Download className="h-3.5 w-3.5 mr-1.5" /> Baixar QR Code
-                </a>
+              {qrSrc ? (
+                <img src={qrSrc} alt="QR Code do Canal de Denúncia" className="h-40 w-40 rounded" />
+              ) : (
+                <Skeleton className="h-40 w-40" />
+              )}
+              <Button size="sm" variant="outline" onClick={baixarQr}>
+                <Download className="h-3.5 w-3.5 mr-1.5" /> Baixar QR Code
               </Button>
             </div>
           </div>
