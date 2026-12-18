@@ -145,6 +145,8 @@ function CargosPage() {
   };
 
   const remover = async (id: string) => {
+    const nome = funcoes.find((f) => f.id === id)?.nome ?? "este cargo";
+    if (!window.confirm(`Remover "${nome}"? Esta ação não pode ser desfeita.`)) return;
     const { error } = await supabase.from("empresa_funcoes").delete().eq("id", id);
     if (error) return toast.error(error.message);
     toast.success("Cargo removido");
@@ -391,6 +393,7 @@ function CargosPage() {
                     size="icon"
                     variant="ghost"
                     onClick={() => remover(f.id)}
+                    aria-label={`Remover cargo ${f.nome}`}
                     className="h-8 w-8 text-destructive hover:bg-destructive/10"
                   >
                     <Trash2 className="h-4 w-4" />

@@ -24,22 +24,59 @@ export const Route = createFileRoute("/api/public/stripe-webhook")({
           return new Response(`Invalid signature: ${e?.message}`, { status: 400 });
         }
 
+        // Erro de banco precisa virar 500: assim o Stripe reenvia o evento.
+        // Antes os erros eram ignorados e o webhook respondia "ok", e um
+        // pagamento podia ficar sem ativar a conta.
+        function must<T extends { error: { message: string } | null }>(r: T, etapa: string): T {
+          if (r.error) throw new Error(`${etapa}: ${r.error.message}`);
+          return r;
+        }
+
         async function activateAndLink(userId: string, patch: Record<string, any>) {
-          await supabaseAdmin
-            .from("profiles")
-            .update(patch as any)
-            .eq("user_id", userId);
+          must(
+            await supabaseAdmin
+              .from("profiles")
+              .update(patch as any)
+              .eq("user_id", userId),
+            "atualizar perfil",
+          );
 
           // Após ativar, garante empresa vinculada para contas empresa_direta
-          const { data: prof } = await supabaseAdmin
-            .from("profiles")
-            .select("user_id, email, display_name, account_type, empresa_id, status")
-            .eq("user_id", userId)
-            .maybeSingle();
+          const { data: prof } = must(
+            await supabaseAdmin
+              .from("profiles")
+              .select("user_id, email, display_name, account_type, empresa_id, status")
+              .eq("user_id", userId)
+              .maybeSingle(),
+            "ler perfil",
+          );
           if (!prof) return;
           if ((prof as any).status !== "active") return;
           if ((prof as any).account_type !== "empresa_direta") return;
           if ((prof as any).empresa_id) return;
+
+          // Dois eventos simultâneos (checkout + subscription) não podem criar
+          // duas empresas: reaproveita a que já pertence ao usuário.
+          const { data: existente } = must(
+            await supabaseAdmin
+              .from("empresas")
+              .select("id")
+              .eq("owner_user_id", userId)
+              .order("created_at", { ascending: true })
+              .limit(1)
+              .maybeSingle(),
+            "procurar empresa",
+          );
+          if (existente) {
+            must(
+              await supabaseAdmin
+                .from("profiles")
+                .update({ empresa_id: (existente as any).id })
+                .eq("user_id", userId),
+              "vincular empresa",
+            );
+            return;
+          }
 
           const nome = (prof as any).display_name || (prof as any).email || "Minha Empresa";
           const codigo = `E${Date.now().toString(36).toUpperCase()}${Math.random().toString(36).slice(2, 5).toUpperCase()}`;
@@ -49,13 +86,15 @@ export const Route = createFileRoute("/api/public/stripe-webhook")({
             .select("id")
             .single();
           if (empErr || !emp) {
-            console.error("[stripe-webhook] create empresa failed", empErr?.message);
-            return;
+            throw new Error(`criar empresa: ${empErr?.message ?? "sem retorno"}`);
           }
-          await supabaseAdmin
-            .from("profiles")
-            .update({ empresa_id: (emp as any).id })
-            .eq("user_id", userId);
+          must(
+            await supabaseAdmin
+              .from("profiles")
+              .update({ empresa_id: (emp as any).id })
+              .eq("user_id", userId),
+            "vincular empresa",
+          );
         }
 
         try {
@@ -94,10 +133,13 @@ export const Route = createFileRoute("/api/public/stripe-webhook")({
               const sub = event.data.object as Stripe.Subscription;
               const userId = sub.metadata?.user_id;
               if (userId) {
-                await supabaseAdmin
-                  .from("profiles")
-                  .update({ status: "pending", stripe_subscription_id: null })
-                  .eq("user_id", userId);
+                must(
+                  await supabaseAdmin
+                    .from("profiles")
+                    .update({ status: "pending", stripe_subscription_id: null })
+                    .eq("user_id", userId),
+                  "desativar assinatura",
+                );
               }
               break;
             }

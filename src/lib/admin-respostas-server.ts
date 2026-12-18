@@ -34,8 +34,7 @@ export type PainelAdminDados =
     };
 
 export type ResultadoAutorizacaoExclusao =
-  | { ok: true; motivoSanitizado: string }
-  | { ok: false; status: 400 | 403; erro: string };
+  { ok: true; motivoSanitizado: string } | { ok: false; status: 400 | 403; erro: string };
 
 /**
  * Política de exclusão excepcional de resposta órfã/inválida:
@@ -55,7 +54,7 @@ export function autorizarExclusaoRespostaExcepcional(params: {
     return {
       ok: false,
       status: 403,
-      erro: "Exclusão excepcional restrita ao perfil Administrador.",
+      erro: "Ocultar resposta é restrito ao perfil Administrador.",
     };
   }
   if (params.requestedEmpresaId && params.requestedEmpresaId !== params.targetEmpresaId) {
@@ -69,7 +68,7 @@ export function autorizarExclusaoRespostaExcepcional(params: {
     return {
       ok: false,
       status: 403,
-      erro: "Respostas com setor atribuído devem ser corrigidas pelo saneamento, sem exclusão direta.",
+      erro: "Respostas com setor atribuído devem ser corrigidas pelo saneamento, sem ocultar.",
     };
   }
   const motivoLimpo = String(params.motivo ?? "").trim();
@@ -102,14 +101,14 @@ export type ExclusaoRespostaDbDeps = {
 };
 
 /**
- * Orquestrador server-side para exclusão excepcional atômica e auditada.
- * A exclusão real ocorre EXCLUSIVAMENTE dentro da RPC transacional
- * `excluir_resposta_excepcional_auditada` no PostgreSQL (não há fallback
- * para `DELETE` direto). Se a persistência em `respostas_exclusao_audit`
- * ou qualquer validação sob lock (`FOR UPDATE`) falhar, toda a operação
- * é abortada via rollback no banco.
+ * Orquestrador server-side para OCULTAR uma resposta (regra nº 1: nunca apagar
+ * respostas). A resposta continua guardada, sai dos cálculos e pode voltar.
+ * A ocultação ocorre EXCLUSIVAMENTE dentro da RPC transacional
+ * `ocultar_resposta_auditada` (proposta em supabase/propostas/), que grava a
+ * trilha de auditoria na mesma transação. Até a proposta ser aplicada no
+ * banco, a RPC não existe e nada é alterado.
  */
-export async function executarExclusaoRespostaServer(
+export async function executarOcultacaoRespostaServer(
   deps: ExclusaoRespostaDbDeps,
   params: {
     userId: string;
@@ -125,7 +124,7 @@ export async function executarExclusaoRespostaServer(
 
   if (!row) {
     if (!roles.includes("admin")) {
-      throw new Response("Exclusão excepcional restrita ao perfil Administrador.", { status: 403 });
+      throw new Response("Ocultar resposta é restrito ao perfil Administrador.", { status: 403 });
     }
     throw new Response("Resposta não encontrada.", { status: 404 });
   }
@@ -153,17 +152,23 @@ export async function executarExclusaoRespostaServer(
     const code = rpcErr.code ?? "";
     if (msg.includes("resposta_com_setor_proibe_exclusao")) {
       throw new Response(
-        "Conflito: a resposta recebeu classificação de setor concorrentemente; exclusão cancelada.",
+        "Conflito: a resposta recebeu classificação de setor concorrentemente; nada foi ocultado.",
         { status: 409 },
       );
     }
     if (msg.includes("permissao_negada_admin") || msg.includes("empresa_divergente")) {
-      throw new Response("Acesso negado para exclusão excepcional.", { status: 403 });
+      throw new Response("Acesso negado para ocultar a resposta.", { status: 403 });
     }
     if (msg.includes("resposta_nao_encontrada") || code === "P0002") {
+      throw new Response("Conflito: resposta alterada concorrentemente antes da confirmação.", {
+        status: 409,
+      });
+    }
+    if (code === "PGRST202" || code === "42883" || /could not find the function/i.test(msg)) {
       throw new Response(
-        "Conflito: resposta alterada ou excluída concorrentemente antes da confirmação.",
-        { status: 409 },
+        "A opção de ocultar ainda não está ativa no banco: aplique a proposta " +
+          "supabase/propostas/respostas_ocultar_em_vez_de_apagar.sql. Nada foi alterado.",
+        { status: 503 },
       );
     }
     if (msg.includes("motivo_invalido") || code === "22023") {
@@ -173,16 +178,15 @@ export async function executarExclusaoRespostaServer(
       );
     }
     throw new Response(
-      "Falha ao persistir trilha de auditoria transacional; exclusão cancelada sem remover o registro.",
+      "Falha ao persistir trilha de auditoria; nada foi ocultado e a resposta segue como estava.",
       { status: 500 },
     );
   }
 
   if (!rpcData?.ok) {
-    throw new Response(
-      "Operação transacional de exclusão auditada não confirmada; registro preservado.",
-      { status: 500 },
-    );
+    throw new Response("Ocultação auditada não confirmada; a resposta segue como estava.", {
+      status: 500,
+    });
   }
 
   return {
@@ -238,12 +242,13 @@ export function montarPayloadPainelAdmin(params: {
   const campanhasPermitidas = campanhas.filter((c) => idsPermitidos.has(c.empresa_id));
   const respostasPermitidas = respostas.filter(
     (r) =>
-      (!!r.empresaId && idsPermitidos.has(r.empresaId)) ||
-      codigosPermitidos.has(r.codigoEmpresa),
+      (!!r.empresaId && idsPermitidos.has(r.empresaId)) || codigosPermitidos.has(r.codigoEmpresa),
   );
 
   // Remove `owner_user_id` ao serializar `empresas` para o cliente.
-  const empresasPublicas: Empresa[] = empresasPermitidas.map(({ owner_user_id: _o, ...rest }) => rest);
+  const empresasPublicas: Empresa[] = empresasPermitidas.map(
+    ({ owner_user_id: _o, ...rest }) => rest,
+  );
 
   if (isPerfilTecnicoSst(roles)) {
     return {

@@ -25,11 +25,11 @@ import {
   Tag,
   Hash,
   User2,
-  Trash2,
+  EyeOff,
 } from "lucide-react";
 import { useServerFn } from "@tanstack/react-start";
 import { supabase } from "@/integrations/supabase/client";
-import { excluirRespostaExcepcionalAdmin } from "@/lib/admin-respostas.functions";
+import { ocultarRespostaExcepcionalAdmin } from "@/lib/admin-respostas.functions";
 import { toast } from "sonner";
 import type { Resposta } from "@/lib/storage";
 import { getEmpresa } from "@/lib/empresas";
@@ -47,10 +47,7 @@ type Props = {
   onCorrigido: () => void;
 };
 
-type Decisao =
-  | { tipo: "vincular"; setor: string }
-  | { tipo: "excluir"; motivo: string }
-  | null;
+type Decisao = { tipo: "vincular"; setor: string } | { tipo: "excluir"; motivo: string } | null;
 
 type EmpresaInfo = {
   nome: string;
@@ -85,7 +82,7 @@ export function CorrigirSetorDialog({
   podeExcluirExcepcional = false,
   onCorrigido,
 }: Props) {
-  const excluirExcepcional = useServerFn(excluirRespostaExcepcionalAdmin);
+  const excluirExcepcional = useServerFn(ocultarRespostaExcepcionalAdmin);
   const [empresasInfo, setEmpresasInfo] = useState<Record<string, EmpresaInfo>>({});
   const [decisoes, setDecisoes] = useState<Record<string, Decisao>>({});
   const [confirmaExclusao, setConfirmaExclusao] = useState<string | null>(null);
@@ -180,7 +177,7 @@ export function CorrigirSetorDialog({
         } = await supabase.auth.getSession();
         accessToken = session?.access_token ?? null;
         if (!accessToken) {
-          throw new Error("Sessão expirada. Faça login novamente antes de confirmar a exclusão.");
+          throw new Error("Sessão expirada. Faça login novamente antes de confirmar.");
         }
       }
 
@@ -217,7 +214,7 @@ export function CorrigirSetorDialog({
         );
       } else {
         toast.success(
-          `Saneamento concluído: ${vinculados} vinculada(s), ${excluidos} excluída(s).`,
+          `Saneamento concluído: ${vinculados} vinculada(s), ${excluidos} ocultada(s) (guardadas, podem voltar).`,
         );
       }
       onCorrigido();
@@ -367,7 +364,7 @@ export function CorrigirSetorDialog({
                       }}
                       type="button"
                     >
-                      <Trash2 className="h-3.5 w-3.5 mr-1" /> Excluir (Admin)
+                      <EyeOff className="h-3.5 w-3.5 mr-1" /> Ocultar (Admin)
                     </Button>
                   )}
                 </div>
@@ -382,7 +379,7 @@ export function CorrigirSetorDialog({
                   )}
                   {d?.tipo === "excluir" && (
                     <span className="text-destructive">
-                      ✓ Marcada para exclusão excepcional (motivo registrado)
+                      ✓ Marcada para ocultar (fica guardada e sai dos cálculos; motivo registrado)
                     </span>
                   )}
                 </div>
@@ -407,7 +404,7 @@ export function CorrigirSetorDialog({
         </DialogFooter>
       </DialogContent>
 
-      {/* Confirmação de exclusão excepcional (somente Administrador) */}
+      {/* Confirmação para ocultar a resposta (somente Administrador). Nada é apagado. */}
       <Dialog
         open={!!confirmaExclusao}
         onOpenChange={(v) => {
@@ -419,15 +416,16 @@ export function CorrigirSetorDialog({
       >
         <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle>Exclusão excepcional de resposta</DialogTitle>
+            <DialogTitle>Ocultar resposta</DialogTitle>
             <DialogDescription>
-              Apenas administradores podem descartar registros inválidos. Informe a justificativa
-              técnica para registro na trilha de auditoria (mínimo 10 caracteres).
+              A resposta NÃO é apagada: fica guardada, sai dos cálculos e pode voltar a qualquer
+              momento. Informe a justificativa técnica para a trilha de auditoria (mínimo 10
+              caracteres).
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-2 py-1">
             <Label htmlFor="motivo-exclusao" className="text-xs">
-              Motivo da exclusão (obrigatório)
+              Motivo para ocultar (obrigatório)
             </Label>
             <textarea
               id="motivo-exclusao"
@@ -465,7 +463,7 @@ export function CorrigirSetorDialog({
                 setMotivoExclusao("");
               }}
             >
-              Confirmar exclusão
+              Confirmar: ocultar
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -77,13 +77,14 @@ describe("domínio não mapeado: sem classificação P×S automática", () => {
       setorFiltro: "",
       campanhaNome: "",
       responsavelTecnico: "",
-      respostas: [r],
+      // 3 respostas: um grupo isolado com menos de 3 fica fora dos totais (sigilo).
+      respostas: [r, { ...r, id: "r2" }, { ...r, id: "r3" }],
       agruparPorGes: false,
       dimensoes: dims as typeof DIMENSIONS,
     });
     const pend = ds.fatoresGerais.find((f) => f.dim.id === "xyz")!;
     expect(pend.pendente).toBe(true);
-    expect(pend.n).toBe(1);
+    expect(pend.n).toBe(3);
     expect(ds.setores[0].fatorPrincipal!.dim.id).toBe("organizacao");
     expect(ds.top10.some((f) => f.dim.id === "xyz" || f.dim.title.startsWith("Domínio novo"))).toBe(
       false,

@@ -1,4 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
+import { buscarTodas } from "@/lib/paginacao";
 
 export type ClienteRow = {
   user_id: string;
@@ -39,7 +40,9 @@ export async function listClientes(): Promise<ClienteRow[]> {
   });
 
   // 3. respostas — contagem por empresa
-  const { data: respostas } = await supabase.from("respostas").select("empresa_id");
+  const respostas = await buscarTodas((de, ate) =>
+    supabase.from("respostas").select("id, empresa_id").order("id").range(de, ate),
+  );
   const respByEmpresa = new Map<string, number>();
   (respostas ?? []).forEach((r: any) => {
     respByEmpresa.set(r.empresa_id, (respByEmpresa.get(r.empresa_id) ?? 0) + 1);

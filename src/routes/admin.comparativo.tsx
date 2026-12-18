@@ -29,6 +29,8 @@ import { type Empresa } from "@/lib/storage";
 import { type CampanhaComEmpresa } from "@/lib/campanhas";
 import { DIMENSIONS, dimensionRiskScoreOuNulo } from "@/lib/copsoq";
 import { usePainelAdminDados } from "@/lib/use-painel-admin";
+import { useEstruturasDasVersoes } from "@/components/VersaoQuestionario";
+import type { Resposta } from "@/lib/storage";
 import { carregarJsPdf } from "@/lib/pdf-loader";
 import { toast } from "sonner";
 
@@ -78,7 +80,12 @@ const GRANULARIDADE_LABEL: Record<Granularidade, string> = {
 };
 
 function Comparativo() {
-  const { dados, carregando, erro: erroPainel, recarregar: recarregarPainel } = usePainelAdminDados();
+  const {
+    dados,
+    carregando,
+    erro: erroPainel,
+    recarregar: recarregarPainel,
+  } = usePainelAdminDados();
   const empresas: Empresa[] = dados?.empresas ?? [];
   const respostas = dados?.respostas ?? [];
   const resumos = dados?.resumos ?? [];
@@ -123,6 +130,16 @@ function Comparativo() {
     });
   };
 
+  // Cada resposta é pontuada com a estrutura da SUA versão do questionário
+  // (o mesmo código de pergunta pode ter outro texto em outra versão).
+  // Resposta sem versão identificada é histórica e não é pontuada.
+  const estruturas = useEstruturasDasVersoes(respostasFiltradas);
+  const escoreDaResposta = (r: Resposta, dimId: string): number | null => {
+    if (!r.versaoId) return null;
+    const dim = estruturas.get(r.versaoId)?.find((x) => x.id === dimId);
+    return dim ? dimensionRiskScoreOuNulo(dim, r.answers) : null;
+  };
+
   // ---- Comparativo por dimensão entre empresas (barras agrupadas) ----
   const dadosComparativo = useMemo(() => {
     const codigos = [...selecionadas];
@@ -141,11 +158,12 @@ function Comparativo() {
       const row: Record<string, string | number | null> = { dimensao: d.title };
       codigos.forEach((cod) => {
         const arr = respostasFiltradas.filter((r) => r.codigoEmpresa === cod);
-        row[cod] = avg(arr.map((r) => dimensionRiskScoreOuNulo(d, r.answers)));
+        row[cod] = avg(arr.map((r) => escoreDaResposta(r, d.id)));
       });
       return row;
     });
-  }, [dados?.modo, respostasFiltradas, resumos, selecionadas]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dados?.modo, respostasFiltradas, resumos, selecionadas, estruturas]);
 
   // ---- Evolução temporal por empresa para a dimensão selecionada ----
   const dadosEvolucao = useMemo(() => {
@@ -159,7 +177,7 @@ function Comparativo() {
       if (!buckets.has(k)) buckets.set(k, new Map());
       const m = buckets.get(k)!;
       if (!m.has(r.codigoEmpresa)) m.set(r.codigoEmpresa, []);
-      m.get(r.codigoEmpresa)!.push(dimensionRiskScoreOuNulo(dim, r.answers));
+      m.get(r.codigoEmpresa)!.push(escoreDaResposta(r, dim.id));
     });
     const sortedKeys = [...buckets.keys()].sort();
     return sortedKeys.map((k) => {
@@ -170,7 +188,8 @@ function Comparativo() {
       });
       return row;
     });
-  }, [respostasFiltradas, selecionadas, dimEvol, granularidade]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [respostasFiltradas, selecionadas, dimEvol, granularidade, estruturas]);
 
   const codigosSel = [...selecionadas];
   const nomeDe = (cod: string) => empresas.find((e) => e.codigo === cod)?.nome ?? cod;
@@ -199,10 +218,14 @@ function Comparativo() {
       doc.setTextColor(80);
       doc.text(`Empresas: ${codigosSel.map(nomeDe).join(", ")}`, margin, y);
       y += 14;
+      // No modo agregado os resumos vêm por empresa, sem filtro de campanha:
+      // o PDF não pode dizer que filtrou.
       const campNome =
-        campanhaSel === "__all__"
-          ? "Todas"
-          : (campanhas.find((c) => c.id === campanhaSel)?.nome ?? "—");
+        dados?.modo === "agregado_gerencial"
+          ? "Todas (modo agregado — sem filtro por campanha)"
+          : campanhaSel === "__all__"
+            ? "Todas"
+            : (campanhas.find((c) => c.id === campanhaSel)?.nome ?? "—");
       doc.text(`Campanha: ${campNome}`, margin, y);
       y += 14;
       doc.text(`Granularidade temporal: ${GRANULARIDADE_LABEL[granularidade]}`, margin, y);

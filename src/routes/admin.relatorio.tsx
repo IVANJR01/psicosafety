@@ -95,6 +95,7 @@ import { gerarRelatorioAEPpdf } from "@/lib/exports/aep-pdf";
 import { AEPErrorDialog, type AEPErrorInfo } from "@/components/admin/AEPErrorDialog";
 import { CorrigirFuncoesDialog } from "@/components/admin/CorrigirFuncoesDialog";
 import { CorrigirSetorDialog } from "@/components/admin/CorrigirSetorDialog";
+import { RespostasOcultasCard } from "@/components/admin/RespostasOcultasCard";
 import { Loader2 } from "lucide-react";
 
 export const Route = createFileRoute("/admin/relatorio")({
@@ -214,10 +215,11 @@ function Relatorio() {
     erro: erroPainel,
     recarregar: recarregarPainel,
   } = usePainelAdminDados();
-  const respostas = dados?.respostas ?? [];
-  const empresas = dados?.empresas ?? [];
-  const campanhas = dados?.campanhas ?? [];
-  const resumos = dados?.resumos ?? [];
+  // `?? []` criava um array novo a cada render e recalculava todos os useMemo.
+  const respostas = useMemo(() => dados?.respostas ?? [], [dados?.respostas]);
+  const empresas = useMemo(() => dados?.empresas ?? [], [dados?.empresas]);
+  const campanhas = useMemo(() => dados?.campanhas ?? [], [dados?.campanhas]);
+  const resumos = useMemo(() => dados?.resumos ?? [], [dados?.resumos]);
   const modoAgregado = dados?.modo === "agregado_gerencial";
   const podeVerQualitativoSst = dados?.podeVerQualitativoSst ?? false;
 
@@ -339,7 +341,7 @@ function Relatorio() {
 
   const dimensoes = useMemo(() => {
     if (modoAgregado && resumoAgregadoSel) {
-      return resumoAgregadoSel.dimensoes.map((d) => ({ ...d, questions: [] })) as Dimension[];
+      return resumoAgregadoSel.dimensoes as unknown as Dimension[];
     }
     return pv.dimensoes;
   }, [modoAgregado, resumoAgregadoSel, pv.dimensoes]);
@@ -513,7 +515,8 @@ function Relatorio() {
         nCur: number;
         nPrev: number;
       }>;
-    const scoreBand = (s: number) => (s >= 67 ? "ALTO" : s >= 34 ? "MÉDIO" : "BAIXO");
+    // Faixas oficiais da triagem: 0–49 BAIXO · 50–79 MÉDIO · 80–100 ALTO.
+    const scoreBand = (s: number) => (s >= 80 ? "ALTO" : s >= 50 ? "MÉDIO" : "BAIXO");
     const rank: Record<string, number> = { BAIXO: 1, MÉDIO: 2, ALTO: 3 };
     const currentBy = new Map<string, Resposta[]>();
     const parentBy = new Map<string, Resposta[]>();
@@ -546,12 +549,17 @@ function Relatorio() {
       if (!unica.ok) return null;
       const dims = estruturas.get(unica.versaoId);
       if (!dims) return null;
+      // Menos de 3 respostas: resultado atribuível à pessoa, não é exibido.
+      if (arr.length < 3) return null;
       let best: { title: string; score: number } | null = null;
       dims.forEach((d) => {
+        // Saúde e bem-estar é só descritivo; domínio sem resposta não é 0%.
+        if (dominioDescritivo(d.id)) return;
         const scores = arr
           .map((r) => dimensionRiskScoreOuNulo(d, r.answers))
           .filter((v): v is number => v !== null);
-        const avg = scores.length ? scores.reduce((a, b) => a + b, 0) / scores.length : 0;
+        if (!scores.length) return;
+        const avg = scores.reduce((a, b) => a + b, 0) / scores.length;
         if (!best || avg > best.score) best = { title: d.title, score: Math.round(avg) };
       });
       return best;
@@ -1060,6 +1068,8 @@ function Relatorio() {
           toast.success("Saneamento aplicado. Clique em Exportar AEP Premium para revalidar.");
         }}
       />
+
+      {dados?.ehAdmin && <RespostasOcultasCard onAlterado={() => void recarregarPainel()} />}
 
       {carregando && !dados && (
         <Card className="print:hidden">

@@ -11,6 +11,8 @@ import {
 } from "./empresa-resumo-server";
 import type { Resposta } from "./respostas";
 import { grupoSelecionado, separarPorVersao } from "./versoes-respostas";
+import { buscarTodas } from "@/lib/paginacao";
+import { idsRespostasOcultas, semOcultas } from "@/lib/respostas-ocultas";
 
 /**
  * Endpoint server-side agregado para o Portal da Empresa.
@@ -34,11 +36,7 @@ export const getResumoGerencialEmpresa = createServerFn({ method: "GET" })
     const { userId } = context;
 
     const [{ data: profile }, { data: roleRows }] = await Promise.all([
-      supabaseAdmin
-        .from("profiles")
-        .select("empresa_id")
-        .eq("user_id", userId)
-        .maybeSingle(),
+      supabaseAdmin.from("profiles").select("empresa_id").eq("user_id", userId).maybeSingle(),
       supabaseAdmin.from("user_roles").select("role").eq("user_id", userId),
     ]);
 
@@ -74,18 +72,24 @@ export const getResumoGerencialEmpresa = createServerFn({ method: "GET" })
       throw new Response(`Forbidden: ${authCheck.motivo}`, { status: 403 });
     }
 
-    const [{ data: respRows, error: respErr }, { data: versoesRows }] = await Promise.all([
-      supabaseAdmin
-        .from("respostas")
-        .select("id,empresa_id,codigo_empresa,nome_empresa,setor,funcao,answers,created_at,campanha_id,versao_id")
-        .eq("empresa_id", targetEmpresaId)
-        .order("created_at", { ascending: false }),
+    const [respRows, { data: versoesRows }] = await Promise.all([
+      buscarTodas((de, ate) =>
+        supabaseAdmin
+          .from("respostas")
+          .select(
+            "id,empresa_id,codigo_empresa,nome_empresa,setor,funcao,answers,created_at,campanha_id,versao_id",
+          )
+          .eq("empresa_id", targetEmpresaId)
+          .order("created_at", { ascending: false })
+          .order("id")
+          .range(de, ate),
+      ),
       supabaseAdmin.from("questionario_versoes").select("id,nome,codigo"),
     ]);
 
-    if (respErr) throw respErr;
-
-    const todasRespostas: Resposta[] = (respRows ?? []).map((r) => ({
+    // Respostas ocultas ficam guardadas, mas fora do resumo, do portal e do PGR.
+    const ocultas = await idsRespostasOcultas(supabaseAdmin as any);
+    const todasRespostas: Resposta[] = semOcultas(respRows ?? [], ocultas).map((r) => ({
       id: r.id,
       empresaId: r.empresa_id ?? null,
       codigoEmpresa: r.codigo_empresa,

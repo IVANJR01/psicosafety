@@ -6,13 +6,14 @@ import type { CampanhaComEmpresa } from "./campanhas";
 import type { Answers, Dimension } from "./copsoq";
 import { carregarDimensoesServidor } from "./respostas-dimensoes.server";
 import {
-  executarExclusaoRespostaServer,
+  executarOcultacaoRespostaServer,
   montarPayloadPainelAdmin,
   type EmpresaComOwner,
   type PainelAdminDados,
 } from "./admin-respostas-server";
 import type { Resposta } from "./respostas";
 import { grupoSelecionado, separarPorVersao } from "./versoes-respostas";
+import { idsRespostasOcultas, semOcultas } from "@/lib/respostas-ocultas";
 
 /**
  * Endpoint server-side para as rotas `/admin`, `/admin/relatorio` e `/admin/comparativo`.
@@ -27,11 +28,7 @@ export const getDadosPainelAdmin = createServerFn({ method: "GET" })
     const { userId } = context;
 
     const [{ data: profile }, { data: roleRows }] = await Promise.all([
-      supabaseAdmin
-        .from("profiles")
-        .select("empresa_id")
-        .eq("user_id", userId)
-        .maybeSingle(),
+      supabaseAdmin.from("profiles").select("empresa_id").eq("user_id", userId).maybeSingle(),
       supabaseAdmin.from("user_roles").select("role").eq("user_id", userId),
     ]);
 
@@ -41,7 +38,9 @@ export const getDadosPainelAdmin = createServerFn({ method: "GET" })
 
     let empQuery = supabaseAdmin
       .from("empresas")
-      .select("id,codigo,nome,created_at,owner_user_id,logo_url,cnpj,razao_social,telefone,email,endereco,cidade,estado,responsavel_nome,responsavel_cargo,cnae,grau_risco,num_trabalhadores,resp_formacao,resp_registro")
+      .select(
+        "id,codigo,nome,created_at,owner_user_id,logo_url,cnpj,razao_social,telefone,email,endereco,cidade,estado,responsavel_nome,responsavel_cargo,cnae,grau_risco,num_trabalhadores,resp_formacao,resp_registro",
+      )
       .order("created_at", { ascending: false });
     if (!ehAdmin) {
       if (profileEmpresaId) {
@@ -99,8 +98,13 @@ export const getDadosPainelAdmin = createServerFn({ method: "GET" })
       for (let from = 0; ; from += pageSize) {
         let q = supabaseAdmin
           .from("respostas")
-          .select("id,empresa_id,codigo_empresa,nome_empresa,setor,funcao,answers,created_at,campanha_id,versao_id")
+          .select(
+            "id,empresa_id,codigo_empresa,nome_empresa,setor,funcao,answers,created_at,campanha_id,versao_id",
+          )
           .order("created_at", { ascending: false })
+          // Desempate estável: sem ele, linhas com o mesmo created_at podem
+          // repetir ou faltar entre as páginas.
+          .order("id")
           .range(from, from + pageSize - 1);
         if (!ehAdmin) {
           q = q.in("empresa_id", empIds);
@@ -111,11 +115,12 @@ export const getDadosPainelAdmin = createServerFn({ method: "GET" })
         rows.push(...batch);
         if (batch.length < pageSize) break;
       }
-      return rows;
+      // Respostas ocultas ficam guardadas, mas fora dos cálculos.
+      return semOcultas(rows, await idsRespostasOcultas(supabaseAdmin as any));
     }
 
-    const [{ data: campRows, error: campErr }, respRows, { data: versoesRows }] =
-      await Promise.all([
+    const [{ data: campRows, error: campErr }, respRows, { data: versoesRows }] = await Promise.all(
+      [
         supabaseAdmin
           .from("campanhas")
           .select("*")
@@ -123,7 +128,8 @@ export const getDadosPainelAdmin = createServerFn({ method: "GET" })
           .order("created_at", { ascending: false }),
         fetchAllRespostas(),
         supabaseAdmin.from("questionario_versoes").select("id,nome,codigo"),
-      ]);
+      ],
+    );
 
     if (campErr) throw campErr;
 
@@ -152,7 +158,9 @@ export const getDadosPainelAdmin = createServerFn({ method: "GET" })
     // Carrega apenas as estruturas de versão efetivamente referenciadas caso seja modo agregado
     const versaoIds = new Set<string>();
     for (const emp of empresas) {
-      const respsEmp = respostas.filter((r) => r.empresaId === emp.id || r.codigoEmpresa === emp.codigo);
+      const respsEmp = respostas.filter(
+        (r) => r.empresaId === emp.id || r.codigoEmpresa === emp.codigo,
+      );
       const grupo = grupoSelecionado(separarPorVersao(respsEmp), null);
       if (grupo?.versaoId) versaoIds.add(grupo.versaoId);
     }
@@ -179,14 +187,16 @@ export const getDadosPainelAdmin = createServerFn({ method: "GET" })
   });
 
 /**
- * Exclusão excepcional de resposta órfã (sem setor atribuído) pelo painel técnico:
- * - Exige papel explícito `admin` em `user_roles` (técnico SST, consultor e visualizador recebem 403).
- * - Rejeita divergência de `empresaId` (anti-IDOR / integridade organizacional).
- * - Executa exclusivamente via RPC transacional `excluir_resposta_excepcional_auditada`,
- *   que grava em `respostas_exclusao_audit` e remove em `respostas` sob lock `FOR UPDATE`
- *   na mesma transação SQL (sem fallback de exclusão sem auditoria).
+ * OCULTA uma resposta órfã (sem setor atribuído). Regra nº 1: nenhuma resposta
+ * é apagada. A resposta fica guardada, sai dos cálculos e pode voltar com
+ * `reexibirRespostaAdmin`.
+ * - Exige papel explícito `admin` em `user_roles`.
+ * - Rejeita divergência de `empresaId` (anti-IDOR).
+ * - Executa só via RPC transacional `ocultar_resposta_auditada` (proposta em
+ *   supabase/propostas/respostas_ocultar_em_vez_de_apagar.sql), que grava a
+ *   auditoria na mesma transação.
  */
-export const excluirRespostaExcepcionalAdmin = createServerFn({ method: "POST" })
+export const ocultarRespostaExcepcionalAdmin = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((input: unknown) =>
     z
@@ -200,7 +210,7 @@ export const excluirRespostaExcepcionalAdmin = createServerFn({ method: "POST" }
   .handler(async ({ data, context }) => {
     const { userId } = context;
 
-    return executarExclusaoRespostaServer(
+    return executarOcultacaoRespostaServer(
       {
         fetchUserRoles: async (uid) => {
           const { data: roleRows, error } = await supabaseAdmin
@@ -217,15 +227,19 @@ export const excluirRespostaExcepcionalAdmin = createServerFn({ method: "POST" }
             .eq("id", rid)
             .maybeSingle();
           if (error) throw error;
-          return row ? { id: row.id, empresa_id: row.empresa_id ?? null, setor: row.setor ?? null } : null;
+          return row
+            ? { id: row.id, empresa_id: row.empresa_id ?? null, setor: row.setor ?? null }
+            : null;
         },
         executarRpcAtomica: async (args) => {
           const { data: rpcData, error } = await supabaseAdmin.rpc(
-            "excluir_resposta_excepcional_auditada" as any,
+            "ocultar_resposta_auditada" as any,
             args,
           );
           return {
-            data: (rpcData as { ok: boolean; audit_id?: string | null; resposta_id?: string } | null) ?? null,
+            data:
+              (rpcData as { ok: boolean; audit_id?: string | null; resposta_id?: string } | null) ??
+              null,
             error: error
               ? { code: error.code, message: error.message, details: error.details }
               : null,
@@ -239,4 +253,75 @@ export const excluirRespostaExcepcionalAdmin = createServerFn({ method: "POST" }
         motivo: data.motivo,
       },
     );
+  });
+
+async function exigirAdmin(userId: string) {
+  const { data, error } = await supabaseAdmin
+    .from("user_roles")
+    .select("role")
+    .eq("user_id", userId);
+  if (error) throw error;
+  if (!(data ?? []).some((r) => String(r.role) === "admin")) {
+    throw new Response("Restrito ao perfil Administrador.", { status: 403 });
+  }
+}
+
+/** Respostas ocultas (guardadas, fora dos cálculos), para o admin reexibir. */
+export const listarRespostasOcultasAdmin = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await exigirAdmin(context.userId);
+    const { data, error } = await supabaseAdmin
+      .from("respostas_ocultas" as any)
+      .select("resposta_id,motivo,ocultada_em")
+      .order("ocultada_em", { ascending: false })
+      .limit(500);
+    // Tabela ainda não criada: a proposta não foi aplicada, nada está oculto.
+    if (error) return { disponivel: false as const, ocultas: [] };
+    const linhas = (data ?? []) as unknown as Array<{
+      resposta_id: string;
+      motivo: string;
+      ocultada_em: string;
+    }>;
+    const ids = linhas.map((l) => l.resposta_id);
+    const { data: resp } = ids.length
+      ? await supabaseAdmin.from("respostas").select("id,nome_empresa,created_at").in("id", ids)
+      : { data: [] as Array<{ id: string; nome_empresa: string; created_at: string }> };
+    const porId = new Map((resp ?? []).map((r) => [r.id, r]));
+    return {
+      disponivel: true as const,
+      ocultas: linhas.map((l) => ({
+        id: l.resposta_id,
+        empresa: porId.get(l.resposta_id)?.nome_empresa ?? "—",
+        respondidaEm: porId.get(l.resposta_id)?.created_at ?? null,
+        motivo: l.motivo,
+        ocultadaEm: l.ocultada_em,
+      })),
+    };
+  });
+
+/** Devolve uma resposta oculta aos cálculos, com registro na auditoria. */
+export const reexibirRespostaAdmin = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((input: unknown) =>
+    z
+      .object({ respostaId: z.string().uuid(), motivo: z.string().trim().min(10).max(500) })
+      .parse(input),
+  )
+  .handler(async ({ data, context }) => {
+    await exigirAdmin(context.userId);
+    const { data: rpc, error } = await supabaseAdmin.rpc("reexibir_resposta_auditada" as any, {
+      p_resposta_id: data.respostaId,
+      p_motivo: data.motivo,
+      p_admin_user_id: context.userId,
+    });
+    if (error) {
+      throw new Response(
+        /could not find the function/i.test(error.message ?? "") || error.code === "PGRST202"
+          ? "A opção de reexibir ainda não está ativa no banco: aplique a proposta respostas_ocultar_em_vez_de_apagar.sql."
+          : `Não foi possível reexibir: ${error.message}`,
+        { status: 500 },
+      );
+    }
+    return { ok: true, auditId: (rpc as { audit_id?: string } | null)?.audit_id ?? null };
   });

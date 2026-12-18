@@ -1,11 +1,11 @@
 import fs from "node:fs";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { executarExclusaoRespostaServer } from "@/lib/admin-respostas-server";
+import { executarOcultacaoRespostaServer } from "@/lib/admin-respostas-server";
 
 /**
  * Estado transacional simulado em memória espelhando a semântica SQL da função
- * `public.excluir_resposta_excepcional_auditada` + middleware `requireSupabaseAuth`.
+ * `public.ocultar_resposta_auditada` (regra nº 1: nada é apagado) + middleware `requireSupabaseAuth`.
  */
 type SimResposta = {
   id: string;
@@ -28,6 +28,7 @@ const simDb = {
   rolesByUser: new Map<string, string[]>(),
   respostas: new Map<string, SimResposta>(),
   audits: [] as SimAudit[],
+  ocultas: new Set<string>(),
   forceAuditInsertFailure: false,
   onBeforeLockHook: null as null | (() => void),
 };
@@ -89,7 +90,7 @@ vi.mock("@/integrations/supabase/client.server", () => ({
       throw new Error(`Acesso inesperado à tabela ${table} fora da RPC transacional`);
     },
     rpc: async (fnName: string, args: Record<string, any>) => {
-      if (fnName !== "excluir_resposta_excepcional_auditada") {
+      if (fnName !== "ocultar_resposta_auditada") {
         return { data: null, error: { code: "42883", message: `RPC desconhecida: ${fnName}` } };
       }
 
@@ -103,6 +104,7 @@ vi.mock("@/integrations/supabase/client.server", () => ({
       // Simula atomicidade transacional SQL: clone de trabalho commitado apenas no final.
       const snapshotRespostas = new Map(simDb.respostas);
       const snapshotAudits = [...simDb.audits];
+      const snapshotOcultas = new Set(simDb.ocultas);
 
       const actor = String(args.p_admin_user_id ?? "");
       if (!actor) {
@@ -150,11 +152,12 @@ vi.mock("@/integrations/supabase/client.server", () => ({
         motivo,
         excluido_por: actor,
       });
-      snapshotRespostas.delete(row.id);
+      snapshotOcultas.add(row.id);
 
       // Commit atômico
       simDb.audits = snapshotAudits;
       simDb.respostas = snapshotRespostas;
+      simDb.ocultas = snapshotOcultas;
 
       return {
         data: { ok: true, audit_id: auditId, resposta_id: row.id },
@@ -164,7 +167,7 @@ vi.mock("@/integrations/supabase/client.server", () => ({
   },
 }));
 
-const { excluirRespostaExcepcionalAdmin } = await import("@/lib/admin-respostas.functions");
+const { ocultarRespostaExcepcionalAdmin } = await import("@/lib/admin-respostas.functions");
 
 const UUID_RESP_ORFA = "22222222-2222-4222-8222-222222222222";
 const UUID_RESP_COM_SETOR = "33333333-3333-4333-8333-333333333333";
@@ -185,8 +188,9 @@ async function expectHttpError(fn: () => Promise<unknown>, expectedStatus: numbe
   }
 }
 
-describe("segurança e atomicidade: excluirRespostaExcepcionalAdmin e RLS", () => {
+describe("segurança e atomicidade: ocultarRespostaExcepcionalAdmin e RLS", () => {
   beforeEach(() => {
+    simDb.ocultas = new Set();
     simDb.authUserId = UUID_ADMIN;
     simDb.rolesByUser = new Map([
       [UUID_ADMIN, ["admin"]],
@@ -226,7 +230,7 @@ describe("segurança e atomicidade: excluirRespostaExcepcionalAdmin e RLS", () =
       simDb.authUserId = nonAdminId;
       await expectHttpError(
         () =>
-          (excluirRespostaExcepcionalAdmin as any)({
+          (ocultarRespostaExcepcionalAdmin as any)({
             data: {
               respostaId: UUID_RESP_ORFA,
               empresaId: UUID_EMP_1,
@@ -243,7 +247,7 @@ describe("segurança e atomicidade: excluirRespostaExcepcionalAdmin e RLS", () =
   it("2. administrador tentando excluir resposta que já possui setor recebe 403 e preserva registro", async () => {
     await expectHttpError(
       () =>
-        (excluirRespostaExcepcionalAdmin as any)({
+        (ocultarRespostaExcepcionalAdmin as any)({
           data: {
             respostaId: UUID_RESP_COM_SETOR,
             empresaId: UUID_EMP_1,
@@ -259,7 +263,7 @@ describe("segurança e atomicidade: excluirRespostaExcepcionalAdmin e RLS", () =
   it("3. identificador de resposta pertencente a outra empresa é bloqueado com 403 (anti-IDOR)", async () => {
     await expectHttpError(
       () =>
-        (excluirRespostaExcepcionalAdmin as any)({
+        (ocultarRespostaExcepcionalAdmin as any)({
           data: {
             respostaId: UUID_RESP_ORFA,
             empresaId: UUID_EMP_2,
@@ -272,12 +276,12 @@ describe("segurança e atomicidade: excluirRespostaExcepcionalAdmin e RLS", () =
     expect(simDb.audits).toHaveLength(0);
   });
 
-  it("4. falha na gravação da auditoria impede a exclusão (rollback completo)", async () => {
+  it("4. falha na gravação da auditoria impede a ocultação (rollback completo)", async () => {
     simDb.forceAuditInsertFailure = true;
 
     await expectHttpError(
       () =>
-        (excluirRespostaExcepcionalAdmin as any)({
+        (ocultarRespostaExcepcionalAdmin as any)({
           data: {
             respostaId: UUID_RESP_ORFA,
             empresaId: UUID_EMP_1,
@@ -289,6 +293,7 @@ describe("segurança e atomicidade: excluirRespostaExcepcionalAdmin e RLS", () =
 
     // Registro em `respostas` permanece íntegro; nenhum registro órfão ou auditoria parcial.
     expect(simDb.respostas.has(UUID_RESP_ORFA)).toBe(true);
+    expect(simDb.ocultas.size).toBe(0);
     expect(simDb.audits).toHaveLength(0);
   });
 
@@ -300,7 +305,7 @@ describe("segurança e atomicidade: excluirRespostaExcepcionalAdmin e RLS", () =
 
     await expectHttpError(
       () =>
-        (excluirRespostaExcepcionalAdmin as any)({
+        (ocultarRespostaExcepcionalAdmin as any)({
           data: {
             respostaId: UUID_RESP_ORFA,
             empresaId: UUID_EMP_1,
@@ -321,7 +326,7 @@ describe("segurança e atomicidade: excluirRespostaExcepcionalAdmin e RLS", () =
 
     await expectHttpError(
       () =>
-        (excluirRespostaExcepcionalAdmin as any)({
+        (ocultarRespostaExcepcionalAdmin as any)({
           data: {
             respostaId: UUID_RESP_ORFA,
             empresaId: UUID_EMP_1,
@@ -334,8 +339,8 @@ describe("segurança e atomicidade: excluirRespostaExcepcionalAdmin e RLS", () =
     expect(simDb.audits).toHaveLength(0);
   });
 
-  it("6. administrador autorizado exclui resposta órfã atomicamente com auditoria persistida", async () => {
-    const res = await (excluirRespostaExcepcionalAdmin as any)({
+  it("6. administrador autorizado oculta resposta órfã (sem apagar) com auditoria persistida", async () => {
+    const res = await (ocultarRespostaExcepcionalAdmin as any)({
       data: {
         respostaId: UUID_RESP_ORFA,
         empresaId: UUID_EMP_1,
@@ -348,7 +353,9 @@ describe("segurança e atomicidade: excluirRespostaExcepcionalAdmin e RLS", () =
       id: UUID_RESP_ORFA,
       auditId: "aaaa1111-1111-4111-8111-111111111111",
     });
-    expect(simDb.respostas.has(UUID_RESP_ORFA)).toBe(false);
+    // Regra nº 1: a resposta continua guardada; só passa a ficar oculta.
+    expect(simDb.respostas.has(UUID_RESP_ORFA)).toBe(true);
+    expect(simDb.ocultas.has(UUID_RESP_ORFA)).toBe(true);
     expect(simDb.audits).toHaveLength(1);
     expect(simDb.audits[0]).toMatchObject({
       resposta_id: UUID_RESP_ORFA,
@@ -362,7 +369,7 @@ describe("segurança e atomicidade: excluirRespostaExcepcionalAdmin e RLS", () =
     const rpcSpy = vi.fn();
     await expectHttpError(
       () =>
-        executarExclusaoRespostaServer(
+        executarOcultacaoRespostaServer(
           {
             fetchUserRoles: async () => ["admin"],
             fetchRespostaMeta: async () => ({
@@ -407,5 +414,21 @@ describe("segurança e atomicidade: excluirRespostaExcepcionalAdmin e RLS", () =
     }
 
     expect(offending).toEqual([]);
+  });
+
+  it("9. regra nº 1: nenhum código em src apaga respostas nem chama a RPC antiga de exclusão", () => {
+    const rootDir = path.resolve(__dirname, "..", "..", "..");
+    const src = path.join(rootDir, "src");
+    const achados: string[] = [];
+    for (const file of fs.readdirSync(src, { recursive: true, withFileTypes: true })) {
+      if (!file.isFile() || !/\.(ts|tsx)$/.test(file.name)) continue;
+      const full = path.join(file.parentPath ?? (file as any).path, file.name);
+      if (full.includes("__tests__")) continue;
+      const c = fs.readFileSync(full, "utf8").replace(/\s+/g, " ");
+      if (/from\( ?["']respostas["'] ?\)[^;]*?\.delete\(/.test(c))
+        achados.push(`delete:${file.name}`);
+      if (/excluir_resposta_excepcional_auditada["']/.test(c)) achados.push(`rpc:${file.name}`);
+    }
+    expect(achados).toEqual([]);
   });
 });

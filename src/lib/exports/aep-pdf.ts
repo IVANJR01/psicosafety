@@ -33,6 +33,7 @@ import {
   textoClassificacaoProvisoria,
   linhasInventarioDoGes,
   dominiosNaoMedidos,
+  nivel4From5,
 } from "./aep-data";
 import { ESCALA_SEVERIDADE, faixasProbabilidade } from "@/lib/risco-matriz";
 
@@ -432,7 +433,11 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
     const totSem = data.gesSemAvaliacao.length;
     const tt = data.totaisTrabalhadores ?? {};
     const trabCad = tt.cadastrados ?? (e as any)?.num_trabalhadores ?? "—";
-    const trabAbr = tt.abrangidos ?? data.totalRespostas;
+    const trabAbr =
+      tt.abrangidos ??
+      (temGesSigiloP2
+        ? "Omitido para preservação do sigilo de grupos < 3 resp."
+        : data.totalRespostas);
 
     const linhasEmpresa: any[] = [
       ["Razão Social", (e as any)?.razao_social ?? e?.nome ?? data.empresaNome],
@@ -545,7 +550,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
       if (ctx.setoresEscopo.length > 0) {
         paragraph(`Setores/GES reavaliados: ${ctx.setoresEscopo.join("; ")}`);
       }
-      paragraph(`Respostas válidas da reavaliação: ${ctx.respostasValidas}`);
+      if (!temGesSigiloP2) paragraph(`Respostas válidas da reavaliação: ${ctx.respostasValidas}`);
       callout(
         "Diferenças entre a avaliação original e a reavaliação podem ocorrer em razão do recorte " +
           "de respondentes, do período da coleta, de mudanças organizacionais, da adesão dos " +
@@ -821,7 +826,26 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
         (data.fundamentacaoSeveridade.some((f) => f.tratamentoDort)
           ? " DORT é avaliado na ergonomia (NR-17)."
           : ""),
-      "Decisão: INTOLERÁVEL, ação imediata · SUBSTANCIAL, controle necessário · MODERADO, controle adicional · TOLERÁVEL, monitorar · TRIVIAL, nenhuma ação.",
+      // Critério de decisão (NR-01, 1.5.4.4.2.2): nível → ação → prioridade →
+      // prazo máximo, com os MESMOS prazos do Plano (NIVEL_PRAZO).
+      "Decisão: " +
+        (
+          [
+            ["INTOLERÁVEL", "ação imediata"],
+            ["SUBSTANCIAL", "controle necessário"],
+            ["MODERADO", "controle adicional"],
+            ["TOLERÁVEL", "monitorar"],
+          ] as [Nivel5, string][]
+        )
+          .map(([n5, acao]) => {
+            const n4 = nivel4From5(n5);
+            const prio = NIVEL_PRIORIDADE[n4].split(" — ")[0];
+            const prazo = NIVEL_PRAZO[n4].match(/\(([^)]+)\)/)?.[1] ?? NIVEL_PRAZO[n4];
+            return `${n5 === "TOLERÁVEL" ? "TOLERÁVEL e TRIVIAL" : n5}, ${acao}, ${prio} prioridade, ${prazo}`;
+          })
+          .join(" · ") +
+        ".",
+      "Mais trabalhadores expostos antecipam o prazo (NR-01, 1.5.5.2.1.1); descumprir requisito de NR eleva P ao máximo (NR-01, 1.5.4.4.5.1).",
     ]);
 
     // ============== 07. INVENTÁRIO DE RISCOS OCUPACIONAIS PARA O PGR ==============
@@ -1342,7 +1366,9 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
           ? `${setores.slice(0, -1).join(", ")} e ${setores[setores.length - 1]}`
           : (setores[0] ?? "GES selecionados");
       callout(
-        `A empresa ${data.empresaNome} teve ${data.totalRespostas} respostas válidas nesta Reavaliação Setorial Complementar, ` +
+        (temGesSigiloP2
+          ? `A empresa ${data.empresaNome} concluiu a Reavaliação Setorial Complementar (totais omitidos por sigilo de grupos < 3 resp.), `
+          : `A empresa ${data.empresaNome} teve ${data.totalRespostas} respostas válidas nesta Reavaliação Setorial Complementar, `) +
           `distribuídas nos GES selecionados: ${setoresTxt}. A presente AEP representa exclusivamente o recorte da ` +
           `reavaliação setorial, não substituindo a avaliação geral anterior da empresa.`,
         NIVEL_COR[nivelGeral],
@@ -1357,7 +1383,9 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
     } else {
       callout(
         `A empresa ${data.empresaNome} possui ${totalCad} GES cadastrados. ` +
-          `Nesta avaliação foram obtidas ${data.totalRespostas} respostas válidas em ${totalAva} GES avaliados. ` +
+          (temGesSigiloP2
+            ? `Nesta avaliação foram avaliados ${totalAva} GES (totais omitidos por sigilo de grupos < 3 resp.). `
+            : `Nesta avaliação foram obtidas ${data.totalRespostas} respostas válidas em ${totalAva} GES avaliados. `) +
           (totalSem > 0
             ? `Os ${totalSem} GES sem respostas foram mantidos no relatório como cadastrados, ` +
               `porém não compõem o cálculo de risco psicossocial deste ciclo.`

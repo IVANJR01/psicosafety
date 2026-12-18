@@ -13,7 +13,6 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as AdminRouteImport } from './routes/admin'
 import { Route as ComoFuncionaRouteImport } from './routes/como-funciona'
 import { Route as ContatoRouteImport } from './routes/contato'
-import { Route as DenunciaRouteImport } from './routes/denuncia'
 import { Route as EmpresaRouteImport } from './routes/empresa'
 import { Route as FatoresDeRiscoRouteImport } from './routes/fatores-de-risco'
 import { Route as LoginRouteImport } from './routes/login'
@@ -35,6 +34,7 @@ import { Route as AdminQuestionarioRouteImport } from './routes/admin.questionar
 import { Route as AdminRelatorioRouteImport } from './routes/admin.relatorio'
 import { Route as AdminSetoresRouteImport } from './routes/admin.setores'
 import { Route as AdminUsuariosRouteImport } from './routes/admin.usuarios'
+import { Route as DenunciaIndexRouteImport } from './routes/denuncia.index'
 import { Route as DenunciaConsultaRouteImport } from './routes/denuncia.consulta'
 import { Route as EmpresaIndexRouteImport } from './routes/empresa.index'
 import { Route as EmpresaClassificacaoRouteImport } from './routes/empresa.classificacao'
@@ -63,11 +63,6 @@ const ComoFuncionaRoute = ComoFuncionaRouteImport.update({
 const ContatoRoute = ContatoRouteImport.update({
   id: '/contato',
   path: '/contato',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const DenunciaRoute = DenunciaRouteImport.update({
-  id: '/denuncia',
-  path: '/denuncia',
   getParentRoute: () => rootRouteImport,
 } as any)
 const EmpresaRoute = EmpresaRouteImport.update({
@@ -175,10 +170,15 @@ const AdminUsuariosRoute = AdminUsuariosRouteImport.update({
   path: '/usuarios',
   getParentRoute: () => AdminRoute,
 } as any)
+const DenunciaIndexRoute = DenunciaIndexRouteImport.update({
+  id: '/denuncia/',
+  path: '/denuncia/',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const DenunciaConsultaRoute = DenunciaConsultaRouteImport.update({
-  id: '/consulta',
-  path: '/consulta',
-  getParentRoute: () => DenunciaRoute,
+  id: '/denuncia/consulta',
+  path: '/denuncia/consulta',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const EmpresaIndexRoute = EmpresaIndexRouteImport.update({
   id: '/',
@@ -226,7 +226,6 @@ export interface FileRoutesByFullPath {
   '/admin': typeof AdminRouteWithChildren
   '/como-funciona': typeof ComoFuncionaRoute
   '/contato': typeof ContatoRoute
-  '/denuncia': typeof DenunciaRouteWithChildren
   '/empresa': typeof EmpresaRouteWithChildren
   '/fatores-de-risco': typeof FatoresDeRiscoRoute
   '/login': typeof LoginRoute
@@ -253,6 +252,7 @@ export interface FileRoutesByFullPath {
   '/empresa/pgr': typeof EmpresaPgrRoute
   '/empresa/respostas': typeof EmpresaRespostasRoute
   '/admin/': typeof AdminIndexRoute
+  '/denuncia/': typeof DenunciaIndexRoute
   '/empresa/': typeof EmpresaIndexRoute
   '/api/public/stripe-webhook': typeof ApiPublicStripeWebhookRoute
   '/q/$codigo/obrigado': typeof QCodigoObrigadoRoute
@@ -262,7 +262,6 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/como-funciona': typeof ComoFuncionaRoute
   '/contato': typeof ContatoRoute
-  '/denuncia': typeof DenunciaRouteWithChildren
   '/fatores-de-risco': typeof FatoresDeRiscoRoute
   '/login': typeof LoginRoute
   '/sobre-nr01': typeof SobreNr01Route
@@ -288,6 +287,7 @@ export interface FileRoutesByTo {
   '/empresa/pgr': typeof EmpresaPgrRoute
   '/empresa/respostas': typeof EmpresaRespostasRoute
   '/admin': typeof AdminIndexRoute
+  '/denuncia': typeof DenunciaIndexRoute
   '/empresa': typeof EmpresaIndexRoute
   '/api/public/stripe-webhook': typeof ApiPublicStripeWebhookRoute
   '/q/$codigo/obrigado': typeof QCodigoObrigadoRoute
@@ -299,7 +299,6 @@ export interface FileRoutesById {
   '/admin': typeof AdminRouteWithChildren
   '/como-funciona': typeof ComoFuncionaRoute
   '/contato': typeof ContatoRoute
-  '/denuncia': typeof DenunciaRouteWithChildren
   '/empresa': typeof EmpresaRouteWithChildren
   '/fatores-de-risco': typeof FatoresDeRiscoRoute
   '/login': typeof LoginRoute
@@ -326,6 +325,7 @@ export interface FileRoutesById {
   '/empresa/pgr': typeof EmpresaPgrRoute
   '/empresa/respostas': typeof EmpresaRespostasRoute
   '/admin/': typeof AdminIndexRoute
+  '/denuncia/': typeof DenunciaIndexRoute
   '/empresa/': typeof EmpresaIndexRoute
   '/api/public/stripe-webhook': typeof ApiPublicStripeWebhookRoute
   '/q/$codigo/obrigado': typeof QCodigoObrigadoRoute
@@ -338,7 +338,6 @@ export interface FileRouteTypes {
     | '/admin'
     | '/como-funciona'
     | '/contato'
-    | '/denuncia'
     | '/empresa'
     | '/fatores-de-risco'
     | '/login'
@@ -365,6 +364,7 @@ export interface FileRouteTypes {
     | '/empresa/pgr'
     | '/empresa/respostas'
     | '/admin/'
+    | '/denuncia/'
     | '/empresa/'
     | '/api/public/stripe-webhook'
     | '/q/$codigo/obrigado'
@@ -374,7 +374,6 @@ export interface FileRouteTypes {
     | '/'
     | '/como-funciona'
     | '/contato'
-    | '/denuncia'
     | '/fatores-de-risco'
     | '/login'
     | '/sobre-nr01'
@@ -400,6 +399,7 @@ export interface FileRouteTypes {
     | '/empresa/pgr'
     | '/empresa/respostas'
     | '/admin'
+    | '/denuncia'
     | '/empresa'
     | '/api/public/stripe-webhook'
     | '/q/$codigo/obrigado'
@@ -410,7 +410,6 @@ export interface FileRouteTypes {
     | '/admin'
     | '/como-funciona'
     | '/contato'
-    | '/denuncia'
     | '/empresa'
     | '/fatores-de-risco'
     | '/login'
@@ -437,6 +436,7 @@ export interface FileRouteTypes {
     | '/empresa/pgr'
     | '/empresa/respostas'
     | '/admin/'
+    | '/denuncia/'
     | '/empresa/'
     | '/api/public/stripe-webhook'
     | '/q/$codigo/obrigado'
@@ -448,11 +448,12 @@ export interface RootRouteChildren {
   AdminRoute: typeof AdminRouteWithChildren
   ComoFuncionaRoute: typeof ComoFuncionaRoute
   ContatoRoute: typeof ContatoRoute
-  DenunciaRoute: typeof DenunciaRouteWithChildren
   EmpresaRoute: typeof EmpresaRouteWithChildren
   FatoresDeRiscoRoute: typeof FatoresDeRiscoRoute
   LoginRoute: typeof LoginRoute
   SobreNr01Route: typeof SobreNr01Route
+  DenunciaConsultaRoute: typeof DenunciaConsultaRoute
+  DenunciaIndexRoute: typeof DenunciaIndexRoute
   ApiPublicStripeWebhookRoute: typeof ApiPublicStripeWebhookRoute
   QCodigoObrigadoRoute: typeof QCodigoObrigadoRoute
   QCodigoIndexRoute: typeof QCodigoIndexRoute
@@ -486,13 +487,6 @@ declare module '@tanstack/react-router' {
       path: '/contato'
       fullPath: '/contato'
       preLoaderRoute: typeof ContatoRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/denuncia': {
-      id: '/denuncia'
-      path: '/denuncia'
-      fullPath: '/denuncia'
-      preLoaderRoute: typeof DenunciaRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/empresa': {
@@ -642,12 +636,19 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminUsuariosRouteImport
       parentRoute: typeof AdminRoute
     }
+    '/denuncia/': {
+      id: '/denuncia/'
+      path: '/denuncia'
+      fullPath: '/denuncia/'
+      preLoaderRoute: typeof DenunciaIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/denuncia/consulta': {
       id: '/denuncia/consulta'
-      path: '/consulta'
+      path: '/denuncia/consulta'
       fullPath: '/denuncia/consulta'
       preLoaderRoute: typeof DenunciaConsultaRouteImport
-      parentRoute: typeof DenunciaRoute
+      parentRoute: typeof rootRouteImport
     }
     '/empresa/': {
       id: '/empresa/'
@@ -750,18 +751,6 @@ const AdminRouteChildren: AdminRouteChildren = {
 
 const AdminRouteWithChildren = AdminRoute._addFileChildren(AdminRouteChildren)
 
-interface DenunciaRouteChildren {
-  DenunciaConsultaRoute: typeof DenunciaConsultaRoute
-}
-
-const DenunciaRouteChildren: DenunciaRouteChildren = {
-  DenunciaConsultaRoute: DenunciaConsultaRoute,
-}
-
-const DenunciaRouteWithChildren = DenunciaRoute._addFileChildren(
-  DenunciaRouteChildren,
-)
-
 interface EmpresaRouteChildren {
   EmpresaClassificacaoRoute: typeof EmpresaClassificacaoRoute
   EmpresaLoginRoute: typeof EmpresaLoginRoute
@@ -786,11 +775,12 @@ const rootRouteChildren: RootRouteChildren = {
   AdminRoute: AdminRouteWithChildren,
   ComoFuncionaRoute: ComoFuncionaRoute,
   ContatoRoute: ContatoRoute,
-  DenunciaRoute: DenunciaRouteWithChildren,
   EmpresaRoute: EmpresaRouteWithChildren,
   FatoresDeRiscoRoute: FatoresDeRiscoRoute,
   LoginRoute: LoginRoute,
   SobreNr01Route: SobreNr01Route,
+  DenunciaConsultaRoute: DenunciaConsultaRoute,
+  DenunciaIndexRoute: DenunciaIndexRoute,
   ApiPublicStripeWebhookRoute: ApiPublicStripeWebhookRoute,
   QCodigoObrigadoRoute: QCodigoObrigadoRoute,
   QCodigoIndexRoute: QCodigoIndexRoute,

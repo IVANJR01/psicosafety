@@ -97,7 +97,9 @@ describe("Saúde e bem-estar: só resultado descritivo", () => {
   });
 
   it("o percentual continua no resultado descritivo (seção 06)", () => {
-    const ds = dataset(DIMENSIONS, [resposta(DIMENSIONS, { saude: 5 })]);
+    const r = resposta(DIMENSIONS, { saude: 5 });
+    // 3 respostas: um grupo isolado com menos de 3 fica fora dos totais (sigilo).
+    const ds = dataset(DIMENSIONS, [r, { ...r, id: "r2" }, { ...r, id: "r3" }]);
     const saude = ds.fatoresGerais.find((f) => f.dim.id === "saude")!;
     expect(saude.scorePct).toBe(100);
     expect(saude.semEnquadramento).toBe("descritivo");
