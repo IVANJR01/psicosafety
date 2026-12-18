@@ -567,8 +567,11 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
       y = (doc as any).lastAutoTable.finalY + 6;
       paragraph(
         "P (criticidade): 0–20% P1 · 21–40% P2 · 41–60% P3 · 61–80% P4 · 81–100% P5. " +
-          "S: 3 = estresse ocupacional · 4 = transtornos psicológicos / DORT · 5 = adoecimento ou lesão grave. " +
           "Mais trabalhadores expostos antecipam o prazo (NR-01, 1.5.5.2.1.1).",
+        8,
+      );
+      paragraph(
+        "S: 3 = estresse ocupacional; 4 = transtornos psicológicos / DORT; 5 = adoecimento ou lesão grave.",
         8,
       );
     }
@@ -754,7 +757,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
                   .join("\n")
               : "• Verificar condições de trabalho e controles em campo",
             PRAZO[l.nivel],
-            `${l.nivel} (R = ${l.r})`,
+            `${l.nivel}\nR = ${l.r}`,
           ]);
         });
       if (linhasPlano.length === 0) {
@@ -776,19 +779,28 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
               "Como conferir",
             ],
           ],
-          // Responsável e aferição são da empresa (NR-01, 1.5.5.2.2): em branco
+          // Responsável e aferição são da empresa (NR-01, 1.5.5.2.2): indicação
           // para preencher, não texto inventado.
-          body: linhasPlano.map((l) => [...l, "", ""]),
+          body: linhasPlano.map((l) => [
+            ...l,
+            "A definir com a empresa",
+            "A definir com a empresa",
+          ]),
           headStyles: { fillColor: ACCENT, textColor: 255, fontSize: 8 },
           styles: { fontSize: 7.8, cellPadding: 3.5, valign: "top", overflow: "linebreak" },
           columnStyles: {
-            0: { cellWidth: 72, fontStyle: "bold" },
-            1: { cellWidth: 75 },
-            2: { cellWidth: 128 },
-            3: { cellWidth: 55 },
-            4: { cellWidth: 55 },
-            5: { cellWidth: 65 },
-            6: { cellWidth: 65 },
+            0: { cellWidth: 62, fontStyle: "bold" },
+            1: { cellWidth: 70 },
+            2: { cellWidth: 116 },
+            3: { cellWidth: 52 },
+            4: { cellWidth: 63 },
+            5: {
+              cellWidth: 76,
+              textColor: [110, 110, 110],
+              fontStyle: "italic",
+              minCellHeight: 34,
+            },
+            6: { cellWidth: 76, textColor: [110, 110, 110], fontStyle: "italic" },
           },
           didParseCell: (h) => {
             if (h.section === "body" && h.column.index === 4) {
