@@ -27,6 +27,12 @@ import {
 } from "@/lib/risco-matriz";
 import type { Resposta } from "@/lib/storage";
 import type { Empresa } from "@/lib/empresas";
+import {
+  dominiosDoGrupo,
+  itensForaDoRisco,
+  perigosDoGrupo,
+  type LinhaPerigo,
+} from "@/lib/aep-calculo";
 
 /** Respostas que possuem setor preenchido mas estão sem função/cargo. */
 export function respostasSemFuncao(rs: Resposta[]): Resposta[] {
@@ -782,8 +788,10 @@ export function dominiosNaoContemplados(
 ): string[] {
   const ids = new Set(dims.map((d) => d.id));
   const titulos = new Set(dims.map((d) => normalizarTitulo(d.title)));
+  // Saúde e bem-estar saiu do risco de propósito (mede sintoma, não perigo):
+  // a ausência dele num questionário não é lacuna de medição.
   return DOMINIOS_REFERENCIA.filter(
-    (r) => !ids.has(r.id) && !titulos.has(normalizarTitulo(r.title)),
+    (r) => r.id !== "saude" && !ids.has(r.id) && !titulos.has(normalizarTitulo(r.title)),
   ).map((r) => r.title);
 }
 
@@ -1263,6 +1271,24 @@ export type GesCadastrado = {
 };
 
 // ----- Responsável Técnico (obrigatório para o relatório final) -----
+export type GesInventario = {
+  label: string;
+  ges: string | null;
+  n: number;
+  funcoes: FuncaoAgg[];
+  /** `null` quando n < 3: o resultado seria atribuível à pessoa. */
+  perigos: LinhaPerigo[] | null;
+  /** Para recalcular com o P ajustado em campo. */
+  respostas: Resposta[];
+};
+
+export type LinhaEstatistica = {
+  label: string;
+  n: number;
+  /** `null` = grupo isolado com menos de 3 respostas (sem números, por sigilo). */
+  dominios: Array<{ dominio: string; titulo: string; criticidade: number }> | null;
+};
+
 export type ResponsavelTecnico = {
   nome: string;
   formacao: string;
@@ -1312,6 +1338,18 @@ export type AepDataset = {
   itensRespondidos: number;
   /** Há relato de comportamento ofensivo (sim/não; sem contagem nem setor). */
   relatoOfensivo: boolean;
+  /**
+   * Inventário (seção 05): uma entrada por GES, NUNCA agrupada. GES com menos
+   * de 3 respostas fica com `perigos: null` (avaliar em campo, sem nota).
+   */
+  gesInventario: GesInventario[];
+  /**
+   * Tabela estatística do questionário (seção 03). Aqui, e só aqui, os GES
+   * com menos de 3 respostas são somados em "Demais setores agrupados".
+   */
+  estatisticaQuestionario: LinhaEstatistica[];
+  /** Perguntas da versão aplicada que não entram no risco. */
+  itensForaDoRisco: number;
   /** Severidade adotada por domínio do instrumento, com justificativa. */
   fundamentacaoSeveridade: FundamentacaoSeveridade[];
   setores: LinhaSetorAep[];
@@ -1826,7 +1864,53 @@ export function buildAepDataset(opts: {
   const gesAvaliados = gesCadastrados.filter((g) => g.avaliado);
   const gesSemAvaliacao = gesCadastrados.filter((g) => !g.avaliado);
 
+  // ---- Inventário por GES (nunca agrupado) e estatística do questionário ----
+  const ordemGes = (g: string | null) => Number(String(g ?? "").replace(/\D/g, "")) || 999;
+  const funcoesDe = (arr: Resposta[]): FuncaoAgg[] => {
+    const m = new Map<string, number>();
+    arr.forEach((r) => {
+      const f = r.cargo?.trim();
+      if (f) m.set(f, (m.get(f) ?? 0) + 1);
+    });
+    return [...m.entries()].map(([funcao, n]) => ({ funcao, n })).sort((a, b) => b.n - a.n);
+  };
+  const gesInventario: GesInventario[] = [...descritores]
+    .sort(
+      (a, b) => ordemGes(a.b.ges) - ordemGes(b.b.ges) || a.label.localeCompare(b.label, "pt-BR"),
+    )
+    .map((d) => ({
+      label: d.label,
+      ges: d.b.ges,
+      n: d.b.items.length,
+      funcoes: funcoesDe(d.b.items),
+      perigos: gesAvaliacaoQualitativa(d.b.items.length) ? null : perigosDoGrupo(d.b.items, dims),
+      respostas: d.b.items,
+    }));
+  const estatisticaQuestionario: LinhaEstatistica[] = [
+    ...descritores
+      .filter((d) => !agrupaveis.has(d))
+      .sort((a, b) => ordemGes(a.b.ges) - ordemGes(b.b.ges))
+      .map((d) => ({
+        label: d.label,
+        n: d.b.items.length,
+        dominios: gesAvaliacaoQualitativa(d.b.items.length)
+          ? null
+          : dominiosDoGrupo(d.b.items, dims),
+      })),
+    ...gruposDemais.map((lista) => {
+      const items = lista.flatMap((d) => d.b.items);
+      return {
+        label: `${ROTULO_DEMAIS_SETORES}: ${lista.map((d) => d.label).join("; ")}`,
+        n: items.length,
+        dominios: dominiosDoGrupo(items, dims),
+      };
+    }),
+  ];
+
   const dataset: AepDataset = {
+    gesInventario,
+    estatisticaQuestionario,
+    itensForaDoRisco: itensForaDoRisco(dims),
     empresa: opts.empresa,
     empresaNome: /todas as empresas/i.test(opts.empresaNome)
       ? "Consolidado Geral"

@@ -11,12 +11,21 @@ import { buscarTodas } from "@/lib/paginacao";
  */
 
 type ClienteMinimo = {
-  from: (t: string) => any;
+  from: (t: string) => {
+    select: (c: string) => {
+      order: (c: string) => {
+        range: (
+          de: number,
+          ate: number,
+        ) => PromiseLike<{ data: { resposta_id: string }[] | null; error: unknown }>;
+      };
+    };
+  };
 };
 
 export async function idsRespostasOcultas(cliente: ClienteMinimo): Promise<Set<string>> {
   try {
-    const linhas = await buscarTodas<{ resposta_id: string }>((de, ate) =>
+    const linhas = await buscarTodas((de, ate) =>
       cliente.from("respostas_ocultas").select("resposta_id").order("resposta_id").range(de, ate),
     );
     return new Set(linhas.map((l) => l.resposta_id));
