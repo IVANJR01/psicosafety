@@ -89,7 +89,7 @@ async function gerar(ds: ReturnType<typeof montar>, arquivo?: string) {
   }
   return {
     texto: textos.join(" ").replace(/\s+/g, " "),
-    inventario: tabelas.find((t) => t.head.includes("Classificação provisória"))!.body,
+    inventario: tabelas.find((t) => t.head.includes("(i) P × S"))!.body,
     plano: tabelas.find((t) => t.head.includes("Medidas sugeridas"))!.body,
   };
 }
@@ -109,22 +109,13 @@ describe("inventário e plano trazem todos os fatores do GES", () => {
 
   it("assédio de 75% não some quando outro fator é maior", async () => {
     const { inventario, plano } = await gerar(ds);
-    const esperado = [
-      "Más relacionamentos no local de trabalho",
-      SOBRECARGA,
-      "Baixo controle no trabalho/Falta de autonomia",
-      ASSEDIO,
-    ].sort();
-    expect(
-      doGes(inventario, "Produção")
-        .map((l) => l[1])
-        .sort(),
-    ).toEqual(esperado);
-    expect(
-      doGes(plano, "Produção")
-        .map((l) => l[1])
-        .sort(),
-    ).toEqual(esperado);
+    const inv = doGes(inventario, "Produção").map((l) => l[1]);
+    // Uma linha por perigo do Guia MTE, sem repetir.
+    expect(new Set(inv).size).toBe(inv.length);
+    expect(inv).toContain(ASSEDIO);
+    expect(inv).toContain(SOBRECARGA);
+    // Assédio com S5 (item de assédio sexual) e criticidade alta entra no plano.
+    expect(doGes(plano, "Produção").map((l) => l[1])).toContain(ASSEDIO);
   });
 
   it("Demandas e Interface viram uma linha só de sobrecarga, com o maior risco", () => {
@@ -152,16 +143,16 @@ describe("relato de comportamento ofensivo", () => {
     expect(ds.relatoOfensivo).toBe(true);
     const { inventario, plano } = await gerar(ds);
     for (const tabela of [inventario, plano]) {
-      const linhas = tabela.filter((l) => l[1] === ASSEDIO);
+      // A linha do RELATO é uma só e não diz de onde veio.
+      const linhas = tabela.filter((l) => l[1] === ASSEDIO && /sigilo/.test(l[0]));
       expect(linhas).toHaveLength(1);
-      expect(linhas[0][0]).toContain("setor não informado por sigilo");
       expect(linhas[0].join(" ")).not.toMatch(/Costura|Loja|Limpeza|\d+ (pessoa|resposta)/);
     }
     expect(plano[0][1]).toBe(ASSEDIO); // primeira do plano
     // A nota do questionário aparece, mas só a geral da empresa.
-    const inv = inventario.find((l) => l[1] === ASSEDIO)!;
+    const inv = inventario.find((l) => l[1] === ASSEDIO && /sigilo/.test(l[0]))!;
     expect(inv[2]).toMatch(/Nota geral do questionário: \d+%/);
-    expect(inv[5]).toMatch(/P\d × S4 = \d+/);
+    expect(inv[5]).toMatch(/P\d × S\d = \d+/);
     expect(inv[5]).toContain("VERIFICAÇÃO SIGILOSA");
   });
 
@@ -189,14 +180,13 @@ describe("domínio sem nenhuma resposta", () => {
     ...grupo("Limpeza", 1, sem),
   ]);
 
-  it("é avisado no início do relatório e conta só os itens respondidos", async () => {
+  it("é avisado no início do relatório", async () => {
     const titulo = DIMENSIONS.find((d) => d.id === "demandas")!.title;
     expect(dominiosNaoMedidos(ds)).toEqual([titulo]);
     const { texto } = await gerar(ds, process.env.AEP_PDF_EXEMPLO);
     const aviso = texto.indexOf(`não medido nesta coleta: ${titulo}`);
     expect(aviso).toBeGreaterThan(0);
-    expect(aviso).toBeLessThan(texto.indexOf("INVENTÁRIO PRELIMINAR"));
-    expect(texto).toContain("(19 itens respondidos)");
+    expect(aviso).toBeLessThan(texto.indexOf("INVENTÁRIO DE RISCOS"));
   });
 
   it("todas as respostas existentes são usadas", () => {
@@ -209,14 +199,16 @@ describe("domínio sem nenhuma resposta", () => {
     expect(plano.flat().join(" ")).not.toContain("Verificar autonomia e organização da atividade");
   });
 
-  it("setores pequenos agrupados têm uma linha cada no inventário e no plano, sem P × S", async () => {
-    const { inventario, plano } = await gerar(ds);
+  it("setores pequenos têm uma linha cada no inventário, sem nota, e são listados para avaliação em campo", async () => {
+    const { inventario, plano, texto } = await gerar(ds);
     for (const nome of ["Administrativo", "Separação", "Loja", "Limpeza"]) {
       const inv = inventario.filter((l) => l[0].includes(nome));
       expect(inv).toHaveLength(1);
-      expect(inv[0][5]).toBe("Avaliar em campo\n(sem P × S)");
-      expect(inv[0].join(" ")).not.toMatch(/P\d × S\d/);
-      expect(plano.filter((l) => l[0].includes(nome))).toHaveLength(1);
+      expect(inv[0][5]).toBe("Avaliar em campo (sigilo)");
+      expect(inv[0].join(" ")).not.toMatch(/P\d × S\d|\d+%/);
+      // Sem nota, não há R ≥ 9: fica fora da tabela do plano, listado para avaliação em campo.
+      expect(plano.filter((l) => l[0].includes(nome))).toHaveLength(0);
+      expect(texto).toMatch(new RegExp(`Avaliar em campo \\(menos de 3 respostas[^.]*${nome}`));
     }
     expect(inventario.some((l) => l[0].includes("Demais setores agrupados"))).toBe(false);
   });

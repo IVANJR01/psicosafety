@@ -96,6 +96,11 @@ import { AEPErrorDialog, type AEPErrorInfo } from "@/components/admin/AEPErrorDi
 import { CorrigirFuncoesDialog } from "@/components/admin/CorrigirFuncoesDialog";
 import { CorrigirSetorDialog } from "@/components/admin/CorrigirSetorDialog";
 import { RespostasOcultasCard } from "@/components/admin/RespostasOcultasCard";
+import {
+  AjusteProbabilidadeDialog,
+  type AjustesP,
+} from "@/components/admin/AjusteProbabilidadeDialog";
+import type { GesInventario } from "@/lib/exports/aep-data";
 import { Loader2 } from "lucide-react";
 
 export const Route = createFileRoute("/admin/relatorio")({
@@ -234,6 +239,13 @@ function Relatorio() {
   const [corrigirOpen, setCorrigirOpen] = useState(false);
   const [pendentesSetor, setPendentesSetor] = useState<Resposta[]>([]);
   const [corrigirSetorOpen, setCorrigirSetorOpen] = useState(false);
+  // Ajuste de P em campo antes de gerar a AEP (não é gravado no banco).
+  const [ajusteP, setAjusteP] = useState<{
+    ges: GesInventario[];
+    resolver: (a: AjustesP | null) => void;
+  } | null>(null);
+  const pedirAjustesP = (ges: GesInventario[]) =>
+    new Promise<AjustesP | null>((resolver) => setAjusteP({ ges, resolver }));
 
   useEffect(() => {
     if (!dados) return;
@@ -910,6 +922,14 @@ function Relatorio() {
                   return;
                 }
 
+                etapa = "confirmar_p_em_campo";
+                const ajustesP = await pedirAjustesP(dataset.gesInventario);
+                if (!ajustesP) {
+                  toast.dismiss(loadingId);
+                  toast.info("Exportação cancelada. Nenhum arquivo foi gerado.");
+                  return;
+                }
+
                 etapa = "gerar_pdf";
                 console.log("[AEP-PDF] Gerando PDF");
                 const controlesMap = dataset.empresa
@@ -918,6 +938,7 @@ function Relatorio() {
                     ).carregarControlesExistentes(dataset.empresa.id)
                   : undefined;
                 await gerarRelatorioAEPpdf(dataset, {
+                  ajustesP,
                   incluirGraficos: true,
                   incluirPlanoAcao: true,
                   incluirAnexos: true,
@@ -1052,6 +1073,18 @@ function Relatorio() {
           setCorrigirOpen(false);
           await recarregarPainel();
           toast.success("Funções atualizadas. Clique em Exportar AEP Premium novamente.");
+        }}
+      />
+      <AjusteProbabilidadeDialog
+        open={!!ajusteP}
+        ges={ajusteP?.ges ?? []}
+        onConfirmar={(a) => {
+          ajusteP?.resolver(a);
+          setAjusteP(null);
+        }}
+        onCancelar={() => {
+          ajusteP?.resolver(null);
+          setAjusteP(null);
         }}
       />
       <CorrigirSetorDialog

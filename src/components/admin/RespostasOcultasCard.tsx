@@ -37,7 +37,7 @@ export function RespostasOcultasCard({ onAlterado }: { onAlterado?: () => void }
 
   const carregar = useCallback(async () => {
     try {
-      const r = await listar({ headers: await authHeaders() } as any);
+      const r = await listar({ headers: await authHeaders() } as never);
       setOcultas(r.ocultas);
     } catch {
       setOcultas([]);
@@ -61,12 +61,12 @@ export function RespostasOcultasCard({ onAlterado }: { onAlterado?: () => void }
     }
     setBusy(o.id);
     try {
-      await reexibir({ data: { respostaId: o.id, motivo }, headers: await authHeaders() } as any);
+      await reexibir({ data: { respostaId: o.id, motivo }, headers: await authHeaders() } as never);
       toast.success("Resposta reexibida. Ela volta aos cálculos.");
       await carregar();
       onAlterado?.();
-    } catch (e: any) {
-      toast.error(typeof e?.message === "string" ? e.message : "Não foi possível reexibir.");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Não foi possível reexibir.");
     } finally {
       setBusy(null);
     }

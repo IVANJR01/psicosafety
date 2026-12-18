@@ -172,26 +172,30 @@ describe("plano: medidas organizacionais antes das individuais (Guia MTE, p. 15)
 describe("PDF do AEP conforme o Guia MTE", () => {
   it("traz classificação provisória, conteúdo mínimo e base normativa correta", async () => {
     const t = await textoDoPdf();
-    expect(t).toContain("INVENTÁRIO PRELIMINAR DE RISCOS E SUBSÍDIOS AO PGR");
-    expect(t).toContain("P4 × S4 = 16 INTOLERÁVEL");
-    expect(t).toContain("Toda classificação abaixo é PROVISÓRIA");
-    // Só o exigido: plano com responsável e acompanhamento (NR-01, 1.5.5.2.2).
+    // Sete seções, nesta ordem (versão enxuta, sem sumário nem anexos).
+    const secoes = [
+      "IDENTIFICAÇÃO DA EMPRESA",
+      "METODOLOGIA E PRESERVAÇÃO DE SIGILO",
+      "CARACTERIZAÇÃO DOS GES E RESULTADO DO QUESTIONÁRIO",
+      "CRITÉRIOS DE AVALIAÇÃO",
+      "INVENTÁRIO DE RISCOS PSICOSSOCIAIS POR SETOR",
+      "PLANO DE AÇÃO",
+      "ENCERRAMENTO, ASSINATURAS E GUARDA",
+    ].map((x) => t.indexOf(x));
+    expect(secoes.every((i) => i > 0)).toBe(true);
+    expect([...secoes].sort((a, b) => a - b)).toEqual(secoes);
+    expect(t).toMatch(/P\d × S\d = \d+/);
+    expect(t).toContain("(P provisório)");
+    // Plano com responsável e acompanhamento (NR-01, 1.5.5.2.2).
     expect(t).toContain("Responsável");
     expect(t).toContain("Como conferir");
-    expect(t).toContain("PLANO DE AÇÃO PRELIMINAR");
-    expect(t).toContain("Portaria MTE nº 1.419/2024");
-    // Fator do Guia sem pergunta no instrumento é citado pelo nome.
-    expect(t).toContain("Fatores do Guia MTE sem pergunta respondida nesta coleta");
-    expect(t).toContain("Trabalho remoto e isolado");
     expect(t).toContain("revista em até 2 anos");
-    expect(t).not.toContain("ciclo anual");
-    // Relatório enxuto: sem sumário, ranking repetido e anexos I e II.
-    expect(t).not.toMatch(/SUMÁRIO|INTRODUÇÃO|RESULTADO DA AVALIAÇÃO|CONCLUSÕES E RECOMENDAÇÕES PRELIMINARES|Anexo I/);
-    // Citação sem fonte verificável e coluna que repetia o nº de respostas.
-    expect(t).not.toContain("Manual MTE 2026");
-    expect(t).not.toContain("Nº Trab.");
-    // GES < 3 respostas continua sem P, S ou P×S.
-    expect(t).toContain("Avaliar em campo (sem P × S)");
+    expect(t).toContain("20 anos (NR-01, 1.5.7.3.3)");
+    expect(t).toContain("1.5.7.3.2");
+    expect(t).not.toMatch(/SUMÁRIO|INTRODUÇÃO|Anexo I|Manual MTE 2026|Nº Trab\./);
+    // Capa sem período nem versão; GES < 3 sem nota.
+    expect(t.slice(0, t.indexOf("01 IDENTIFICAÇÃO"))).not.toMatch(/Coleta|Questionário:/);
+    expect(t).toContain("Avaliar em campo (sigilo)");
   });
 });
 

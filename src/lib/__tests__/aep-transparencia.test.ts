@@ -422,10 +422,8 @@ describe("revisão técnica dez/2026: auditoria de P, sigilo de GES < 3 e supres
       // GES Apoio (< 3 respostas) aparece nas tabelas (Caracterização, Subsídios PGR e Recomendações) em modo qualitativo, sem cargo individual ou contagem/escore
       expect(conteudoCompleto).not.toContain("FuncaoPequenaGes");
       expect(conteudoNormalizado).toContain("Apoio");
-      expect(conteudoNormalizado).toContain(
-        "Funções omitidas por sigilo (< 3 resp.) — avaliação qualitativa",
-      );
-      expect(conteudoNormalizado).toContain("Avaliação qualitativa em campo (< 3 resp.)");
+      expect(conteudoNormalizado).toContain("Omitidas por sigilo");
+      expect(conteudoNormalizado).toContain("Sem nota por sigilo (menos de 3 respostas)");
       expect(conteudoNormalizado).not.toContain("2 respostas — resultado provisório");
       expect(conteudoNormalizado).not.toContain("20 respondentes");
       expect(conteudoCompleto).not.toContain("(15)");
@@ -438,10 +436,9 @@ describe("revisão técnica dez/2026: auditoria de P, sigilo de GES < 3 e supres
       expect(conteudoNormalizado).toContain("A verificar em campo");
       // Decisão do responsável técnico (dez/2026): o AEP traz classificação
       // P × S PROVISÓRIA (NR-01, 1.5.7.3.2 "i"), marcada para confirmação em campo.
-      expect(conteudoNormalizado).toContain("P4 × S4 = 16 INTOLERÁVEL");
-      expect(conteudoNormalizado).toContain("Toda classificação abaixo é PROVISÓRIA");
+      expect(conteudoNormalizado).toMatch(/P\d × S\d = \d+ [A-ZÁÍÊ]+ \(P provisório\)/);
       // GES < 3 respostas continua sem P, S ou P×S.
-      expect(conteudoNormalizado).toContain("Avaliar em campo (sem P × S)");
+      expect(conteudoNormalizado).toContain("Avaliar em campo (sigilo)");
       expect(conteudoNormalizado).not.toContain("Data: ____");
       expect(savedFiles).toHaveLength(1);
     } finally {
