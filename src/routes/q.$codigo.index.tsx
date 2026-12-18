@@ -78,9 +78,19 @@ function Questionario() {
   const [empresa, setEmpresa] = useState<Awaited<ReturnType<typeof getEmpresa>> | undefined>(
     undefined,
   );
+  // Falha de rede não pode deixar o trabalhador num "Carregando..." eterno.
+  const [erroCarga, setErroCarga] = useState(false);
+  const [tentativa, setTentativa] = useState(0);
   useEffect(() => {
-    (async () => setEmpresa((await getEmpresa(codigo)) ?? null))();
-  }, [codigo]);
+    let ativo = true;
+    setErroCarga(false);
+    getEmpresa(codigo)
+      .then((e) => ativo && setEmpresa(e ?? null))
+      .catch(() => ativo && setErroCarga(true));
+    return () => {
+      ativo = false;
+    };
+  }, [codigo, tentativa]);
   const [dims, setDims] = useState<Dimension[]>(DIMENSIONS);
   useEffect(() => {
     loadDimensions().then((d) => setDims([...d]));
@@ -88,7 +98,27 @@ function Questionario() {
   const [step, setStep] = useState(0);
   const [setor, setSetor] = useState(search.setor ?? "");
   const [cargo, setCargo] = useState(search.funcao ?? "");
+  // Respostas e etapa ficam na sessão do navegador: recarregar a página ou
+  // voltar sem querer não apaga o que o trabalhador já respondeu.
+  const chaveRascunho = `psicosafety:q:${codigo}`;
   const [answers, setAnswers] = useState<Answers>({});
+  // Lido após montar (não no estado inicial) para não divergir do HTML do servidor.
+  useEffect(() => {
+    try {
+      const raw = sessionStorage.getItem(chaveRascunho);
+      const salvo = raw ? JSON.parse(raw).answers : null;
+      if (salvo && typeof salvo === "object") setAnswers(salvo);
+    } catch {
+      /* rascunho ilegível: começa do zero */
+    }
+  }, [chaveRascunho]);
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(chaveRascunho, JSON.stringify({ answers }));
+    } catch {
+      /* armazenamento indisponível: segue sem rascunho */
+    }
+  }, [answers, chaveRascunho]);
   const [submitting, setSubmitting] = useState(false);
   const setorLocked = !!search.setor;
   const cargoLocked = !!search.funcao;
@@ -144,6 +174,11 @@ function Questionario() {
         sig: search.sig,
         campanhaCodigo: empresa.campanhaCodigo,
       });
+      try {
+        sessionStorage.removeItem(chaveRascunho);
+      } catch {
+        /* sem armazenamento */
+      }
       navigate({ to: "/q/$codigo/obrigado", params: { codigo } });
     } catch (err) {
       console.error("Erro ao enviar respostas", err);
@@ -163,6 +198,19 @@ function Questionario() {
     }
   };
 
+  if (empresa === undefined && erroCarga) {
+    return (
+      <div className="min-h-screen grid place-items-center px-4">
+        <div className="max-w-sm text-center space-y-4" role="alert">
+          <p className="font-medium">Não foi possível carregar o questionário.</p>
+          <p className="text-sm text-muted-foreground">
+            Verifique sua conexão com a internet e tente novamente.
+          </p>
+          <Button onClick={() => setTentativa((n) => n + 1)}>Tentar novamente</Button>
+        </div>
+      </div>
+    );
+  }
   if (empresa === undefined) {
     return (
       <div className="min-h-screen grid place-items-center text-muted-foreground">
@@ -344,11 +392,12 @@ function Questionario() {
                 <div className="mt-6 space-y-6">
                   {currentDim!.questions.map((q, idx) => (
                     <div key={q.id} className="rounded-lg border bg-card p-4">
-                      <div className="font-medium">
+                      <div className="font-medium" id={`pergunta-${q.id}`}>
                         <span className="text-muted-foreground mr-2">{idx + 1}.</span>
                         {q.text}
                       </div>
                       <RadioGroup
+                        aria-labelledby={`pergunta-${q.id}`}
                         className="mt-3 flex flex-col gap-2"
                         value={answers[q.id]?.toString() ?? ""}
                         onValueChange={(v) => setAnswers({ ...answers, [q.id]: Number(v) })}

@@ -222,9 +222,10 @@
     margin-top: 0.5rem;
   }
 
-  /* Tap targets confortáveis */
-  a,
-  button {
+  /* Tap targets confortáveis. Radio, checkbox e switch são <button> de
+     16px: esticá-los a 44px os deformava; o alvo de toque deles é o rótulo. */
+  a:not(p a):not(li a),
+  button:not([role="radio"]):not([role="checkbox"]):not([role="switch"]) {
     min-height: 44px;
   }
   .btn,

@@ -16,7 +16,7 @@ import {
 import { toast } from "sonner";
 import { CATEGORIA_LABEL, criarDenuncia, type DenunciaCategoria } from "@/lib/denuncias";
 
-export const Route = createFileRoute("/denuncia")({
+export const Route = createFileRoute("/denuncia/")({
   validateSearch: (s: Record<string, unknown>) => ({ c: typeof s.c === "string" ? s.c : "" }),
   head: () => ({
     meta: [

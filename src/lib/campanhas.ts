@@ -1,5 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 import { dimensionRiskScore, dimensoesDaVersao, type Answers } from "@/lib/copsoq";
+import { buscarTodas } from "@/lib/paginacao";
 
 export type CampaignType = "general" | "sector_reassessment" | "complementary";
 export type ScopeMode = "all_sectors" | "selected_sectors";
@@ -236,11 +237,14 @@ export type SetorAnalise = {
 };
 
 export async function analisarSetoresDaCampanha(campanhaId: string): Promise<SetorAnalise[]> {
-  const { data, error } = await supabase
-    .from("respostas")
-    .select("setor, answers, versao_id")
-    .eq("campanha_id", campanhaId);
-  if (error) throw error;
+  const data = await buscarTodas((de, ate) =>
+    supabase
+      .from("respostas")
+      .select("id, setor, answers, versao_id")
+      .eq("campanha_id", campanhaId)
+      .order("id")
+      .range(de, ate),
+  );
   // Setor → versão → respostas. Cada versão é pontuada com a SUA estrutura (o
   // mesmo código de pergunta pode ter outra redação em outra versão); resposta
   // sem versão identificada não é pontuada.
@@ -423,12 +427,15 @@ export async function getReavaliacaoStats(campanha: CampanhaComEmpresa): Promise
   escopo.forEach((s) => escopoByNome.set(normalizeSetor(s.nome), s));
 
   // Respostas da campanha atual
-  const { data: campRows, error } = await supabase
-    .from("respostas")
-    .select("id, setor, funcao, created_at")
-    .eq("campanha_id", campanha.id)
-    .order("created_at", { ascending: false });
-  if (error) throw error;
+  const campRows = await buscarTodas((de, ate) =>
+    supabase
+      .from("respostas")
+      .select("id, setor, funcao, created_at")
+      .eq("campanha_id", campanha.id)
+      .order("created_at", { ascending: false })
+      .order("id")
+      .range(de, ate),
+  );
 
   const inicioMs = new Date(campanha.inicio).getTime();
   const byNome = new Map<string, { count: number; funcoes: Set<string>; ultima: string | null }>();

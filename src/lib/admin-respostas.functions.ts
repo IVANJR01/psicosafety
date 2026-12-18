@@ -27,11 +27,7 @@ export const getDadosPainelAdmin = createServerFn({ method: "GET" })
     const { userId } = context;
 
     const [{ data: profile }, { data: roleRows }] = await Promise.all([
-      supabaseAdmin
-        .from("profiles")
-        .select("empresa_id")
-        .eq("user_id", userId)
-        .maybeSingle(),
+      supabaseAdmin.from("profiles").select("empresa_id").eq("user_id", userId).maybeSingle(),
       supabaseAdmin.from("user_roles").select("role").eq("user_id", userId),
     ]);
 
@@ -41,7 +37,9 @@ export const getDadosPainelAdmin = createServerFn({ method: "GET" })
 
     let empQuery = supabaseAdmin
       .from("empresas")
-      .select("id,codigo,nome,created_at,owner_user_id,logo_url,cnpj,razao_social,telefone,email,endereco,cidade,estado,responsavel_nome,responsavel_cargo,cnae,grau_risco,num_trabalhadores,resp_formacao,resp_registro")
+      .select(
+        "id,codigo,nome,created_at,owner_user_id,logo_url,cnpj,razao_social,telefone,email,endereco,cidade,estado,responsavel_nome,responsavel_cargo,cnae,grau_risco,num_trabalhadores,resp_formacao,resp_registro",
+      )
       .order("created_at", { ascending: false });
     if (!ehAdmin) {
       if (profileEmpresaId) {
@@ -99,8 +97,13 @@ export const getDadosPainelAdmin = createServerFn({ method: "GET" })
       for (let from = 0; ; from += pageSize) {
         let q = supabaseAdmin
           .from("respostas")
-          .select("id,empresa_id,codigo_empresa,nome_empresa,setor,funcao,answers,created_at,campanha_id,versao_id")
+          .select(
+            "id,empresa_id,codigo_empresa,nome_empresa,setor,funcao,answers,created_at,campanha_id,versao_id",
+          )
           .order("created_at", { ascending: false })
+          // Desempate estável: sem ele, linhas com o mesmo created_at podem
+          // repetir ou faltar entre as páginas.
+          .order("id")
           .range(from, from + pageSize - 1);
         if (!ehAdmin) {
           q = q.in("empresa_id", empIds);
@@ -114,8 +117,8 @@ export const getDadosPainelAdmin = createServerFn({ method: "GET" })
       return rows;
     }
 
-    const [{ data: campRows, error: campErr }, respRows, { data: versoesRows }] =
-      await Promise.all([
+    const [{ data: campRows, error: campErr }, respRows, { data: versoesRows }] = await Promise.all(
+      [
         supabaseAdmin
           .from("campanhas")
           .select("*")
@@ -123,7 +126,8 @@ export const getDadosPainelAdmin = createServerFn({ method: "GET" })
           .order("created_at", { ascending: false }),
         fetchAllRespostas(),
         supabaseAdmin.from("questionario_versoes").select("id,nome,codigo"),
-      ]);
+      ],
+    );
 
     if (campErr) throw campErr;
 
@@ -152,7 +156,9 @@ export const getDadosPainelAdmin = createServerFn({ method: "GET" })
     // Carrega apenas as estruturas de versão efetivamente referenciadas caso seja modo agregado
     const versaoIds = new Set<string>();
     for (const emp of empresas) {
-      const respsEmp = respostas.filter((r) => r.empresaId === emp.id || r.codigoEmpresa === emp.codigo);
+      const respsEmp = respostas.filter(
+        (r) => r.empresaId === emp.id || r.codigoEmpresa === emp.codigo,
+      );
       const grupo = grupoSelecionado(separarPorVersao(respsEmp), null);
       if (grupo?.versaoId) versaoIds.add(grupo.versaoId);
     }
@@ -217,7 +223,9 @@ export const excluirRespostaExcepcionalAdmin = createServerFn({ method: "POST" }
             .eq("id", rid)
             .maybeSingle();
           if (error) throw error;
-          return row ? { id: row.id, empresa_id: row.empresa_id ?? null, setor: row.setor ?? null } : null;
+          return row
+            ? { id: row.id, empresa_id: row.empresa_id ?? null, setor: row.setor ?? null }
+            : null;
         },
         executarRpcAtomica: async (args) => {
           const { data: rpcData, error } = await supabaseAdmin.rpc(
@@ -225,7 +233,9 @@ export const excluirRespostaExcepcionalAdmin = createServerFn({ method: "POST" }
             args,
           );
           return {
-            data: (rpcData as { ok: boolean; audit_id?: string | null; resposta_id?: string } | null) ?? null,
+            data:
+              (rpcData as { ok: boolean; audit_id?: string | null; resposta_id?: string } | null) ??
+              null,
             error: error
               ? { code: error.code, message: error.message, details: error.details }
               : null,

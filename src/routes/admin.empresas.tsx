@@ -93,10 +93,28 @@ function Empresas() {
     toast.success("Link copiado!");
   };
 
-  const remove = (codigo: string) => {
-    if (!confirm("Excluir esta empresa? Respostas existentes serão mantidas.")) return;
-    deleteEmpresa(codigo);
-    refresh();
+  // Excluir a empresa apaga em cascata TODAS as respostas, campanhas e
+  // setores dela (FK ON DELETE CASCADE). O aviso antigo dizia o contrário.
+  const remove = async (codigo: string) => {
+    const emp = empresas.find((e) => e.codigo === codigo);
+    const nome = emp?.nome ?? codigo;
+    const digitado = window.prompt(
+      `ATENÇÃO: excluir "${nome}" apaga definitivamente TODAS as respostas, campanhas e setores desta empresa. ` +
+        `Não é possível desfazer.\n\nPara confirmar, digite o código da empresa: ${codigo}`,
+    );
+    if (digitado == null) return;
+    if (digitado.trim().toUpperCase() !== codigo.toUpperCase()) {
+      toast.error("Código não confere. Nada foi excluído.");
+      return;
+    }
+    try {
+      await deleteEmpresa(codigo);
+      toast.success(`Empresa "${nome}" excluída.`);
+    } catch (err: any) {
+      toast.error(`Não foi possível excluir: ${err?.message ?? "erro desconhecido"}`);
+    } finally {
+      refresh();
+    }
   };
 
   const empresaAberta = openCodigo ? empresas.find((e) => e.codigo === openCodigo) : null;

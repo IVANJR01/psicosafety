@@ -1,5 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 import type { Answers } from "./copsoq";
+import { buscarTodas } from "@/lib/paginacao";
 
 export type Resposta = {
   id: string;
@@ -44,12 +45,15 @@ function mapRow(r: any): Resposta {
  * Utilizar `getDadosPainelAdmin` (`admin-respostas.functions.ts`).
  */
 export async function listRespostas(): Promise<Resposta[]> {
-  const { data, error } = await supabase
-    .from("respostas")
-    .select("*")
-    .order("created_at", { ascending: false });
-  if (error) throw error;
-  return (data ?? []).map(mapRow);
+  const data = await buscarTodas((de, ate) =>
+    supabase
+      .from("respostas")
+      .select("*")
+      .order("created_at", { ascending: false })
+      .order("id")
+      .range(de, ate),
+  );
+  return data.map(mapRow);
 }
 
 /**
@@ -58,13 +62,16 @@ export async function listRespostas(): Promise<Resposta[]> {
  * policy por migration). Usar `getResumoGerencialEmpresa` (`empresa-resumo.functions.ts`).
  */
 export async function listRespostasEmpresa(empresaId: string): Promise<Resposta[]> {
-  const { data, error } = await supabase
-    .from("respostas")
-    .select("*")
-    .eq("empresa_id", empresaId)
-    .order("created_at", { ascending: false });
-  if (error) throw error;
-  return (data ?? []).map(mapRow);
+  const data = await buscarTodas((de, ate) =>
+    supabase
+      .from("respostas")
+      .select("*")
+      .eq("empresa_id", empresaId)
+      .order("created_at", { ascending: false })
+      .order("id")
+      .range(de, ate),
+  );
+  return data.map(mapRow);
 }
 
 export async function saveResposta(r: {

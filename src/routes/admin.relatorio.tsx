@@ -511,7 +511,8 @@ function Relatorio() {
         nCur: number;
         nPrev: number;
       }>;
-    const scoreBand = (s: number) => (s >= 67 ? "ALTO" : s >= 34 ? "MÉDIO" : "BAIXO");
+    // Faixas oficiais da triagem: 0–49 BAIXO · 50–79 MÉDIO · 80–100 ALTO.
+    const scoreBand = (s: number) => (s >= 80 ? "ALTO" : s >= 50 ? "MÉDIO" : "BAIXO");
     const rank: Record<string, number> = { BAIXO: 1, MÉDIO: 2, ALTO: 3 };
     const currentBy = new Map<string, Resposta[]>();
     const parentBy = new Map<string, Resposta[]>();
@@ -544,12 +545,17 @@ function Relatorio() {
       if (!unica.ok) return null;
       const dims = estruturas.get(unica.versaoId);
       if (!dims) return null;
+      // Menos de 3 respostas: resultado atribuível à pessoa, não é exibido.
+      if (arr.length < 3) return null;
       let best: { title: string; score: number } | null = null;
       dims.forEach((d) => {
+        // Saúde e bem-estar é só descritivo; domínio sem resposta não é 0%.
+        if (dominioDescritivo(d.id)) return;
         const scores = arr
           .map((r) => dimensionRiskScoreOuNulo(d, r.answers))
           .filter((v): v is number => v !== null);
-        const avg = scores.length ? scores.reduce((a, b) => a + b, 0) / scores.length : 0;
+        if (!scores.length) return;
+        const avg = scores.reduce((a, b) => a + b, 0) / scores.length;
         if (!best || avg > best.score) best = { title: d.title, score: Math.round(avg) };
       });
       return best;

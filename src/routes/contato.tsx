@@ -18,6 +18,8 @@ export const Route = createFileRoute("/contato")({
   component: Contato,
 });
 
+const WHATSAPP = "5588996349359";
+
 const schema = z.object({
   nome: z.string().trim().min(2, "Informe seu nome").max(100),
   email: z.string().trim().email("E-mail inválido").max(255),
@@ -34,8 +36,14 @@ function Contato() {
       toast.error(r.error.issues[0].message);
       return;
     }
-    toast.success("Mensagem enviada! Retornaremos em breve.");
-    setForm({ nome: "", email: "", mensagem: "" });
+    // Não há backend de e-mail: a mensagem segue pelo WhatsApp já usado no
+    // site. Antes o formulário dizia "enviada" sem enviar nada.
+    const d = r.data;
+    const texto = `Olá! Sou ${d.nome} (${d.email}).\n\n${d.mensagem}`;
+    const url = `https://wa.me/${WHATSAPP}?text=${encodeURIComponent(texto)}`;
+    const aberta = window.open(url, "_blank", "noopener,noreferrer");
+    if (!aberta) window.location.href = url;
+    toast.success("Abrindo o WhatsApp com sua mensagem. Basta tocar em enviar.");
   };
 
   return (
@@ -78,8 +86,11 @@ function Contato() {
               />
             </div>
             <Button type="submit" className="w-full">
-              Enviar
+              Enviar pelo WhatsApp
             </Button>
+            <p className="text-xs text-muted-foreground text-center">
+              Sua mensagem abre no WhatsApp da equipe PSICOSAFETY, pronta para enviar.
+            </p>
           </form>
         </CardContent>
       </Card>
