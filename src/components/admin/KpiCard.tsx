@@ -26,7 +26,9 @@ export function KpiCard({ label, value, icon: Icon, hint, tone = "default", clas
   return (
     <div className={cn("rounded-xl border bg-card p-4", className)}>
       <div className="flex items-start justify-between gap-2">
-        <span className="text-sm text-muted-foreground leading-tight">{label}</span>
+        {/* Altura de 2 linhas: numa fileira, os números ficam na mesma altura
+            mesmo quando um rótulo quebra e o outro não. */}
+        <span className="text-sm text-muted-foreground leading-tight min-h-[2.5em]">{label}</span>
         {Icon && <Icon className={cn("h-4 w-4 shrink-0 mt-0.5", iconTone[tone])} />}
       </div>
       <div className="mt-2 text-2xl font-semibold tracking-tight tabular-nums text-foreground">

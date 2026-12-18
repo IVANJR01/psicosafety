@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { formatGes } from "@/lib/exports/aep-data";
 import { useEffect, useMemo, useState } from "react";
 import {
   Plus,
@@ -824,7 +825,7 @@ function CampanhaDialog({
                             <div className="text-sm font-medium">
                               {s.nome}{" "}
                               {s.ges && (
-                                <span className="text-muted-foreground">— GES {s.ges}</span>
+                                <span className="text-muted-foreground">— {formatGes(s.ges)}</span>
                               )}
                             </div>
                             {a && (

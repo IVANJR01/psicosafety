@@ -357,9 +357,10 @@ function ListaEditavel({
           value={valor}
           onChange={(e) => setValor(e.target.value)}
           placeholder={placeholder}
+          aria-label={placeholder}
           maxLength={80}
         />
-        <Button type="submit" size="sm">
+        <Button type="submit" size="sm" aria-label={`Adicionar ${titulo.toLowerCase()}`}>
           <Plus className="h-4 w-4" />
         </Button>
       </form>
@@ -378,6 +379,7 @@ function ListaEditavel({
               onClick={() => onRemove(it)}
               className="text-muted-foreground hover:text-destructive"
               title="Remover"
+              aria-label={`Remover ${it}`}
             >
               <X className="h-4 w-4" />
             </button>
@@ -407,9 +409,14 @@ function FuncoesPorSetor({ empresa, onChange }: { empresa: Empresa; onChange: ()
     }
   };
 
-  const remove = async (id: string) => {
-    await removeFuncao(empresa.codigo, id);
-    onChange();
+  const remove = async (id: string, nomeFuncao: string) => {
+    if (!window.confirm(`Remover a função "${nomeFuncao}"?`)) return;
+    try {
+      await removeFuncao(empresa.codigo, id);
+      onChange();
+    } catch (err: any) {
+      toast.error(`Não foi possível remover: ${err?.message ?? "erro desconhecido"}`);
+    }
   };
 
   // agrupa: por setor + sem setor
@@ -427,9 +434,10 @@ function FuncoesPorSetor({ empresa, onChange }: { empresa: Empresa; onChange: ()
             value={nome}
             onChange={(e) => setNome(e.target.value)}
             placeholder="Ex.: Operador, Analista, Líder"
+            aria-label="Nome da nova função"
             maxLength={80}
           />
-          <Button type="submit" size="sm">
+          <Button type="submit" size="sm" aria-label="Adicionar função">
             <Plus className="h-4 w-4" />
           </Button>
         </div>
@@ -461,7 +469,8 @@ function FuncoesPorSetor({ empresa, onChange }: { empresa: Empresa; onChange: ()
                     <span className="truncate">{f.nome}</span>
                     <button
                       type="button"
-                      onClick={() => remove(f.id)}
+                      onClick={() => remove(f.id, f.nome)}
+                      aria-label={`Remover ${f.nome}`}
                       className="text-muted-foreground hover:text-destructive"
                       title="Remover"
                     >

@@ -12,7 +12,7 @@ import { getRecomendacoesPorFaixa } from "@/lib/recomendacoes";
 import {
   type AepDataset,
   type Nivel5,
-  NIVEL5_COR,
+  NIVEL5_TEXTO,
   NIVEL5_FILL,
   assertAgrupamentoGesAplicado,
   suprimirSubgruposFuncoes,
@@ -443,6 +443,8 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
         if (h.column.index >= 2) h.cell.styles.halign = "center";
       },
       margin: { left: margin, right: margin },
+      // Linha de GES não se divide entre páginas (nome cortado no meio).
+      rowPageBreak: "avoid",
     });
     y = (doc as any).lastAutoTable.finalY + 6;
     paragraph(
@@ -482,11 +484,11 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
         string,
         { fill: [number, number, number]; txt: [number, number, number] }
       > = {
-        Trivial: { fill: NIVEL5_FILL.TRIVIAL, txt: NIVEL5_COR.TRIVIAL },
-        Tolerável: { fill: NIVEL5_FILL["TOLERÁVEL"], txt: NIVEL5_COR["TOLERÁVEL"] },
-        Moderado: { fill: NIVEL5_FILL.MODERADO, txt: NIVEL5_COR.MODERADO },
-        Substancial: { fill: NIVEL5_FILL.SUBSTANCIAL, txt: NIVEL5_COR.SUBSTANCIAL },
-        Intolerável: { fill: NIVEL5_FILL["INTOLERÁVEL"], txt: NIVEL5_COR["INTOLERÁVEL"] },
+        Trivial: { fill: NIVEL5_FILL.TRIVIAL, txt: NIVEL5_TEXTO.TRIVIAL },
+        Tolerável: { fill: NIVEL5_FILL["TOLERÁVEL"], txt: NIVEL5_TEXTO["TOLERÁVEL"] },
+        Moderado: { fill: NIVEL5_FILL.MODERADO, txt: NIVEL5_TEXTO.MODERADO },
+        Substancial: { fill: NIVEL5_FILL.SUBSTANCIAL, txt: NIVEL5_TEXTO.SUBSTANCIAL },
+        Intolerável: { fill: NIVEL5_FILL["INTOLERÁVEL"], txt: NIVEL5_TEXTO["INTOLERÁVEL"] },
       };
       autoTable(doc, {
         startY: y,
@@ -631,6 +633,10 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
       );
       y += 24;
       const invBody: any[] = [];
+      // GES de cada linha: o nome só vai na primeira linha do grupo, e quando o
+      // grupo continua na página seguinte ela começaria sem dizer de qual GES é.
+      const gesDaLinha: string[] = [];
+      let paginaInv = 0;
       const CAMPO_PROCESSO = "[Descrever em campo]";
       const CAMPO_MEDIDAS = '[Informar controles ou "Nenhuma"]';
       const CAMPO_EXPOSICAO = "[Confirmar em campo]";
@@ -654,6 +660,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
           continue;
         }
         g.perigos.forEach((l, i) => {
+          gesDaLinha[invBody.length] = formatLabelGes(g.label).split("\n")[0];
           const fonte = l.itens
             .map((it) => `${it.item.indicio}: ${fmtPct(it.criticidade)}`)
             .join("\n");
@@ -706,6 +713,15 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
         body: invBody,
         headStyles: { fillColor: ACCENT, textColor: 255, fontSize: 7.5, valign: "middle" },
         styles: { fontSize: 7.2, cellPadding: 3, valign: "top", overflow: "linebreak" },
+        willDrawCell: (h) => {
+          if (h.section !== "body" || h.column.index !== 0) return;
+          const pag = (h as any).pageNumber as number;
+          if (pag !== paginaInv) {
+            paginaInv = pag;
+            const cont = gesDaLinha[h.row.index];
+            if (cont && !String(h.cell.raw ?? "").trim()) h.cell.text = [`${cont} (cont.)`];
+          }
+        },
         columnStyles: {
           0: { cellWidth: 88, fontStyle: "bold" },
           1: { cellWidth: 80, textColor: [110, 110, 110], fontStyle: "italic" },
@@ -724,7 +740,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
             ).find((k) => t.includes(k));
             if (n5) {
               h.cell.styles.fillColor = NIVEL5_FILL[n5];
-              h.cell.styles.textColor = NIVEL5_COR[n5];
+              h.cell.styles.textColor = NIVEL5_TEXTO[n5];
               h.cell.styles.fontStyle = "bold";
             }
           }
@@ -868,19 +884,19 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
             columnStyles: {
               // Soma 515 pt (A4 retrato menos margens). "Acompanhamento" em
               // negrito 8 pt ocupa ~70 pt: abaixo de 78 a palavra quebra no meio.
-              0: { cellWidth: 56, fontStyle: "bold" },
-              1: { cellWidth: 62 },
-              2: { cellWidth: 98 },
-              3: { cellWidth: 46 },
-              4: { cellWidth: 56 },
+              0: { cellWidth: 70, fontStyle: "bold" },
+              1: { cellWidth: 66 },
+              2: { cellWidth: 92 },
+              3: { cellWidth: 44 },
+              4: { cellWidth: 50 },
               5: {
-                cellWidth: 57,
+                cellWidth: 56,
                 textColor: [110, 110, 110],
                 fontStyle: "italic",
                 minCellHeight: 34,
               },
               6: { cellWidth: 78, textColor: [110, 110, 110], fontStyle: "italic" },
-              7: { cellWidth: 62, textColor: [110, 110, 110], fontStyle: "italic" },
+              7: { cellWidth: 59, textColor: [110, 110, 110], fontStyle: "italic" },
             },
             didParseCell: (h) => {
               if (h.section === "body" && h.column.index === 4) {
@@ -890,7 +906,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
                 );
                 if (n5) {
                   h.cell.styles.fillColor = NIVEL5_FILL[n5];
-                  h.cell.styles.textColor = NIVEL5_COR[n5];
+                  h.cell.styles.textColor = NIVEL5_TEXTO[n5];
                   h.cell.styles.fontStyle = "bold";
                 }
               }
@@ -953,21 +969,31 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
       doc.setFont("helvetica", "bold");
       doc.setFontSize(9.5);
       rgb(PRIMARY);
-      doc.text(respNome === "—" ? "Responsável Técnico" : respNome, cx1, y + 14, {
-        align: "center",
-      });
+      // Nomes longos quebram dentro da largura da linha de assinatura, e o que
+      // vem abaixo desce junto (antes o nome passava da linha e da margem).
+      const nomeResp = doc.splitTextToSize(
+        respNome === "—" ? "Responsável Técnico" : respNome,
+        larg,
+      ) as string[];
       const razaoEmp = String((e as any)?.razao_social ?? e?.nome ?? data.empresaNome);
-      doc.text(doc.splitTextToSize(razaoEmp, larg), cx2, y + 14, { align: "center" });
+      const razaoLinhas = doc.splitTextToSize(razaoEmp, larg) as string[];
+      doc.text(nomeResp, cx1, y + 14, { align: "center" });
+      doc.text(razaoLinhas, cx2, y + 14, { align: "center" });
       doc.setFont("helvetica", "normal");
       doc.setFontSize(8.5);
       rgb([60, 60, 60]);
       const l2 =
         [respForm, respReg].filter(Boolean).join(" — ") || "Formação / Registro Profissional";
-      doc.text(doc.splitTextToSize(l2, larg), cx1, y + 27, { align: "center" });
-      doc.text("Responsável técnico — elaboração", cx1, y + 40, { align: "center" });
-      doc.text("Nome e cargo do representante", cx2, y + 40, { align: "center" });
-      doc.text("Empresa — ciência e recebimento", cx2, y + 52, { align: "center" });
-      y += 64;
+      const l2Linhas = doc.splitTextToSize(l2, larg) as string[];
+      const y1 = y + 14 + nomeResp.length * 11.5;
+      doc.text(l2Linhas, cx1, y1, { align: "center" });
+      doc.text("Responsável técnico — elaboração", cx1, y1 + l2Linhas.length * 10.5 + 2, {
+        align: "center",
+      });
+      const y2 = y + 14 + razaoLinhas.length * 11.5;
+      doc.text("Nome e cargo do representante", cx2, y2 + 2, { align: "center" });
+      doc.text("Empresa — ciência e recebimento", cx2, y2 + 14, { align: "center" });
+      y = Math.max(y1 + l2Linhas.length * 10.5 + 14, y2 + 26);
     }
 
     // ============== Remoção de páginas vazias ==============
@@ -1056,12 +1082,11 @@ function slug(s: string) {
     .slice(0, 60);
 }
 
-// Formata "GES 08 — ALMOXARIFADO" em duas linhas, quebrando APENAS entre
-// nomes de setores — nunca no meio de uma palavra. Espaços internos do nome
-// do setor viram NBSP (\u00A0) para impedir que o autoTable quebre palavras
-// como "PACK EXPEDIÇÃO" no meio. O separador " / " entre setores permanece
-// como espaço normal — é o único ponto válido de quebra de linha.
-//   "GES 05 — PACK / EXPEDIÇÃO / SEPARAÇÃO"  →  "GES 05 —\nPACK / EXPEDIÇÃO / SEPARAÇÃO"
+// Formata "GES 08 — ALMOXARIFADO" em duas linhas: o código numa, os setores
+// na outra. Os espaços dos nomes ficam NORMAIS: antes viravam NBSP para "não
+// quebrar palavra", mas um nome longo sem ponto de quebra fazia o autoTable
+// cortar letra a letra ("Preve|ntiva", "Recurs|os"). As larguras das colunas
+// são medidas para caber a palavra mais longa usual (~62 pt em negrito 7,8).
 function formatLabelGes(label: string): string {
   if (!label) return "—";
   // Grupo dos GES com menos de 3 respostas: um GES por linha.
@@ -1070,14 +1095,11 @@ function formatLabelGes(label: string): string {
     return [ROTULO_DEMAIS_SETORES + ":", ...partes.map((p) => p.trim())].join("\n");
   }
   const m = label.match(/^(GES\s*\d+)\s*[—\-–]\s*(.+)$/i);
-  if (!m) {
-    // Sem prefixo GES — ainda assim protege espaços internos
-    return (label || "—").replace(/\s+/g, "\u00A0");
-  }
+  if (!m) return label.replace(/\s+/g, " ").trim() || "—";
   const prefixo = m[1].toUpperCase().replace(/\s+/g, "\u00A0") + "\u00A0—";
   const setores = m[2]
     .split(/\s*[/,]\s*/)
-    .map((s) => s.trim().replace(/\s+/g, "\u00A0"))
+    .map((s) => s.replace(/\s+/g, " ").trim())
     .filter(Boolean);
   if (setores.length === 0) return prefixo;
   return `${prefixo}\n${setores.join(" / ")}`;

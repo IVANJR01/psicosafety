@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { formatGes } from "@/lib/exports/aep-data";
 import { useEffect, useMemo, useState } from "react";
 import { Plus, Pencil, Trash2, CheckCircle2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -310,7 +311,7 @@ function MedidasControlePage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Medidas de Controle"
+        title="Medidas de controle"
         description="Cadastre controles existentes e medidas recomendadas para o Inventário de Riscos e Plano de Ação."
         actions={
           <Button onClick={abrirNovo}>
@@ -322,7 +323,9 @@ function MedidasControlePage() {
       <Card>
         <CardContent className="pt-6 grid gap-3 md:grid-cols-5">
           <div>
-            <label className="text-xs font-medium mb-1 block">Empresa</label>
+            <label htmlFor="mc-sel-1" className="text-xs font-medium mb-1 block">
+              Empresa
+            </label>
             <Select
               value={fEmpresa}
               onValueChange={(v) => {
@@ -330,7 +333,7 @@ function MedidasControlePage() {
                 setFSetor("todos");
               }}
             >
-              <SelectTrigger>
+              <SelectTrigger id="mc-sel-1">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -344,16 +347,18 @@ function MedidasControlePage() {
             </Select>
           </div>
           <div>
-            <label className="text-xs font-medium mb-1 block">Setor / GES</label>
+            <label htmlFor="mc-sel-2" className="text-xs font-medium mb-1 block">
+              Setor / GES
+            </label>
             <Select value={fSetor} onValueChange={setFSetor} disabled={fEmpresa === "todas"}>
-              <SelectTrigger>
+              <SelectTrigger id="mc-sel-2">
                 <SelectValue placeholder="Todos" />
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="todos">Todos</SelectItem>
                 {setoresDaEmpresa(fEmpresa).map((s) => (
                   <SelectItem key={s.id} value={s.id}>
-                    {s.ges ? `GES ${s.ges} — ` : ""}
+                    {s.ges ? `${formatGes(s.ges)} — ` : ""}
                     {s.nome}
                   </SelectItem>
                 ))}
@@ -361,9 +366,11 @@ function MedidasControlePage() {
             </Select>
           </div>
           <div>
-            <label className="text-xs font-medium mb-1 block">Domínio</label>
+            <label htmlFor="mc-sel-3" className="text-xs font-medium mb-1 block">
+              Domínio
+            </label>
             <Select value={fDominio} onValueChange={setFDominio}>
-              <SelectTrigger>
+              <SelectTrigger id="mc-sel-3">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -377,9 +384,11 @@ function MedidasControlePage() {
             </Select>
           </div>
           <div>
-            <label className="text-xs font-medium mb-1 block">Tipo</label>
+            <label htmlFor="mc-sel-4" className="text-xs font-medium mb-1 block">
+              Tipo
+            </label>
             <Select value={fTipo} onValueChange={setFTipo}>
-              <SelectTrigger>
+              <SelectTrigger id="mc-sel-4">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -393,9 +402,11 @@ function MedidasControlePage() {
             </Select>
           </div>
           <div>
-            <label className="text-xs font-medium mb-1 block">Status</label>
+            <label htmlFor="mc-sel-5" className="text-xs font-medium mb-1 block">
+              Status
+            </label>
             <Select value={fStatus} onValueChange={setFStatus}>
-              <SelectTrigger>
+              <SelectTrigger id="mc-sel-5">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -416,8 +427,31 @@ function MedidasControlePage() {
           {loading ? (
             <div className="text-sm text-muted-foreground">Carregando…</div>
           ) : filtrados.length === 0 ? (
-            <div className="text-sm text-muted-foreground text-center py-10">
-              Nenhuma medida cadastrada com esses filtros.
+            <div className="text-center py-10 space-y-3">
+              <p className="text-sm text-muted-foreground">
+                {rows.length === 0
+                  ? "Nenhuma medida cadastrada ainda."
+                  : "Nenhuma medida com esses filtros."}
+              </p>
+              {rows.length === 0 ? (
+                <Button size="sm" onClick={abrirNovo}>
+                  <Plus className="h-4 w-4 mr-2" /> Cadastrar primeira medida
+                </Button>
+              ) : (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    setFEmpresa("todas");
+                    setFSetor("todos");
+                    setFDominio("todos");
+                    setFTipo("todos");
+                    setFStatus("todos");
+                  }}
+                >
+                  Limpar filtros
+                </Button>
+              )}
             </div>
           ) : (
             <div className="overflow-x-auto">
@@ -443,7 +477,9 @@ function MedidasControlePage() {
                       <tr key={r.id} className="border-b hover:bg-secondary/30">
                         <td className="py-2 pr-3">{emp?.nome ?? "—"}</td>
                         <td className="py-2 pr-3">
-                          {setor ? `${setor.ges ? `GES ${setor.ges} — ` : ""}${setor.nome}` : "—"}
+                          {setor
+                            ? `${setor.ges ? `${formatGes(setor.ges)} — ` : ""}${setor.nome}`
+                            : "—"}
                         </td>
                         <td className="py-2 pr-3">{dim?.title ?? "—"}</td>
                         <td className="py-2 pr-3">
@@ -484,14 +520,16 @@ function MedidasControlePage() {
 
           <div className="grid gap-4 md:grid-cols-2">
             <div>
-              <label className="text-xs font-medium mb-1 block">Empresa *</label>
+              <label htmlFor="mc-sel-6" className="text-xs font-medium mb-1 block">
+                Empresa *
+              </label>
               <Select
                 value={form.empresa_id}
                 onValueChange={(v) =>
                   setForm({ ...form, empresa_id: v, setor_id: "", funcao_id: "" })
                 }
               >
-                <SelectTrigger>
+                <SelectTrigger id="mc-sel-6">
                   <SelectValue placeholder="Selecione..." />
                 </SelectTrigger>
                 <SelectContent>
@@ -504,12 +542,14 @@ function MedidasControlePage() {
               </Select>
             </div>
             <div>
-              <label className="text-xs font-medium mb-1 block">Tipo *</label>
+              <label htmlFor="mc-sel-7" className="text-xs font-medium mb-1 block">
+                Tipo *
+              </label>
               <Select
                 value={form.control_type}
                 onValueChange={(v) => setForm({ ...form, control_type: v as ControlType })}
               >
-                <SelectTrigger>
+                <SelectTrigger id="mc-sel-7">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -522,7 +562,9 @@ function MedidasControlePage() {
               </Select>
             </div>
             <div>
-              <label className="text-xs font-medium mb-1 block">Setor / GES</label>
+              <label htmlFor="mc-sel-8" className="text-xs font-medium mb-1 block">
+                Setor / GES
+              </label>
               <Select
                 value={form.setor_id || "none"}
                 onValueChange={(v) =>
@@ -530,14 +572,14 @@ function MedidasControlePage() {
                 }
                 disabled={!form.empresa_id}
               >
-                <SelectTrigger>
+                <SelectTrigger id="mc-sel-8">
                   <SelectValue placeholder="—" />
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="none">— Sem setor —</SelectItem>
                   {setoresDaEmpresa(form.empresa_id).map((s) => (
                     <SelectItem key={s.id} value={s.id}>
-                      {s.ges ? `GES ${s.ges} — ` : ""}
+                      {s.ges ? `${formatGes(s.ges)} — ` : ""}
                       {s.nome}
                     </SelectItem>
                   ))}
@@ -545,13 +587,15 @@ function MedidasControlePage() {
               </Select>
             </div>
             <div>
-              <label className="text-xs font-medium mb-1 block">Função / Cargo</label>
+              <label htmlFor="mc-sel-9" className="text-xs font-medium mb-1 block">
+                Função / Cargo
+              </label>
               <Select
                 value={form.funcao_id || "none"}
                 onValueChange={(v) => setForm({ ...form, funcao_id: v === "none" ? "" : v })}
                 disabled={!form.empresa_id}
               >
-                <SelectTrigger>
+                <SelectTrigger id="mc-sel-9">
                   <SelectValue placeholder="—" />
                 </SelectTrigger>
                 <SelectContent>
@@ -565,7 +609,7 @@ function MedidasControlePage() {
               </Select>
             </div>
             <div>
-              <label className="text-xs font-medium mb-1 block">
+              <label htmlFor="mc-sel-10" className="text-xs font-medium mb-1 block">
                 Domínio avaliado{form.control_type === "existente" ? " *" : ""}
               </label>
               <Select
@@ -574,7 +618,7 @@ function MedidasControlePage() {
                   setForm({ ...form, dominio: v === "none" ? "" : v, perigo: "" })
                 }
               >
-                <SelectTrigger>
+                <SelectTrigger id="mc-sel-10">
                   <SelectValue placeholder="—" />
                 </SelectTrigger>
                 <SelectContent>
@@ -588,14 +632,14 @@ function MedidasControlePage() {
               </Select>
             </div>
             <div>
-              <label className="text-xs font-medium mb-1 block">
+              <label htmlFor="mc-sel-11" className="text-xs font-medium mb-1 block">
                 Nível de risco PGR{form.control_type === "existente" ? " *" : ""}
               </label>
               <Select
                 value={form.risk_level_pgr || "none"}
                 onValueChange={(v) => setForm({ ...form, risk_level_pgr: v === "none" ? "" : v })}
               >
-                <SelectTrigger>
+                <SelectTrigger id="mc-sel-11">
                   <SelectValue placeholder="—" />
                 </SelectTrigger>
                 <SelectContent>
@@ -609,7 +653,7 @@ function MedidasControlePage() {
               </Select>
             </div>
             <div className="md:col-span-2">
-              <label className="text-xs font-medium mb-1 block">
+              <label htmlFor="mc-sel-12" className="text-xs font-medium mb-1 block">
                 Perigo / fator de risco{form.control_type === "existente" ? " *" : ""}
               </label>
               {form.dominio && (PERIGOS_POR_DOMINIO[form.dominio]?.length ?? 0) > 0 ? (
@@ -617,7 +661,7 @@ function MedidasControlePage() {
                   value={form.perigo || "none"}
                   onValueChange={(v) => setForm({ ...form, perigo: v === "none" ? "" : v })}
                 >
-                  <SelectTrigger>
+                  <SelectTrigger id="mc-sel-12">
                     <SelectValue placeholder="Selecione o perigo do Inventário…" />
                   </SelectTrigger>
                   <SelectContent>
@@ -651,12 +695,14 @@ function MedidasControlePage() {
               />
             </div>
             <div>
-              <label className="text-xs font-medium mb-1 block">Status</label>
+              <label htmlFor="mc-sel-13" className="text-xs font-medium mb-1 block">
+                Status
+              </label>
               <Select
                 value={form.status}
                 onValueChange={(v) => setForm({ ...form, status: v as ControlStatus })}
               >
-                <SelectTrigger>
+                <SelectTrigger id="mc-sel-13">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -669,14 +715,16 @@ function MedidasControlePage() {
               </Select>
             </div>
             <div>
-              <label className="text-xs font-medium mb-1 block">Eficácia</label>
+              <label htmlFor="mc-sel-14" className="text-xs font-medium mb-1 block">
+                Eficácia
+              </label>
               <Select
                 value={form.effectiveness_status}
                 onValueChange={(v) =>
                   setForm({ ...form, effectiveness_status: v as EffectivenessStatus })
                 }
               >
-                <SelectTrigger>
+                <SelectTrigger id="mc-sel-14">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>

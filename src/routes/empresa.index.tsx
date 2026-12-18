@@ -115,8 +115,9 @@ function Dashboard() {
         <KPI
           icon={<AlertTriangle className="h-5 w-5" />}
           label="Domínios em atenção (≥ 50%)"
-          value={criticos}
-          accent={criticos > 0 ? "text-warning-foreground" : undefined}
+          // Sem o resumo (carregando ou erro) não há o que contar: "—", não 0.
+          value={resumo ? criticos : "—"}
+          accent={resumo && criticos > 0 ? "text-warning-foreground" : undefined}
         />
         <KPI
           icon={<CalendarClock className="h-5 w-5" />}
@@ -125,7 +126,9 @@ function Dashboard() {
         />
       </div>
 
-      {semDados && !carregando ? (
+      {/* Com erro, o aviso acima já explica; dizer "ainda não há respostas"
+          contradiria o erro (as respostas podem existir). */}
+      {semDados && !carregando && !erro ? (
         <Card>
           <CardContent className="py-12 text-center">
             <p className="text-sm text-muted-foreground">
@@ -178,7 +181,9 @@ function Dashboard() {
 
               <Card>
                 <CardContent className="pt-6">
-                  <h2 className="font-semibold mb-4">Domínios por faixa de triagem (criticidade)</h2>
+                  <h2 className="font-semibold mb-4">
+                    Domínios por faixa de triagem (criticidade)
+                  </h2>
                   <div className="h-72">
                     <ResponsiveContainer width="100%" height="100%">
                       <PieChart>
@@ -281,14 +286,18 @@ function Dashboard() {
                 {resumo.temSetorSigilo && (
                   <p className="mt-3 text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded px-3 py-2">
                     Existem setores/GES com menos de 3 respostas válidas no recorte. Por sigilo e
-                    proteção contra identificação indireta, seus nomes, quantidades e resultados
-                    são omitidos no servidor e encaminhados ao responsável técnico de SST para
-                    avaliação qualitativa em campo.
+                    proteção contra identificação indireta, seus nomes, quantidades e resultados são
+                    omitidos no servidor e encaminhados ao responsável técnico de SST para avaliação
+                    qualitativa em campo.
                   </p>
                 )}
                 <div className="mt-3 flex flex-wrap gap-3 text-xs text-muted-foreground">
                   {FAIXAS_CRITICIDADE.map((f) => (
-                    <Legenda key={f.label} cor={f.color} label={`${f.faixa} ${f.label} (triagem)`} />
+                    <Legenda
+                      key={f.label}
+                      cor={f.color}
+                      label={`${f.faixa} ${f.label} (triagem)`}
+                    />
                   ))}
                   <span>— sem dados</span>
                 </div>

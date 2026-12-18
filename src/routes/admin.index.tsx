@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { ordemPtBr } from "@/lib/utils";
 import {
   agruparGruposPequenos,
   ehGrupoAgrupado,
@@ -87,7 +88,9 @@ function Dashboard() {
   const modoAgregado = dados?.modo === "agregado_gerencial";
   const podeVerQualitativoSst = dados?.podeVerQualitativoSst ?? false;
 
-  const [denuncias, setDenuncias] = useState<{ created_at: string }[]>([]);
+  const [denuncias, setDenuncias] = useState<
+    { created_at: string; codigo_empresa?: string | null }[]
+  >([]);
   const [account, setAccount] = useState<AccountUsage | null>(null);
   const [empresaSel, setEmpresaSel] = useState<string>(ALL);
   const [setorSel, setSetorSel] = useState<string>(ALL);
@@ -117,7 +120,7 @@ function Dashboard() {
     if (modoAgregado) {
       const set = new Set<string>();
       resumosSel.forEach((r) => r.setoresColetivos.forEach((s) => set.add(s.setor)));
-      return [...set].sort();
+      return [...set].sort(ordemPtBr);
     }
     const counts = new Map<string, number>();
     respostas.forEach((r) => {
@@ -127,7 +130,7 @@ function Dashboard() {
     return [...counts.entries()]
       .filter(([, n]) => podeVerQualitativoSst || !gesAvaliacaoQualitativa(n))
       .map(([s]) => s)
-      .sort();
+      .sort(ordemPtBr);
   }, [modoAgregado, resumosSel, respostas, empresaSel, podeVerQualitativoSst]);
 
   const funcoesDisp = useMemo(() => {
@@ -141,7 +144,7 @@ function Dashboard() {
     return [...counts.entries()]
       .filter(([, n]) => !gesAvaliacaoQualitativa(n))
       .map(([c]) => c)
-      .sort();
+      .sort(ordemPtBr);
   }, [modoAgregado, respostas, empresaSel, setorSel]);
 
   const filtradasTodas = useMemo(() => {
@@ -171,13 +174,12 @@ function Dashboard() {
           .map((r) => r.aggGeral.find((a) => a.dimId === d.id))
           .filter((a): a is NonNullable<typeof a> => !!a && a.n > 0);
         const totalPesos = items.reduce((s, a) => s + a.n, 0);
-        const avg = totalPesos
-          ? Math.round(items.reduce((s, a) => s + a.score * a.n, 0) / totalPesos)
-          : 0;
+        if (!totalPesos) return naoMedido(d);
+        const avg = Math.round(items.reduce((s, a) => s + a.score * a.n, 0) / totalPesos);
         const r = triagemDaDimensao(d, avg);
         return {
           name: d.title.split(" ")[0],
-          score: avg,
+          score: avg as number | null,
           label: r.label,
           faixa: r.status,
           fill: r.color,
@@ -188,11 +190,12 @@ function Dashboard() {
       const scores = filtradas
         .map((r) => dimensionRiskScoreOuNulo(d, r.answers))
         .filter((v): v is number => v !== null);
-      const avg = scores.length ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length) : 0;
+      if (!scores.length) return naoMedido(d);
+      const avg = Math.round(scores.reduce((a, b) => a + b, 0) / scores.length);
       const r = triagemDaDimensao(d, avg);
       return {
         name: d.title.split(" ")[0],
-        score: avg,
+        score: avg as number | null,
         label: r.label,
         faixa: r.status,
         fill: r.color,
@@ -200,9 +203,11 @@ function Dashboard() {
     });
   }, [modoAgregado, resumosSel, filtradas, dimensoes]);
 
-  const piorDim = [...dimChart].sort((a, b) => b.score - a.score)[0];
-  const mediaGeral = dimChart.length
-    ? Math.round(dimChart.reduce((a, b) => a + b.score, 0) / dimChart.length)
+  // Domínio não medido (score null) fica fora do "maior percentual" e da média.
+  const dimMedidas = dimChart.filter((d): d is typeof d & { score: number } => d.score !== null);
+  const piorDim = [...dimMedidas].sort((a, b) => b.score - a.score)[0];
+  const mediaGeral = dimMedidas.length
+    ? Math.round(dimMedidas.reduce((a, b) => a + b.score, 0) / dimMedidas.length)
     : 0;
 
   // Breakdown por setor
@@ -242,8 +247,11 @@ function Dashboard() {
 
   // Distribuição por dimensão (donut + barras)
   const distrib = useMemo(() => {
-    const total = dimChart.reduce((a, b) => a + b.score, 0) || 1;
-    return dimChart.map((d) => ({ ...d, pct: Math.round((d.score / total) * 100) }));
+    const total = dimChart.reduce((a, b) => a + (b.score ?? 0), 0) || 1;
+    return dimChart.map((d) => ({
+      ...d,
+      pct: d.score === null ? null : Math.round((d.score / total) * 100),
+    }));
   }, [dimChart]);
 
   // Histórico últimos 6 meses
@@ -259,26 +267,32 @@ function Dashboard() {
     }
     return months.map((m) => ({
       name: m.name,
-      respostas: respostas.filter(
+      // Mesmo recorte de empresa/GES/função dos cards e tabelas.
+      respostas: filtradasTodas.filter(
         (r) => ((r as any).criadoEm ?? (r as any).created_at ?? "").slice(0, 7) === m.key,
       ).length,
     }));
-  }, [respostas]);
+  }, [filtradasTodas]);
 
   const sparkRespostas = historico.map((h) => ({ x: h.name, y: h.respostas }));
 
-  const totalDenuncias = denuncias.length;
-  const denunciasMes = denuncias.filter((d) => {
+  // Cards do topo seguem o mesmo filtro de empresa que gráficos e tabelas.
+  const denunciasSel =
+    empresaSel === ALL ? denuncias : denuncias.filter((d) => d.codigo_empresa === empresaSel);
+  const totalDenuncias = denunciasSel.length;
+  const denunciasMes = denunciasSel.filter((d) => {
     const dt = new Date(d.created_at);
     const now = new Date();
     return dt.getFullYear() === now.getFullYear() && dt.getMonth() === now.getMonth();
   }).length;
 
   // Novos KPIs operacionais
-  const campanhasAtivas = useMemo(
-    () => campanhas.filter((c) => statusVigencia(c) === "ativa").length,
-    [campanhas],
-  );
+  const campanhasAtivas = useMemo(() => {
+    const idSel = empresas.find((e) => e.codigo === empresaSel)?.id;
+    return campanhas.filter(
+      (c) => statusVigencia(c) === "ativa" && (empresaSel === ALL || c.empresa_id === idSel),
+    ).length;
+  }, [campanhas, empresas, empresaSel]);
   const gesAvaliados = useMemo(() => {
     if (modoAgregado) {
       return resumosSel.reduce((acc, r) => acc + r.setoresAvaliadosCount, 0);
@@ -294,7 +308,6 @@ function Dashboard() {
     // Respostas sem função vinculada (bloqueia AEP) — principal pendência crítica do sistema
     return filtradas.filter((r) => !r.cargo || String(r.cargo).trim() === "").length;
   }, [modoAgregado, filtradas]);
-  const planosAbertos = 0; // módulo de Planos de Ação ainda não implementado
 
   const empresaNome =
     empresaSel === ALL
@@ -418,7 +431,14 @@ function Dashboard() {
               icon={FileText}
               label="Avaliações realizadas"
               value={totalAvaliacoes}
-              hint={restantes != null ? `${restantes} restantes no plano` : undefined}
+              hint={
+                // Uso do plano é da conta inteira: com empresa filtrada, dizer isso.
+                empresaSel !== ALL
+                  ? "Total da conta (todas as empresas)"
+                  : restantes != null
+                    ? `${restantes} restantes no plano`
+                    : undefined
+              }
             />
             {!isConsultor && <KpiCard icon={Building2} label="Empresas" value={totalEmpresas} />}
             <KpiCard
@@ -433,11 +453,12 @@ function Dashboard() {
               value={gesAvaliados}
               hint="Setores com respostas"
             />
+            {/* O módulo de planos ainda não existe: "—", não um 0 que parece medido. */}
             <KpiCard
               icon={ListChecks}
               label="Planos de ação"
-              value={planosAbertos}
-              hint="Em aberto"
+              value={<span className="text-muted-foreground">—</span>}
+              hint="Módulo em desenvolvimento"
             />
             <KpiCard
               icon={MessageSquareWarning}
@@ -470,7 +491,7 @@ function Dashboard() {
               </div>
             </div>
             {(!modoAgregado && filtradas.length === 0) ||
-            (modoAgregado && dimChart.every((d) => d.score === 0)) ? (
+            (modoAgregado && dimChart.every((d) => !d.score)) ? (
               <p className="text-sm text-muted-foreground py-12 text-center">Sem dados.</p>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
@@ -512,12 +533,19 @@ function Dashboard() {
                           <span className="h-2 w-2 rounded-full" style={{ background: d.fill }} />
                           <span className="font-medium">{d.name}</span>
                         </span>
-                        <span className="font-semibold tabular-nums">{d.pct}%</span>
+                        <span
+                          className={
+                            d.pct === null ? "text-muted-foreground" : "font-semibold tabular-nums"
+                          }
+                          title={d.pct === null ? "Não medido: nenhuma resposta" : undefined}
+                        >
+                          {d.pct === null ? "—" : `${d.pct}%`}
+                        </span>
                       </div>
                       <div className="h-1.5 rounded-full bg-muted overflow-hidden">
                         <div
                           className="h-full rounded-full"
-                          style={{ width: `${d.pct}%`, background: d.fill }}
+                          style={{ width: `${d.pct ?? 0}%`, background: d.fill }}
                         />
                       </div>
                     </div>
@@ -596,7 +624,7 @@ function Dashboard() {
             ) : null}
           </div>
           {(!modoAgregado && filtradas.length === 0) ||
-          (modoAgregado && dimChart.every((d) => d.score === 0)) ? (
+          (modoAgregado && dimChart.every((d) => !d.score)) ? (
             <p className="text-sm text-muted-foreground py-12 text-center">
               Sem respostas para o filtro selecionado.
             </p>
@@ -650,7 +678,9 @@ function Dashboard() {
         </CardContent>
       </Card>
 
-      <div className="grid gap-6 lg:grid-cols-2">
+      {/* Lado a lado só em telas largas: em 1280–1440 cada tabela ficava com
+          metade da largura e as últimas dimensões sumiam numa rolagem interna. */}
+      <div className="grid gap-6 2xl:grid-cols-2">
         <BreakdownCard
           titulo="Triagem por GES / Setores"
           dados={porSetor}
@@ -668,49 +698,23 @@ function Dashboard() {
   );
 }
 
-const KPI_VARIANTS = {
-  blue: {
-    bg: "from-sky-50 to-sky-100/60 dark:from-sky-950/40 dark:to-sky-900/20",
-    text: "text-sky-700 dark:text-sky-300",
-    stroke: "rgb(14 165 233)",
-    iconBg: "bg-sky-500/15 text-sky-600 dark:text-sky-300",
-    border: "border-sky-200/60 dark:border-sky-800/40",
-  },
-  green: {
-    bg: "from-emerald-50 to-emerald-100/60 dark:from-emerald-950/40 dark:to-emerald-900/20",
-    text: "text-emerald-700 dark:text-emerald-300",
-    stroke: "rgb(16 185 129)",
-    iconBg: "bg-emerald-500/15 text-emerald-600 dark:text-emerald-300",
-    border: "border-emerald-200/60 dark:border-emerald-800/40",
-  },
-  amber: {
-    bg: "from-amber-50 to-amber-100/60 dark:from-amber-950/40 dark:to-amber-900/20",
-    text: "text-amber-700 dark:text-amber-300",
-    stroke: "rgb(245 158 11)",
-    iconBg: "bg-amber-500/15 text-amber-700 dark:text-amber-300",
-    border: "border-amber-200/60 dark:border-amber-800/40",
-  },
-  violet: {
-    bg: "from-violet-50 to-violet-100/60 dark:from-violet-950/40 dark:to-violet-900/20",
-    text: "text-violet-700 dark:text-violet-300",
-    stroke: "rgb(139 92 246)",
-    iconBg: "bg-violet-500/15 text-violet-600 dark:text-violet-300",
-    border: "border-violet-200/60 dark:border-violet-800/40",
-  },
-  rose: {
-    bg: "from-rose-50 to-rose-100/60 dark:from-rose-950/40 dark:to-rose-900/20",
-    text: "text-rose-700 dark:text-rose-300",
-    stroke: "rgb(244 63 94)",
-    iconBg: "bg-rose-500/15 text-rose-600 dark:text-rose-300",
-    border: "border-rose-200/60 dark:border-rose-800/40",
-  },
-} as const;
+/** Domínio sem nenhuma resposta: cinza neutro, sem número (não é 0% de risco). */
+function naoMedido(d: Dimension) {
+  return {
+    name: d.title.split(" ")[0],
+    score: null as number | null,
+    label: "Não medido",
+    faixa: "Não medido",
+    fill: "#9ca3af",
+  };
+}
 
 type LinhaAgregada = {
   chave: string;
   n: number;
   media: number;
-  porDim: { id: string; score: number }[];
+  /** `null` = domínio sem nenhuma resposta no grupo (não medido, não é 0%). */
+  porDim: { id: string; score: number | null }[];
 };
 
 function agregarPor(
@@ -734,11 +738,13 @@ function agregarPor(
         .filter((v): v is number => v !== null);
       const score = scores.length
         ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length)
-        : 0;
+        : null;
       return { id: d.id, score };
     });
-    const media = porDim.length
-      ? Math.round(porDim.reduce((a, b) => a + b.score, 0) / porDim.length)
+    // Média só dos domínios medidos: um domínio sem resposta não é 0% de risco.
+    const medidos = porDim.map((p) => p.score).filter((v): v is number => v !== null);
+    const media = medidos.length
+      ? Math.round(medidos.reduce((a, b) => a + b, 0) / medidos.length)
       : 0;
     linhas.push({ chave, n: arr.length, media, porDim });
   });
@@ -768,8 +774,8 @@ function BreakdownCard({
         {dados.length === 0 ? (
           <p className="text-sm text-muted-foreground py-8 text-center">Sem dados.</p>
         ) : (
-          <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={titulo}>
-            <Table>
+          <div>
+            <Table scrollLabel={titulo}>
               <TableHeader>
                 <TableRow>
                   <TableHead>Grupo</TableHead>
@@ -791,6 +797,17 @@ function BreakdownCard({
                       {row.media}%
                     </TableCell>
                     {row.porDim.map((p) => {
+                      if (p.score === null) {
+                        return (
+                          <TableCell
+                            key={p.id}
+                            className="text-center text-xs text-muted-foreground"
+                            title="Não medido: nenhuma resposta neste domínio"
+                          >
+                            —
+                          </TableCell>
+                        );
+                      }
                       const t = criticidadeFromScorePct(p.score);
                       return (
                         <TableCell key={p.id} className="text-center">
@@ -843,42 +860,6 @@ function BreakdownCard({
             </Table>
           </div>
         )}
-      </CardContent>
-    </Card>
-  );
-}
-
-function Kpi({
-  icon: Icon,
-  label,
-  value,
-  sub,
-}: {
-  icon: any;
-  label: string;
-  value: React.ReactNode;
-  sub?: string;
-}) {
-  return (
-    <Card className="relative overflow-hidden border-border/60 hover:shadow-lg transition-all hover:-translate-y-0.5 group">
-      <div
-        className="absolute -top-12 -right-12 h-32 w-32 rounded-full opacity-10 group-hover:opacity-20 transition-opacity"
-        style={{ background: "var(--gradient-primary)" }}
-      />
-      <CardContent className="pt-6 relative">
-        <div className="flex items-center justify-between">
-          <div className="text-xs uppercase tracking-wider font-medium text-muted-foreground">
-            {label}
-          </div>
-          <span
-            className="grid h-9 w-9 place-items-center rounded-lg text-white shadow-md"
-            style={{ background: "var(--gradient-primary)" }}
-          >
-            <Icon className="h-4 w-4" />
-          </span>
-        </div>
-        <div className="text-3xl font-bold mt-3 tracking-tight">{value}</div>
-        {sub && <div className="text-xs text-muted-foreground mt-1">{sub}</div>}
       </CardContent>
     </Card>
   );

@@ -60,6 +60,7 @@ function DenunciasAdmin() {
   const [items, setItems] = useState<Denuncia[]>([]);
   const [filtro, setFiltro] = useState<string>("todas");
   const [open, setOpen] = useState<Denuncia | null>(null);
+  const [salvando, setSalvando] = useState(false);
   const [status, setStatus] = useState<DenunciaStatus>("recebida");
   const [parecer, setParecer] = useState("");
   const [acessos, setAcessos] = useState<DenunciaAcesso[]>([]);
@@ -103,14 +104,17 @@ function DenunciasAdmin() {
   }, [items]);
 
   const salvar = async () => {
-    if (!open) return;
+    if (!open || salvando) return;
+    setSalvando(true);
     try {
       await atualizarStatus(open.id, status, parecer);
       toast.success("Denúncia atualizada");
       setOpen(null);
       reload();
     } catch (e: any) {
-      toast.error(e.message);
+      toast.error(`Não foi possível salvar: ${e?.message ?? "erro desconhecido"}`);
+    } finally {
+      setSalvando(false);
     }
   };
 
@@ -392,7 +396,9 @@ function DenunciasAdmin() {
             <Button variant="outline" onClick={() => setOpen(null)}>
               Cancelar
             </Button>
-            <Button onClick={salvar}>Salvar</Button>
+            <Button onClick={salvar} disabled={salvando}>
+              {salvando ? "Salvando…" : "Salvar"}
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
