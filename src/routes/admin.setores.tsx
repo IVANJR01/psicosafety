@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { SkeletonTabela } from "@/components/ui/skeleton";
 import { formatGes } from "@/lib/exports/aep-data";
 import { useEffect, useMemo, useState } from "react";
 import { Plus, Archive, Building2, Check, Pencil, X, GitMerge } from "lucide-react";
@@ -289,7 +290,7 @@ function SetoresPage() {
         </CardHeader>
         <CardContent>
           {loading ? (
-            <div className="text-sm text-muted-foreground">Carregando...</div>
+            <SkeletonTabela linhas={4} colunas={3} />
           ) : setoresFiltrados.length === 0 ? (
             <div className="text-sm text-muted-foreground py-6 text-center">
               Nenhum setor cadastrado para esta empresa.

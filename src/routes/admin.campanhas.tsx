@@ -1,4 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { SkeletonTabela } from "@/components/ui/skeleton";
+import { useDialogo } from "@/components/DialogoProvider";
 import { formatGes } from "@/lib/exports/aep-data";
 import { useEffect, useMemo, useState } from "react";
 import {
@@ -116,8 +118,17 @@ function CampanhasPage() {
     [editId, campanhas],
   );
 
+  const { confirmar } = useDialogo();
   const remove = async (id: string) => {
-    if (!confirm("Excluir esta campanha? Respostas existentes serão mantidas.")) return;
+    if (
+      !(await confirmar({
+        titulo: "Excluir esta campanha?",
+        descricao: "As respostas já coletadas são mantidas.",
+        confirmar: "Excluir",
+        destrutivo: true,
+      }))
+    )
+      return;
     try {
       await deleteCampanha(id);
       await refresh();
@@ -925,7 +936,7 @@ function ReavaliacaoStatsDialog({
           </DialogDescription>
         </DialogHeader>
 
-        {loading && <p className="text-sm text-muted-foreground">Carregando...</p>}
+        {loading && <SkeletonTabela linhas={3} colunas={4} />}
         {stats && (
           <div className="space-y-4">
             <div className="rounded-lg border p-3 text-sm space-y-1">

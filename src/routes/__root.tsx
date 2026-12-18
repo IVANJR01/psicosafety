@@ -12,6 +12,7 @@ import {
 import appCss from "../styles.css?url";
 import { SiteLayout } from "@/components/SiteLayout";
 import { Toaster } from "@/components/ui/sonner";
+import { DialogoProvider } from "@/components/DialogoProvider";
 import { useEffect } from "react";
 import { loadDimensions } from "@/lib/copsoq";
 
@@ -152,7 +153,7 @@ function RootComponent() {
 
   return (
     <QueryClientProvider client={queryClient}>
-      {bare ? <Outlet /> : <SiteLayout />}
+      <DialogoProvider>{bare ? <Outlet /> : <SiteLayout />}</DialogoProvider>
       <Toaster />
     </QueryClientProvider>
   );

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { Eye } from "lucide-react";
 import { toast } from "sonner";
+import { useDialogo } from "@/components/DialogoProvider";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
@@ -33,6 +34,7 @@ export function RespostasOcultasCard({ onAlterado }: { onAlterado?: () => void }
   const listar = useServerFn(listarRespostasOcultasAdmin);
   const reexibir = useServerFn(reexibirRespostaAdmin);
   const [ocultas, setOcultas] = useState<Oculta[]>([]);
+  const { pedirTexto } = useDialogo();
   const [busy, setBusy] = useState<string | null>(null);
 
   const carregar = useCallback(async () => {
@@ -54,9 +56,14 @@ export function RespostasOcultasCard({ onAlterado }: { onAlterado?: () => void }
   if (ocultas.length === 0) return null;
 
   const voltar = async (o: Oculta) => {
-    const motivo = window.prompt(
-      "Motivo para devolver esta resposta aos cálculos (mínimo 10 caracteres):",
-    );
+    const motivo = await pedirTexto({
+      titulo: "Devolver resposta aos cálculos",
+      descricao: "O motivo fica registrado na auditoria.",
+      rotulo: "Motivo",
+      minimo: 10,
+      multilinha: true,
+      confirmar: "Devolver aos cálculos",
+    });
     if (motivo == null) return;
     if (motivo.trim().length < 10) {
       toast.error("Motivo muito curto. Nada foi alterado.");

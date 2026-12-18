@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { SkeletonTabela } from "@/components/ui/skeleton";
 import { formatGes } from "@/lib/exports/aep-data";
 import { useEffect, useMemo, useState } from "react";
 import { Plus, Pencil, Trash2, CheckCircle2 } from "lucide-react";
@@ -425,7 +426,7 @@ function MedidasControlePage() {
       <Card>
         <CardContent className="pt-6">
           {loading ? (
-            <div className="text-sm text-muted-foreground">Carregando…</div>
+            <SkeletonTabela linhas={4} colunas={6} />
           ) : filtrados.length === 0 ? (
             <div className="text-center py-10 space-y-3">
               <p className="text-sm text-muted-foreground">

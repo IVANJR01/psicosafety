@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { useDialogo } from "@/components/DialogoProvider";
 import { useEffect, useMemo, useState } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -107,8 +108,17 @@ function ClientesPage() {
       setBusy(null);
     }
   };
+  const { confirmar } = useDialogo();
   const suspender = async (r: ClienteRow) => {
-    if (!confirm(`Suspender acesso de ${r.email}?`)) return;
+    if (
+      !(await confirmar({
+        titulo: "Suspender acesso?",
+        descricao: `O usuário ${r.email} deixa de entrar no sistema até ser reativado.`,
+        confirmar: "Suspender",
+        destrutivo: true,
+      }))
+    )
+      return;
     setBusy(r.user_id);
     try {
       await setClienteStatus(r.user_id, "pending");

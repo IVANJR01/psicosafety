@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { SkeletonPainel } from "@/components/ui/skeleton";
 import { useEffect, useMemo, useState } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
@@ -311,13 +312,7 @@ function Comparativo() {
         }
       />
 
-      {carregando && !dados && (
-        <Card>
-          <CardContent className="pt-6 text-sm text-muted-foreground">
-            Carregando comparativo...
-          </CardContent>
-        </Card>
-      )}
+      {carregando && !dados && <SkeletonPainel />}
 
       {erroPainel && !dados && (
         <Card className="border-destructive/40 bg-destructive/5">

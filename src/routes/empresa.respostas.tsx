@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { SkeletonTabela } from "@/components/ui/skeleton";
 import { useState } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import {
@@ -30,8 +31,8 @@ function RespostasEmpresa() {
     <div className="space-y-4">
       <h1 className="text-2xl md:text-3xl font-bold">Consolidação por GES / Setor</h1>
       <p className="text-sm text-muted-foreground">
-        Resultados coletivos agregados no servidor. Registros individuais, cargos e grupos com
-        menos de 3 respostas nunca trafegam para a visualização gerencial.
+        Resultados coletivos agregados no servidor. Registros individuais, cargos e grupos com menos
+        de 3 respostas nunca trafegam para a visualização gerencial.
       </p>
 
       <AvisoResumoEmpresa
@@ -62,11 +63,14 @@ function RespostasEmpresa() {
                     colSpan={2 + dimensoes.length}
                     className="text-center py-12 text-muted-foreground"
                   >
-                    {carregando
-                      ? "Carregando..."
-                      : !resumo || (resumo.totalRespondentes === 0 && !resumo.temHistoricasSemVersao)
-                        ? "Nenhuma resposta ainda."
-                        : "Nenhum GES atingiu o mínimo de 3 respostas para exibição quantitativa coletiva."}
+                    {carregando ? (
+                      <SkeletonTabela linhas={3} colunas={4} />
+                    ) : !resumo ||
+                      (resumo.totalRespondentes === 0 && !resumo.temHistoricasSemVersao) ? (
+                      "Nenhuma resposta ainda."
+                    ) : (
+                      "Nenhum GES atingiu o mínimo de 3 respostas para exibição quantitativa coletiva."
+                    )}
                   </TableCell>
                 </TableRow>
               ) : (

@@ -1,4 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { SkeletonPainel } from "@/components/ui/skeleton";
+import { useDialogo } from "@/components/DialogoProvider";
 import { ordemPtBr } from "@/lib/utils";
 import {
   agruparGruposPequenos,
@@ -245,6 +247,7 @@ function Relatorio() {
     ges: GesInventario[];
     resolver: (a: ResultadoAjusteP | null) => void;
   } | null>(null);
+  const { confirmar } = useDialogo();
   const pedirAjustesP = (ges: GesInventario[]) =>
     new Promise<ResultadoAjusteP | null>((resolver) => setAjusteP({ ges, resolver }));
 
@@ -914,9 +917,17 @@ function Relatorio() {
                 const naoMedidos = dominiosNaoMedidos(dataset);
                 if (
                   naoMedidos.length > 0 &&
-                  !confirm(
-                    `Atenção: nenhuma resposta em ${naoMedidos.join(", ")}.\n\nEsse risco não foi medido e precisa ser avaliado em campo. O relatório vai sair com esse aviso na primeira página.\n\nGerar mesmo assim?`,
-                  )
+                  !(await confirmar({
+                    titulo: "Gerar a AEP mesmo assim?",
+                    descricao: (
+                      <>
+                        Nenhuma resposta em <strong>{naoMedidos.join(", ")}</strong>. Esse risco não
+                        foi medido e precisa ser avaliado em campo; o relatório sai com esse aviso
+                        na primeira página.
+                      </>
+                    ),
+                    confirmar: "Gerar mesmo assim",
+                  }))
                 ) {
                   toast.dismiss(loadingId);
                   toast.info("Exportação cancelada. Nenhum arquivo foi gerado.");
@@ -990,7 +1001,7 @@ function Relatorio() {
             <Button
               variant="outline"
               disabled={respostas.length === 0}
-              onClick={() => {
+              onClick={async () => {
                 // Cópia de segurança: todas as respostas da empresa, sem os
                 // demais filtros da tela nem a substituição por reavaliação.
                 const empresaId = empresas.find((e) => e.codigo === empresaSel)?.id;
@@ -1007,9 +1018,16 @@ function Relatorio() {
                   return;
                 }
                 if (
-                  !confirm(
-                    `Baixar ${copia.length} resposta(s)?\n\nO arquivo é SIGILOSO: traz setor, função e respostas individuais. Não envie à empresa nem às lideranças.`,
-                  )
+                  !(await confirmar({
+                    titulo: `Baixar ${copia.length} resposta(s)?`,
+                    descricao: (
+                      <>
+                        O arquivo é <strong>SIGILOSO</strong>: traz setor, função e respostas
+                        individuais. Não envie à empresa nem às lideranças.
+                      </>
+                    ),
+                    confirmar: "Baixar",
+                  }))
                 )
                   return;
                 const dia = new Date().toISOString().slice(0, 10);
@@ -1107,11 +1125,9 @@ function Relatorio() {
       {dados?.ehAdmin && <RespostasOcultasCard onAlterado={() => void recarregarPainel()} />}
 
       {carregando && !dados && (
-        <Card className="print:hidden">
-          <CardContent className="pt-6 text-sm text-muted-foreground">
-            Carregando dados e relatórios...
-          </CardContent>
-        </Card>
+        <div className="print:hidden">
+          <SkeletonPainel />
+        </div>
       )}
 
       {erroPainel && !dados && (
