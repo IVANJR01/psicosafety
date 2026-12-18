@@ -56,6 +56,16 @@ function montar(rs: Resposta[]) {
   });
 }
 
+/**
+ * Inventário (8 colunas, NR-01 1.5.7.3.2) na visão semântica usada pelos
+ * testes: [GES, perigo, fonte/nota, agravos, medidas existentes, P × S].
+ */
+const visaoInventario = (body: string[][]) =>
+  body.map((l) => {
+    const [perigo, ...fonte] = String(l[2] ?? "").split("\n");
+    return [l[0], perigo, fonte.join("\n"), l[3], l[5], l[7]];
+  });
+
 async function gerar(ds: ReturnType<typeof montar>, arquivo?: string) {
   const textos: string[] = [];
   const tabelas: Array<{ head: string; body: string[][] }> = [];
@@ -89,7 +99,8 @@ async function gerar(ds: ReturnType<typeof montar>, arquivo?: string) {
   }
   return {
     texto: textos.join(" ").replace(/\s+/g, " "),
-    inventario: tabelas.find((t) => t.head.includes("(i) P × S"))!.body,
+    inventario: visaoInventario(tabelas.find((t) => t.head.includes("(i) P × S"))!.body),
+    inventarioBruto: tabelas.find((t) => t.head.includes("(i) P × S"))!.body,
     plano: tabelas.find((t) => t.head.includes("Medidas sugeridas"))!.body,
   };
 }

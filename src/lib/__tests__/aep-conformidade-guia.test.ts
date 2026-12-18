@@ -188,7 +188,9 @@ describe("PDF do AEP conforme o Guia MTE", () => {
     expect(t).toContain("(P provisório)");
     // Plano com responsável e acompanhamento (NR-01, 1.5.5.2.2).
     expect(t).toContain("Responsável");
-    expect(t).toContain("Como conferir");
+    expect(t).toContain("Acompanhamento");
+    expect(t).toContain("Aferição de eficácia");
+    expect(t).not.toContain("Como conferir");
     expect(t).toContain("revista em até 2 anos");
     expect(t).toContain("20 anos (NR-01, 1.5.7.3.3)");
     expect(t).toContain("1.5.7.3.2");

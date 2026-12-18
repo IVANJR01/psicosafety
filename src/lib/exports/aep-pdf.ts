@@ -53,6 +53,26 @@ export function ordenarMedidasOrganizacionaisPrimeiro<T extends { titulo: string
   ];
 }
 
+/** "37791119000130" → "37.791.119/0001-30". Outros formatos ficam como vieram. */
+export function formatarCnpj(v: string | null | undefined): string {
+  const t = String(v ?? "").trim();
+  if (!/^\d{14}$/.test(t)) return t || "—";
+  return t.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, "$1.$2.$3/$4-$5");
+}
+
+/** "1412603" → "1412-6/03" (subclasse CNAE). Outros formatos ficam como vieram. */
+export function formatarCnae(v: string | null | undefined): string {
+  const t = String(v ?? "").trim();
+  if (!/^\d{7}$/.test(t)) return t || "—";
+  return t.replace(/^(\d{4})(\d)(\d{2})$/, "$1-$2/$3");
+}
+
+/** Efetivo do GES (trabalhadores, não respostas), ou `null` se não informado. */
+function efetivoDoGes(label: string, efetivo?: Record<string, number>): number | null {
+  const v = efetivo?.[label];
+  return typeof v === "number" && Number.isFinite(v) && v > 0 ? v : null;
+}
+
 export type AepPdfOptions = {
   incluirGraficos?: boolean;
   incluirPlanoAcao?: boolean;
@@ -82,6 +102,11 @@ export type AepPdfOptions = {
    * NR-01, 1.5.7.3.3).
    */
   justificativasP?: Record<string, Partial<Record<Perigo, string>>>;
+  /**
+   * Efetivo total por GES (rótulo do GES → nº de trabalhadores). O cadastro de
+   * setores ainda não guarda esse número: sem ele, o PDF imprime "[Preencher]".
+   */
+  efetivoPorGes?: Record<string, number>;
   /** Controles cadastrados por chave "setorId|dominio" (tipo 'existente'). */
   controlesMap?: Map<
     string,
@@ -286,8 +311,8 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
     const temSigilo = data.gesInventario.some((g) => g.perigos === null);
     const linhasEmpresa: string[][] = [
       ["Razão social", String((e as any)?.razao_social ?? e?.nome ?? data.empresaNome)],
-      ["CNPJ", e?.cnpj ?? "—"],
-      ["CNAE", (e as any)?.cnae ?? "—"],
+      ["CNPJ", formatarCnpj(e?.cnpj)],
+      ["CNAE", formatarCnae((e as any)?.cnae)],
       ["Endereço", String((e as any)?.endereco ?? "").trim() || "—"],
       ["Período da coleta", dataColeta],
       ["Versão do questionário", data.versaoQuestionario?.nome ?? "—"],
@@ -370,13 +395,18 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
     };
     autoTable(doc, {
       startY: y,
-      head: [["GES / Setores", "Funções", "Resp.", ...domCols.map(([, t]) => t)]],
+      head: [["GES / Setores", "Funções", "Efetivo total", "Resp.", ...domCols.map(([, t]) => t)]],
       body: data.estatisticaQuestionario.map((l) => {
         const agrupado = l.label.startsWith(`${ROTULO_DEMAIS_SETORES}:`);
+        // Efetivo é o nº de trabalhadores do GES (cadastro), não de respostas.
+        const efetivo = agrupado
+          ? "[Preencher]"
+          : String(efetivoDoGes(l.label, opts.efetivoPorGes) ?? "[Preencher]");
         if (!l.dominios) {
           return [
             formatLabelGes(l.label),
             "Omitidas por sigilo",
+            efetivo,
             "< 3",
             ...domCols.map(() => "sigilo"),
           ];
@@ -384,6 +414,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
         return [
           formatLabelGes(l.label),
           agrupado ? "Omitidas por sigilo" : funcoesDoGes(l.label),
+          efetivo,
           String(l.n),
           ...domCols.map(([id]) => {
             // Com relato, o % de ofensivos por GES mostraria de onde ele veio.
@@ -397,18 +428,19 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
       styles: { fontSize: 7.5, cellPadding: 3, valign: "middle", overflow: "linebreak" },
       alternateRowStyles: { fillColor: [248, 250, 252] },
       columnStyles: {
-        0: { fontStyle: "bold", cellWidth: 125 },
-        1: { cellWidth: 105 },
-        2: { halign: "center", cellWidth: 30 },
+        0: { fontStyle: "bold", cellWidth: 112 },
+        1: { cellWidth: 95 },
+        2: { halign: "center", cellWidth: 48 },
+        3: { halign: "center", cellWidth: 30 },
         ...Object.fromEntries(
           domCols.map((_, i) => [
-            i + 3,
-            { cellWidth: (pageW - margin * 2 - 260) / domCols.length },
+            i + 4,
+            { cellWidth: (pageW - margin * 2 - 285) / domCols.length },
           ]),
         ),
       },
       didParseCell: (h) => {
-        if (h.column.index >= 3) h.cell.styles.halign = "center";
+        if (h.column.index >= 2) h.cell.styles.halign = "center";
       },
       margin: { left: margin, right: margin },
     });
@@ -421,6 +453,27 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
           : ""),
       8,
     );
+    {
+      // Descritivos, da empresa toda (consolidado que já exclui os GES pequenos
+      // isolados) e só com 3+ respostas: não entram no risco nem identificam GES.
+      const ind: string[] = [];
+      const saude = data.fatoresGerais.find((f) => f.dim.id === "saude");
+      if (saude && saude.n >= 3) ind.push(`Saúde e bem-estar: criticidade ${saude.scorePct}%`);
+      for (const i of data.indicadoresComplementares ?? []) {
+        if (i.n < 3) continue;
+        ind.push(
+          i.tipo === "satisfacao"
+            ? `Insatisfação geral: ${i.percentual}%`
+            : `Canal seguro favorável: ${i.percentual}%`,
+        );
+      }
+      if (ind.length) {
+        paragraph(
+          `Indicadores complementares (descritivos, empresa toda; não entram no cálculo de risco): ${ind.join(" · ")}.`,
+          8,
+        );
+      }
+    }
 
     // ============== 04. CRITÉRIOS (MATRIZ 5×5) ==============
     sectionTitle("Critérios de Avaliação", { samePageIfFits: 330 });
@@ -578,16 +631,24 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
       );
       y += 24;
       const invBody: any[] = [];
+      const CAMPO_PROCESSO = "[Descrever em campo]";
+      const CAMPO_MEDIDAS = '[Informar controles ou "Nenhuma"]';
+      const CAMPO_EXPOSICAO = "[Confirmar em campo]";
+      // Efetivo do GES (trabalhadores), nunca o nº de respostas.
+      const expostos = (label: string) =>
+        `total: ${efetivoDoGes(label, opts.efetivoPorGes) ?? "[X]"}`;
       for (const g of gesInventario) {
         // O nº de respostas fica só na seção 03 (não repetir aqui).
         const grupo = formatLabelGes(g.label) + (g.perigos ? "" : "\nMenos de 3 respostas");
         if (!g.perigos) {
           invBody.push([
             grupo,
-            "Perigos a identificar em campo",
-            "Sem nota por sigilo (menos de 3 respostas)",
+            CAMPO_PROCESSO,
+            "Perigos a identificar em campo\nSem nota por sigilo (menos de 3 respostas)",
             "A definir em campo",
-            "A verificar em campo",
+            expostos(g.label),
+            CAMPO_MEDIDAS,
+            CAMPO_EXPOSICAO,
             "Avaliar em campo (sigilo)",
           ]);
           continue;
@@ -598,10 +659,12 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
             .join("\n");
           invBody.push([
             i === 0 ? grupo : "",
-            l.perigo,
-            `Organização do trabalho — ${fonte}`,
+            i === 0 ? CAMPO_PROCESSO : "",
+            `${l.perigo}\nFonte: organização do trabalho — ${fonte}`,
             l.agravos,
-            "A verificar em campo",
+            i === 0 ? expostos(g.label) : "",
+            CAMPO_MEDIDAS,
+            CAMPO_EXPOSICAO,
             `P${l.p} × S${l.s} = ${l.r}\n${l.nivel.toUpperCase()}` +
               (l.ajustado
                 ? `\n(P ajustado em campo; questionário: P${l.pQuestionario}; justificativa abaixo)`
@@ -612,12 +675,15 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
       for (const { perigo, nota } of linhasRelato) {
         invBody.push([
           "Todos os setores\n(setor não informado por sigilo)",
-          perigo,
-          nota
-            ? `Nota geral do questionário: ${fmtPct(nota.criticidade)}. Houve relato.`
-            : "Houve relato no questionário (setor e nota não informados por sigilo)",
+          CAMPO_PROCESSO,
+          `${perigo}\n` +
+            (nota
+              ? `Nota geral do questionário: ${fmtPct(nota.criticidade)}. Houve relato.`
+              : "Houve relato no questionário (setor e nota não informados por sigilo)"),
           AGRAVOS[perigo],
-          "A verificar em campo",
+          "Todos os trabalhadores",
+          CAMPO_MEDIDAS,
+          CAMPO_EXPOSICAO,
           (nota
             ? `P${nota.p} × S${nota.s} = ${nota.r}\n${nota.nivel.toUpperCase()}\n`
             : "Classificar em campo\n") + "+ VERIFICAÇÃO SIGILOSA do relato",
@@ -627,27 +693,31 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
         startY: y,
         head: [
           [
-            "(a)(b)(e) GES / grupo exposto",
-            "(c) Perigo (Guia MTE)",
-            "(c)(g)(h) Fonte e resultado por item",
+            "(e) GES / Setor",
+            "(a)(b) Processo, ambiente e atividade real",
+            "(c)(h) Perigo (Guia MTE) e fonte / indício",
             "(d) Possíveis agravos",
+            "(e) Expostos",
             "(f) Medidas existentes",
-            "(i) P × S",
+            "(g) Exposição (dur. / freq. / intens.)",
+            "(i) P × S / Nível",
           ],
         ],
         body: invBody,
         headStyles: { fillColor: ACCENT, textColor: 255, fontSize: 7.5, valign: "middle" },
         styles: { fontSize: 7.2, cellPadding: 3, valign: "top", overflow: "linebreak" },
         columnStyles: {
-          0: { cellWidth: 120, fontStyle: "bold" },
-          1: { cellWidth: 125 },
-          2: { cellWidth: 175 },
-          3: { cellWidth: 135 },
-          4: { cellWidth: 85 },
-          5: { cellWidth: 120 },
+          0: { cellWidth: 88, fontStyle: "bold" },
+          1: { cellWidth: 80, textColor: [110, 110, 110], fontStyle: "italic" },
+          2: { cellWidth: 168 },
+          3: { cellWidth: 70 },
+          4: { cellWidth: 56 },
+          5: { cellWidth: 82, textColor: [110, 110, 110], fontStyle: "italic" },
+          6: { cellWidth: 82, textColor: [110, 110, 110], fontStyle: "italic" },
+          7: { cellWidth: 136 },
         },
         didParseCell: (h) => {
-          if (h.section === "body" && h.column.index === 5) {
+          if (h.section === "body" && h.column.index === 7) {
             const t = String(h.cell.raw ?? "").toUpperCase();
             const n5 = (
               ["INTOLERÁVEL", "SUBSTANCIAL", "MODERADO", "TOLERÁVEL", "TRIVIAL"] as Nivel5[]
@@ -662,6 +732,23 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
         rowPageBreak: "avoid",
         margin: { left: margin, right: margin, top: margin + 20 },
       });
+      {
+        const nota = doc.splitTextToSize(
+          "O potencial físico de DORT e as demais áreas da NR-17 (mobiliário, cargas, máquinas/ferramentas e conforto ambiental) devem ser avaliados na parte física da NR-17 no PGR.",
+          lW - margin * 2,
+        );
+        let yNota = (doc as any).lastAutoTable.finalY + 12;
+        if (yNota + nota.length * 10 > doc.internal.pageSize.getHeight() - 45) {
+          doc.addPage("a4", "landscape");
+          yNota = margin + 30;
+        }
+        doc.setFont("helvetica", "italic");
+        doc.setFontSize(8);
+        rgb([60, 60, 60]);
+        doc.text(nota, margin, yNota);
+        doc.setFont("helvetica", "normal");
+        (doc as any).lastAutoTable.finalY = yNota + nota.length * 10;
+      }
       if (ajustesFeitos.length) {
         autoTable(doc, {
           startY: (doc as any).lastAutoTable.finalY + 12,
@@ -764,7 +851,8 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
                 "Prazo máximo",
                 "Nível",
                 "Responsável",
-                "Como conferir",
+                "Acompanhamento",
+                "Aferição de eficácia",
               ],
             ],
             // Responsável e aferição são da empresa (NR-01, 1.5.5.2.2): indicação
@@ -773,22 +861,26 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
               ...l,
               "A definir com a empresa",
               "A definir com a empresa",
+              "A definir com a empresa",
             ]),
             headStyles: { fillColor: ACCENT, textColor: 255, fontSize: 8 },
             styles: { fontSize: 7.8, cellPadding: 3.5, valign: "top", overflow: "linebreak" },
             columnStyles: {
-              0: { cellWidth: 62, fontStyle: "bold" },
-              1: { cellWidth: 70 },
-              2: { cellWidth: 116 },
-              3: { cellWidth: 52 },
-              4: { cellWidth: 63 },
+              // Soma 515 pt (A4 retrato menos margens). "Acompanhamento" em
+              // negrito 8 pt ocupa ~70 pt: abaixo de 78 a palavra quebra no meio.
+              0: { cellWidth: 56, fontStyle: "bold" },
+              1: { cellWidth: 62 },
+              2: { cellWidth: 98 },
+              3: { cellWidth: 46 },
+              4: { cellWidth: 56 },
               5: {
-                cellWidth: 76,
+                cellWidth: 57,
                 textColor: [110, 110, 110],
                 fontStyle: "italic",
                 minCellHeight: 34,
               },
-              6: { cellWidth: 76, textColor: [110, 110, 110], fontStyle: "italic" },
+              6: { cellWidth: 78, textColor: [110, 110, 110], fontStyle: "italic" },
+              7: { cellWidth: 62, textColor: [110, 110, 110], fontStyle: "italic" },
             },
             didParseCell: (h) => {
               if (h.section === "body" && h.column.index === 4) {
@@ -807,6 +899,13 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
             margin: { left: margin, right: margin },
           });
           y = (doc as any).lastAutoTable.finalY + 10;
+        }
+        const naoMedidosPlano = dominiosNaoMedidos(data);
+        if (naoMedidosPlano.length) {
+          paragraph(
+            `Lembrete: ${naoMedidosPlano.join(", ")} não foi medido nesta coleta. Verificar esse(s) domínio(s) em campo (observação e conversa com a equipe) e incluir no plano o que for identificado.`,
+            8.5,
+          );
         }
         const semNotaGes = gesInventario.filter((g) => !g.perigos);
         if (semNotaGes.length) {
@@ -837,7 +936,12 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
       9,
     );
     {
-      ensure(110);
+      ensure(140);
+      y += 14;
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(9.5);
+      rgb([40, 40, 40]);
+      doc.text("Local e data: ________________________, ____/____/20__", margin, y);
       y += 40;
       const larg = (pageW - margin * 2 - 40) / 2;
       const cx1 = margin + larg / 2;

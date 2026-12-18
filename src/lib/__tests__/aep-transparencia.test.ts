@@ -433,7 +433,7 @@ describe("revisão técnica dez/2026: auditoria de P, sigilo de GES < 3 e supres
       expect(conteudoNormalizado).toContain(
         "Funções e quantidades com até 3 respostas são omitidas por sigilo.",
       );
-      expect(conteudoNormalizado).toContain("A verificar em campo");
+      expect(conteudoNormalizado).toContain('[Informar controles ou "Nenhuma"]');
       // Decisão do responsável técnico (dez/2026): o AEP traz classificação
       // P × S PROVISÓRIA (NR-01, 1.5.7.3.2 "i"), marcada para confirmação em campo.
       expect(conteudoNormalizado).toMatch(/P\d × S\d = \d+ [A-ZÁÍÊ]+ \(P provisório\)/);
