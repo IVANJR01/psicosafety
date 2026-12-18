@@ -212,10 +212,11 @@ function Relatorio() {
     erro: erroPainel,
     recarregar: recarregarPainel,
   } = usePainelAdminDados();
-  const respostas = dados?.respostas ?? [];
-  const empresas = dados?.empresas ?? [];
-  const campanhas = dados?.campanhas ?? [];
-  const resumos = dados?.resumos ?? [];
+  // `?? []` criava um array novo a cada render e recalculava todos os useMemo.
+  const respostas = useMemo(() => dados?.respostas ?? [], [dados?.respostas]);
+  const empresas = useMemo(() => dados?.empresas ?? [], [dados?.empresas]);
+  const campanhas = useMemo(() => dados?.campanhas ?? [], [dados?.campanhas]);
+  const resumos = useMemo(() => dados?.resumos ?? [], [dados?.resumos]);
   const modoAgregado = dados?.modo === "agregado_gerencial";
   const podeVerQualitativoSst = dados?.podeVerQualitativoSst ?? false;
 
@@ -337,7 +338,7 @@ function Relatorio() {
 
   const dimensoes = useMemo(() => {
     if (modoAgregado && resumoAgregadoSel) {
-      return resumoAgregadoSel.dimensoes.map((d) => ({ ...d, questions: [] })) as Dimension[];
+      return resumoAgregadoSel.dimensoes as unknown as Dimension[];
     }
     return pv.dimensoes;
   }, [modoAgregado, resumoAgregadoSel, pv.dimensoes]);

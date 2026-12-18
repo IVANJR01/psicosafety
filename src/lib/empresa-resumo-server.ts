@@ -71,7 +71,17 @@ export type ResumoGerencialEmpresa = {
   periodoColeta: { inicio?: string; fim?: string };
   /** `null` quando `ocultarTotalRespondentes` é verdadeiro. */
   contagem: ContagemVersoes | null;
-  dimensoes: Array<{ id: string; title: string; description: string }>;
+  /**
+   * `questions` leva só id e texto das perguntas (nenhuma resposta): sem o
+   * texto, a tela não sabe se Interface tem itens de interferência na vida
+   * pessoal e a mostrava sempre como "sem classificação".
+   */
+  dimensoes: Array<{
+    id: string;
+    title: string;
+    description: string;
+    questions: Array<{ id: string; text: string }>;
+  }>;
   aggGeral: DimAggResumo[];
   setoresColetivos: SetorRow[];
 };
@@ -94,8 +104,14 @@ export function autorizarConsultaEmpresa(params: {
   targetEmpresaId: string | null;
   empresaOwnerUserId?: string | null;
 }): { ok: true } | { ok: false; status: 403; motivo: string } {
-  const { roles, userId, profileEmpresaId, requestedEmpresaId, targetEmpresaId, empresaOwnerUserId } =
-    params;
+  const {
+    roles,
+    userId,
+    profileEmpresaId,
+    requestedEmpresaId,
+    targetEmpresaId,
+    empresaOwnerUserId,
+  } = params;
 
   if (!targetEmpresaId) {
     return { ok: false, status: 403, motivo: "Nenhuma empresa vinculada ao usuário." };
@@ -138,10 +154,7 @@ export function autorizarConsultaEmpresa(params: {
   return { ok: true };
 }
 
-function formatNomeVersao(
-  id: string | null,
-  catalogo: ReadonlyArray<VersaoResumoMeta>,
-): string {
+function formatNomeVersao(id: string | null, catalogo: ReadonlyArray<VersaoResumoMeta>): string {
   if (!id) return "sem versão";
   const v = catalogo.find((x) => x.id === id);
   return v ? `${v.nome}${v.codigo ? ` (${v.codigo})` : ""}` : `versão ${id.slice(0, 8)}`;
@@ -159,8 +172,13 @@ export function montarResumoGerencialEmpresa(params: {
   versoesCatalogo: ReadonlyArray<VersaoResumoMeta>;
   versaoEscolhida?: string | null;
 }): ResumoGerencialEmpresa {
-  const { empresa, todasRespostas, dimensoesDaVersao, versoesCatalogo, versaoEscolhida = null } =
-    params;
+  const {
+    empresa,
+    todasRespostas,
+    dimensoesDaVersao,
+    versoesCatalogo,
+    versaoEscolhida = null,
+  } = params;
 
   const sep = separarPorVersao(todasRespostas);
   const grupo = grupoSelecionado(sep, versaoEscolhida);
@@ -192,8 +210,7 @@ export function montarResumoGerencialEmpresa(params: {
   const ultimaMs = respostasPublicaveis
     .map((r) => new Date(r.criadoEm).getTime())
     .filter((t) => Number.isFinite(t));
-  const ultimaResposta =
-    ultimaMs.length > 0 ? new Date(Math.max(...ultimaMs)).toISOString() : null;
+  const ultimaResposta = ultimaMs.length > 0 ? new Date(Math.max(...ultimaMs)).toISOString() : null;
 
   const contagemBruta = contarPorVersao(todasRespostas, versaoId);
 
@@ -216,6 +233,7 @@ export function montarResumoGerencialEmpresa(params: {
       id: d.id,
       title: d.title,
       description: d.description,
+      questions: d.questions.map((q) => ({ id: q.id, text: q.text })),
     })),
     aggGeral: aggs.map((a) => ({
       dimId: a.dim.id,

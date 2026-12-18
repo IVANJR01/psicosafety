@@ -159,7 +159,7 @@ function Dashboard() {
   const filtradas = pv.respostas;
   const dimensoes = useMemo(() => {
     if (modoAgregado && resumosSel.length > 0) {
-      return resumosSel[0].dimensoes.map((d) => ({ ...d, questions: [] })) as Dimension[];
+      return resumosSel[0].dimensoes as unknown as Dimension[];
     }
     return pv.dimensoes;
   }, [modoAgregado, resumosSel, pv.dimensoes]);

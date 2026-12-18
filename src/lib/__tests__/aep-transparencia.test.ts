@@ -1,3 +1,4 @@
+import { motivoSemClassificacao } from "@/lib/risco-matriz";
 import { describe, expect, it, vi } from "vitest";
 import {
   DIMENSIONS,
@@ -697,6 +698,11 @@ describe("revisão técnica dez/2026: auditoria de P, sigilo de GES < 3 e supres
     ]);
     expect(resumo.aggGeral.every((a) => a.n === 22)).toBe(true);
     expect(resumo.aggGeral.every((a) => a.classificacaoOcupacionalConfirmada === false)).toBe(true);
+    // O modo gerencial recebe o texto das perguntas (sem respostas) para
+    // enquadrar Interface igual ao modo técnico.
+    const iface = resumo.dimensoes.find((d) => d.id === "interface")!;
+    expect(iface.questions.length).toBeGreaterThan(0);
+    expect(motivoSemClassificacao(iface as never)).toBeNull();
 
     // O PGR PDF gerencial gera a partir do resumo agregado sem depender de Resposta[]
     const textosPdf: string[] = [];
