@@ -27,10 +27,13 @@ import {
 } from "@/lib/risco-matriz";
 import type { Resposta } from "@/lib/storage";
 import type { Empresa } from "@/lib/empresas";
+import type { Perigo } from "@/lib/aep-catalogo";
 import {
   dominiosDoGrupo,
   itensForaDoRisco,
   perigosDoGrupo,
+  relatosOfensivos,
+  semPerigosOfensivos,
   type LinhaPerigo,
 } from "@/lib/aep-calculo";
 
@@ -1339,6 +1342,11 @@ export type AepDataset = {
   /** Há relato de comportamento ofensivo (sim/não; sem contagem nem setor). */
   relatoOfensivo: boolean;
   /**
+   * Quais perigos tiveram relato: assédio e eventos violentos separados.
+   * Nunca diz quantas pessoas nem de qual setor.
+   */
+  relatosOfensivos: Perigo[];
+  /**
    * Inventário (seção 05): uma entrada por GES, NUNCA agrupada. GES com menos
    * de 3 respostas fica com `perigos: null` (avaliar em campo, sem nota).
    */
@@ -1874,6 +1882,8 @@ export function buildAepDataset(opts: {
     });
     return [...m.entries()].map(([funcao, n]) => ({ funcao, n })).sort((a, b) => b.n - a.n);
   };
+  // Com relato, nenhum GES mostra assédio / eventos violentos (indicaria o setor).
+  const relatos = relatosOfensivos(respostas, dims);
   const gesInventario: GesInventario[] = [...descritores]
     .sort(
       (a, b) => ordemGes(a.b.ges) - ordemGes(b.b.ges) || a.label.localeCompare(b.label, "pt-BR"),
@@ -1883,7 +1893,11 @@ export function buildAepDataset(opts: {
       ges: d.b.ges,
       n: d.b.items.length,
       funcoes: funcoesDe(d.b.items),
-      perigos: gesAvaliacaoQualitativa(d.b.items.length) ? null : perigosDoGrupo(d.b.items, dims),
+      perigos: gesAvaliacaoQualitativa(d.b.items.length)
+        ? null
+        : relatos.length
+          ? semPerigosOfensivos(perigosDoGrupo(d.b.items, dims))
+          : perigosDoGrupo(d.b.items, dims),
       respostas: d.b.items,
     }));
   const estatisticaQuestionario: LinhaEstatistica[] = [
@@ -1937,7 +1951,8 @@ export function buildAepDataset(opts: {
     itensRespondidos: dims
       .flatMap((d) => d.questions)
       .filter((q) => respostas.some((r) => r.answers?.[q.id])).length,
-    relatoOfensivo: haRelatoComportamentoOfensivo(dims, respostas),
+    relatoOfensivo: relatos.length > 0,
+    relatosOfensivos: relatos,
     fundamentacaoSeveridade: fundamentacaoSeveridade(dims),
     setores,
     top10,

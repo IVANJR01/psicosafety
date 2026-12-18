@@ -8,36 +8,22 @@
 
 import { carregarJsPdf } from "@/lib/pdf-loader";
 import { toast } from "sonner";
-import { NOTA_MEDIDAS_COLETIVAS, getRecomendacoesPorFaixa } from "@/lib/recomendacoes";
-import { textoContagemRelatorio } from "@/lib/versoes-respostas";
+import { getRecomendacoesPorFaixa } from "@/lib/recomendacoes";
 import {
   type AepDataset,
-  type LinhaFator,
-  type NivelRisco,
   type Nivel5,
-  classificarRisco,
-  nivel5FromValor,
   NIVEL5_COR,
   NIVEL5_FILL,
-  NIVEL5_FAIXA,
-  mteParaDim,
-  mteParaDimensao,
-  MTE_MAPA,
   assertAgrupamentoGesAplicado,
-  gesAvaliacaoQualitativa,
   suprimirSubgruposFuncoes,
-  rotuloProbabilidade,
-  classificacaoProvisoria,
   ROTULO_DEMAIS_SETORES,
-  dominiosDoInstrumentoPorFator,
-  textoClassificacaoProvisoria,
-  linhasInventarioDoGes,
   dominiosNaoMedidos,
-  nivel4From5,
 } from "./aep-data";
 import { AGRAVOS, type Perigo } from "@/lib/aep-catalogo";
 import {
   perigosDoGrupo,
+  relatosOfensivos,
+  semPerigosOfensivos,
   DIRETRIZ,
   PRAZO,
   P_ROTULO,
@@ -47,72 +33,10 @@ import {
   type Nivel,
 } from "@/lib/aep-calculo";
 
-async function urlToDataUrl(url: string): Promise<string> {
-  const blob = await fetch(url).then((r) => r.blob());
-  return await new Promise<string>((resolve, reject) => {
-    const fr = new FileReader();
-    fr.onload = () => resolve(fr.result as string);
-    fr.onerror = reject;
-    fr.readAsDataURL(blob);
-  });
-}
-
-function createProbabilityAxisPng(widthPt: number, heightPt: number): string | null {
-  if (typeof document === "undefined") return null;
-
-  const scale = 4;
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.round(widthPt * scale);
-  canvas.height = Math.round(heightPt * scale);
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return null;
-
-  ctx.fillStyle = "#e5e7eb";
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.save();
-  ctx.translate(canvas.width / 2, canvas.height / 2);
-  ctx.rotate(-Math.PI / 2);
-  ctx.fillStyle = "#0f172a";
-  ctx.font = `${11 * scale}px Helvetica, Arial, sans-serif`;
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillText("PROBABILIDADE", 0, 0);
-  ctx.restore();
-
-  return canvas.toDataURL("image/png");
-}
-
 // ---- Paleta executiva ----
 const PRIMARY: [number, number, number] = [15, 23, 42]; // #0F172A
 const ACCENT: [number, number, number] = [37, 99, 235]; // #2563EB
 const SOFT_BG: [number, number, number] = [243, 244, 246];
-
-const NIVEL_COR: Record<NivelRisco, [number, number, number]> = {
-  Baixo: [22, 163, 74],
-  Médio: [202, 138, 4],
-  Alto: [234, 88, 12],
-  Crítico: [220, 38, 38],
-};
-const NIVEL_FILL: Record<NivelRisco, [number, number, number]> = {
-  Baixo: [220, 252, 231],
-  Médio: [254, 249, 195],
-  Alto: [255, 237, 213],
-  Crítico: [254, 226, 226],
-};
-
-const NIVEL_PRIORIDADE: Record<NivelRisco, string> = {
-  Crítico: "1ª — Imediata",
-  Alto: "2ª — Alta",
-  Médio: "3ª — Média",
-  Baixo: "4ª — Monitorar",
-};
-
-const NIVEL_CONTROLE: Record<NivelRisco, string> = {
-  Crítico: "Intolerável — ações imediatas",
-  Alto: "Substancial — controle necessário",
-  Médio: "Moderado — controle adicional",
-  Baixo: "Tolerável — monitoramento",
-};
 
 /**
  * Medidas de apoio individual (acolhimento, PAE) vão para o fim da lista: o
@@ -128,13 +52,6 @@ export function ordenarMedidasOrganizacionaisPrimeiro<T extends { titulo: string
     ...acoes.filter((a) => MEDIDAS_INDIVIDUAIS.test(a.titulo)),
   ];
 }
-
-const NIVEL_PRAZO: Record<NivelRisco, string> = {
-  Crítico: "Imediato (até 30 dias)",
-  Alto: "Curto prazo (até 90 dias)",
-  Médio: "Médio prazo (até 180 dias)",
-  Baixo: "Monitoramento (até 12 meses)",
-};
 
 export type AepPdfOptions = {
   incluirGraficos?: boolean;
@@ -159,6 +76,12 @@ export type AepPdfOptions = {
    * Só vale para esta exportação; não é gravado no banco.
    */
   ajustesP?: Record<string, Partial<Record<Perigo, number>>>;
+  /**
+   * Justificativa de cada P ajustado (mesmas chaves de `ajustesP`). Obrigatória:
+   * sem ela o PDF não é gerado. Sai impressa na seção 05 (rastreabilidade,
+   * NR-01, 1.5.7.3.3).
+   */
+  justificativasP?: Record<string, Partial<Record<Perigo, string>>>;
   /** Controles cadastrados por chave "setorId|dominio" (tipo 'existente'). */
   controlesMap?: Map<
     string,
@@ -463,6 +386,8 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
           agrupado ? "Omitidas por sigilo" : funcoesDoGes(l.label),
           String(l.n),
           ...domCols.map(([id]) => {
+            // Com relato, o % de ofensivos por GES mostraria de onde ele veio.
+            if (id === "ofensivos" && data.relatoOfensivo) return "sigilo";
             const d = l.dominios!.find((x) => x.dominio === id);
             return d ? fmtPct(d.criticidade) : "n/a";
           }),
@@ -490,7 +415,10 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
     y = (doc as any).lastAutoTable.finalY + 6;
     paragraph(
       "Valores = criticidade média do domínio (0% = sem risco percebido; 100% = máximo). " +
-        "n/a = domínio não medido nesta versão. Funções e quantidades com até 3 respostas são omitidas por sigilo.",
+        "n/a = domínio não medido nesta versão. Funções e quantidades com até 3 respostas são omitidas por sigilo." +
+        (data.relatoOfensivo
+          ? " Ofensivos: houve relato no questionário; o percentual por GES não é informado, por sigilo (ver seção 05)."
+          : ""),
       8,
     );
 
@@ -578,11 +506,44 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
 
     // P ajustado em campo (se houver) recalcula R, nível e plano.
     const dimsAplicadas = data.fatoresGerais.map((f) => f.dim);
-    const gesInventario = data.gesInventario.map((g) =>
-      g.perigos && opts.ajustesP?.[g.label]
-        ? { ...g, perigos: perigosDoGrupo(g.respostas, dimsAplicadas, opts.ajustesP[g.label]) }
-        : g,
+    const gesInventario = data.gesInventario.map((g) => {
+      if (!g.perigos || !opts.ajustesP?.[g.label]) return g;
+      const recalculado = perigosDoGrupo(g.respostas, dimsAplicadas, opts.ajustesP[g.label]);
+      return {
+        ...g,
+        perigos: data.relatoOfensivo ? semPerigosOfensivos(recalculado) : recalculado,
+      };
+    });
+    // Todo P ajustado precisa de justificativa (NR-01, 1.5.7.3.3).
+    const ajustesFeitos = gesInventario.flatMap((g) =>
+      (g.perigos ?? [])
+        .filter((l) => l.ajustado)
+        .map((l) => ({
+          g,
+          l,
+          justificativa: (opts.justificativasP?.[g.label]?.[l.perigo] ?? "").trim(),
+        })),
     );
+    const semJustificativa = ajustesFeitos.filter((a) => !a.justificativa);
+    if (semJustificativa.length) {
+      throw new Error(
+        `P ajustado em campo sem justificativa: ${semJustificativa
+          .map((a) => `${a.g.label} — ${a.l.perigo}`)
+          .join("; ")}`,
+      );
+    }
+    // Relato de assédio e de eventos violentos: uma linha cada, da empresa
+    // toda, sem setor. A nota geral usa só GES com 3+ respostas (protege os
+    // pequenos por subtração) e só é impressa quando o relato também aparece
+    // nesses GES: senão, "nota 0% e houve relato" apontaria um GES pequeno.
+    const publicaveis = gesInventario.filter((g) => g.perigos).flatMap((g) => g.respostas);
+    const relatosPublicaveis = relatosOfensivos(publicaveis, dimsAplicadas);
+    const linhasRelato = data.relatosOfensivos.map((perigo) => {
+      const nota = relatosPublicaveis.includes(perigo)
+        ? perigosDoGrupo(publicaveis, dimsAplicadas).find((l) => l.perigo === perigo)
+        : undefined;
+      return { perigo, nota };
+    });
 
     // ============== 05. INVENTÁRIO (paisagem) ==============
     doc.addPage("a4", "landscape");
@@ -643,30 +604,23 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
             "A verificar em campo",
             `P${l.p} × S${l.s} = ${l.r}\n${l.nivel.toUpperCase()}` +
               (l.ajustado
-                ? `\n(P ajustado em campo; questionário: P${l.pQuestionario})`
+                ? `\n(P ajustado em campo; questionário: P${l.pQuestionario}; justificativa abaixo)`
                 : "\n(P provisório)"),
           ]);
         });
       }
-      if (data.relatoOfensivo) {
-        // Nota geral da empresa (só GES com 3+ respostas, para não expor os
-        // pequenos por subtração). Por setor indicaria de onde veio o relato.
-        const publicaveis = gesInventario.filter((g) => g.perigos).flatMap((g) => g.respostas);
-        const notaGeral = perigosDoGrupo(
-          publicaveis,
-          data.fatoresGerais.map((f) => f.dim),
-        ).find((l) => l.perigo === "Assédio de qualquer natureza no trabalho");
+      for (const { perigo, nota } of linhasRelato) {
         invBody.push([
           "Todos os setores\n(setor não informado por sigilo)",
-          "Assédio de qualquer natureza no trabalho",
-          notaGeral
-            ? `Nota geral do questionário: ${fmtPct(notaGeral.criticidade)}. Houve relato.`
-            : "Houve relato no questionário",
-          AGRAVOS["Assédio de qualquer natureza no trabalho"],
+          perigo,
+          nota
+            ? `Nota geral do questionário: ${fmtPct(nota.criticidade)}. Houve relato.`
+            : "Houve relato no questionário (setor e nota não informados por sigilo)",
+          AGRAVOS[perigo],
           "A verificar em campo",
-          (notaGeral
-            ? `P${notaGeral.p} × S${notaGeral.s} = ${notaGeral.r}\n${notaGeral.nivel.toUpperCase()}\n`
-            : "") + "+ VERIFICAÇÃO SIGILOSA do relato",
+          (nota
+            ? `P${nota.p} × S${nota.s} = ${nota.r}\n${nota.nivel.toUpperCase()}\n`
+            : "Classificar em campo\n") + "+ VERIFICAÇÃO SIGILOSA do relato",
         ]);
       }
       autoTable(doc, {
@@ -708,127 +662,166 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
         rowPageBreak: "avoid",
         margin: { left: margin, right: margin, top: margin + 20 },
       });
-    }
-
-    // ============== 06. PLANO DE AÇÃO (só R ≥ 9) ==============
-    doc.addPage("a4", "portrait");
-    y = margin + 10;
-    sectionTitle("Plano de Ação", { samePageIfFits: 1 });
-    paragraph(
-      "Só entram riscos com P × S igual ou maior que 9 (Moderado, Substancial ou Intolerável). Trivial e Tolerável ficam em monitoramento. " +
-        "Medidas na organização do trabalho vêm antes das individuais (Guia MTE, p. 15). A empresa define responsável, " +
-        "cronograma, forma de acompanhamento e aferição de resultado (NR-01, 1.5.5.2.2).",
-      9,
-    );
-    {
-      const ordemNivel: Nivel[] = ["Intolerável", "Substancial", "Moderado"];
-      const linhasPlano: any[] = [];
-      if (data.relatoOfensivo) {
-        linhasPlano.push([
-          "Todos os setores (sigilo)",
-          "Assédio de qualquer natureza no trabalho",
-          "• Divulgar o canal de denúncia e conferir se a equipe confia nele\n• Verificar o relato em campo, com sigilo, sem perguntar quem respondeu",
-          "Imediato (até 30 dias)",
-          "Relato no questionário",
-        ]);
-      }
-      const itensPlano = gesInventario.flatMap((g) =>
-        (g.perigos ?? []).filter((l) => l.plano).map((l) => ({ g, l })),
-      );
-      itensPlano
-        .sort(
-          (a, b) =>
-            ordemNivel.indexOf(a.l.nivel) - ordemNivel.indexOf(b.l.nivel) ||
-            b.l.r - a.l.r ||
-            b.g.n - a.g.n,
-        )
-        .forEach(({ g, l }) => {
-          const dom = l.itens[0]?.item.dominio ?? "";
-          const acoes = ordenarMedidasOrganizacionaisPrimeiro(
-            getRecomendacoesPorFaixa(dom, l.nivel.toUpperCase() as Nivel5),
-          );
-          linhasPlano.push([
-            formatLabelGes(g.label),
-            l.perigo,
-            acoes.length
-              ? acoes
-                  .slice(0, 2)
-                  .map((a) => "• " + a.titulo)
-                  .join("\n")
-              : "• Verificar condições de trabalho e controles em campo",
-            PRAZO[l.nivel],
-            `${l.nivel}\nR = ${l.r}`,
-          ]);
-        });
-      if (linhasPlano.length === 0) {
-        callout(
-          "Nenhum risco com P × S igual ou maior que 9 nesta avaliação: não há ação obrigatória no plano. Manter o monitoramento e reavaliar no ciclo do PGR.",
-          ACCENT,
-        );
-      } else {
+      if (ajustesFeitos.length) {
         autoTable(doc, {
-          startY: y,
+          startY: (doc as any).lastAutoTable.finalY + 12,
           head: [
             [
               "GES",
               "Perigo",
-              "Medidas sugeridas",
-              "Prazo máximo",
-              "Nível",
-              "Responsável",
-              "Como conferir",
+              "P do questionário",
+              "P em campo",
+              "Justificativa do responsável técnico (NR-01, 1.5.7.3.3)",
             ],
           ],
-          // Responsável e aferição são da empresa (NR-01, 1.5.5.2.2): indicação
-          // para preencher, não texto inventado.
-          body: linhasPlano.map((l) => [
-            ...l,
-            "A definir com a empresa",
-            "A definir com a empresa",
+          body: ajustesFeitos.map(({ g, l, justificativa }) => [
+            formatLabelGes(g.label),
+            l.perigo,
+            `P${l.pQuestionario}`,
+            `P${l.p} (R = ${l.r}, ${l.nivel})`,
+            justificativa,
           ]),
-          headStyles: { fillColor: ACCENT, textColor: 255, fontSize: 8 },
-          styles: { fontSize: 7.8, cellPadding: 3.5, valign: "top", overflow: "linebreak" },
+          headStyles: { fillColor: PRIMARY, textColor: 255, fontSize: 7.5 },
+          styles: { fontSize: 7.2, cellPadding: 3, valign: "top", overflow: "linebreak" },
           columnStyles: {
-            0: { cellWidth: 62, fontStyle: "bold" },
-            1: { cellWidth: 70 },
-            2: { cellWidth: 116 },
-            3: { cellWidth: 52 },
-            4: { cellWidth: 63 },
-            5: {
-              cellWidth: 76,
-              textColor: [110, 110, 110],
-              fontStyle: "italic",
-              minCellHeight: 34,
-            },
-            6: { cellWidth: 76, textColor: [110, 110, 110], fontStyle: "italic" },
-          },
-          didParseCell: (h) => {
-            if (h.section === "body" && h.column.index === 4) {
-              const t = String(h.cell.raw ?? "").toUpperCase();
-              const n5 = (["INTOLERÁVEL", "SUBSTANCIAL", "MODERADO"] as Nivel5[]).find((k) =>
-                t.includes(k),
-              );
-              if (n5) {
-                h.cell.styles.fillColor = NIVEL5_FILL[n5];
-                h.cell.styles.textColor = NIVEL5_COR[n5];
-                h.cell.styles.fontStyle = "bold";
-              }
-            }
+            0: { cellWidth: 120, fontStyle: "bold" },
+            1: { cellWidth: 125 },
+            2: { cellWidth: 60, halign: "center" },
+            3: { cellWidth: 95 },
           },
           rowPageBreak: "avoid",
-          margin: { left: margin, right: margin },
+          margin: { left: margin, right: margin, top: margin + 20 },
         });
-        y = (doc as any).lastAutoTable.finalY + 10;
       }
-      const semNotaGes = gesInventario.filter((g) => !g.perigos);
-      if (semNotaGes.length) {
-        paragraph(
-          `Avaliar em campo (menos de 3 respostas, sem nota por sigilo): ${semNotaGes
-            .map((g) => formatLabelGes(g.label).replace(/\n/g, " "))
-            .join("; ")}. Observar a atividade e ouvir a equipe toda.`,
-          8.5,
+    }
+
+    // ============== 06. PLANO DE AÇÃO (só R ≥ 9) ==============
+    if (incluirPlanoAcao) {
+      doc.addPage("a4", "portrait");
+      y = margin + 10;
+      sectionTitle("Plano de Ação", { samePageIfFits: 1 });
+      paragraph(
+        "Só entram riscos com P × S igual ou maior que 9 (Moderado, Substancial ou Intolerável). Trivial e Tolerável ficam em monitoramento. " +
+          "Medidas na organização do trabalho vêm antes das individuais (Guia MTE, p. 15). A empresa define responsável, " +
+          "cronograma, forma de acompanhamento e aferição de resultado (NR-01, 1.5.5.2.2).",
+        9,
+      );
+      {
+        const ordemNivel: Nivel[] = ["Intolerável", "Substancial", "Moderado"];
+        const linhasPlano: any[] = [];
+        for (const { perigo } of linhasRelato) {
+          linhasPlano.push([
+            "Todos os setores (sigilo)",
+            perigo,
+            perigo === "Eventos violentos ou traumáticos"
+              ? "• Verificar o relato em campo, com sigilo, sem perguntar quem respondeu\n• Rever situações de ameaça ou agressão (atendimento, trabalho isolado) e o acolhimento de quem foi exposto"
+              : "• Divulgar o canal de denúncia e conferir se a equipe confia nele\n• Verificar o relato em campo, com sigilo, sem perguntar quem respondeu",
+            "Imediato (até 30 dias)",
+            "Relato no questionário",
+          ]);
+        }
+        const itensPlano = gesInventario.flatMap((g) =>
+          (g.perigos ?? []).filter((l) => l.plano).map((l) => ({ g, l })),
         );
+        itensPlano
+          .sort(
+            (a, b) =>
+              ordemNivel.indexOf(a.l.nivel) - ordemNivel.indexOf(b.l.nivel) ||
+              b.l.r - a.l.r ||
+              b.g.n - a.g.n,
+          )
+          .forEach(({ g, l }) => {
+            const dom = l.itens[0]?.item.dominio ?? "";
+            const acoes = ordenarMedidasOrganizacionaisPrimeiro(
+              getRecomendacoesPorFaixa(dom, l.nivel.toUpperCase() as Nivel5),
+            );
+            linhasPlano.push([
+              formatLabelGes(g.label),
+              l.perigo,
+              acoes.length
+                ? acoes
+                    .slice(0, 2)
+                    .map((a) => "• " + a.titulo)
+                    .join("\n")
+                : "• Verificar condições de trabalho e controles em campo",
+              PRAZO[l.nivel],
+              `${l.nivel}\nR = ${l.r}`,
+            ]);
+          });
+        if (linhasPlano.length === 0) {
+          callout(
+            "Nenhum risco com P × S igual ou maior que 9 nesta avaliação: não há ação obrigatória no plano. Manter o monitoramento e reavaliar no ciclo do PGR.",
+            ACCENT,
+          );
+        } else {
+          autoTable(doc, {
+            startY: y,
+            head: [
+              [
+                "GES",
+                "Perigo",
+                "Medidas sugeridas",
+                "Prazo máximo",
+                "Nível",
+                "Responsável",
+                "Como conferir",
+              ],
+            ],
+            // Responsável e aferição são da empresa (NR-01, 1.5.5.2.2): indicação
+            // para preencher, não texto inventado.
+            body: linhasPlano.map((l) => [
+              ...l,
+              "A definir com a empresa",
+              "A definir com a empresa",
+            ]),
+            headStyles: { fillColor: ACCENT, textColor: 255, fontSize: 8 },
+            styles: { fontSize: 7.8, cellPadding: 3.5, valign: "top", overflow: "linebreak" },
+            columnStyles: {
+              0: { cellWidth: 62, fontStyle: "bold" },
+              1: { cellWidth: 70 },
+              2: { cellWidth: 116 },
+              3: { cellWidth: 52 },
+              4: { cellWidth: 63 },
+              5: {
+                cellWidth: 76,
+                textColor: [110, 110, 110],
+                fontStyle: "italic",
+                minCellHeight: 34,
+              },
+              6: { cellWidth: 76, textColor: [110, 110, 110], fontStyle: "italic" },
+            },
+            didParseCell: (h) => {
+              if (h.section === "body" && h.column.index === 4) {
+                const t = String(h.cell.raw ?? "").toUpperCase();
+                const n5 = (["INTOLERÁVEL", "SUBSTANCIAL", "MODERADO"] as Nivel5[]).find((k) =>
+                  t.includes(k),
+                );
+                if (n5) {
+                  h.cell.styles.fillColor = NIVEL5_FILL[n5];
+                  h.cell.styles.textColor = NIVEL5_COR[n5];
+                  h.cell.styles.fontStyle = "bold";
+                }
+              }
+            },
+            rowPageBreak: "avoid",
+            margin: { left: margin, right: margin },
+          });
+          y = (doc as any).lastAutoTable.finalY + 10;
+        }
+        const semNotaGes = gesInventario.filter((g) => !g.perigos);
+        if (semNotaGes.length) {
+          paragraph(
+            `Avaliar em campo (menos de 3 respostas, sem nota por sigilo): ${semNotaGes
+              .map((g) => formatLabelGes(g.label).replace(/\n/g, " "))
+              .join("; ")}. Observar a atividade e ouvir a equipe toda.`,
+            8.5,
+          );
+        }
       }
+    } else {
+      // Sem plano: o encerramento volta ao retrato, fora da página do inventário.
+      doc.addPage("a4", "portrait");
+      y = margin + 10;
     }
 
     // ============== 07. ENCERRAMENTO, ASSINATURAS E GUARDA ==============
@@ -935,9 +928,6 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
       }
     }
 
-    void classificarRisco;
-    void ({} as LinhaFator);
-
     step("salvando arquivo");
     const fileName = `AEP-PSICOSAFETY-${slug(data.empresaNome)}.pdf`;
     doc.save(fileName);
@@ -947,37 +937,6 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
     if (opts.throwOnError) throw err;
     toast.error("Falha ao gerar PDF: " + (err?.message ?? String(err)), { duration: 10000 });
   }
-}
-
-// Helper de coloração de coluna por nível
-function colorirNivel(colIdx: number, _ord: boolean = false) {
-  return (h: any) => {
-    if (h.section === "body" && h.column.index === colIdx) {
-      const raw = String(h.cell.raw ?? "").toUpperCase();
-      const map: Record<string, NivelRisco> = {
-        BAIXO: "Baixo",
-        MÉDIO: "Médio",
-        ALTO: "Alto",
-        CRÍTICO: "Crítico",
-      };
-      let lvl: NivelRisco | undefined = map[raw];
-      if (!lvl) {
-        // Nomenclatura PGR 5x5 → cor equivalente do nível psicossocial 4
-        if (raw.includes("INTOLER")) lvl = "Crítico";
-        else if (raw.includes("SUBSTANC")) lvl = "Alto";
-        else if (raw.includes("MODERAD")) lvl = "Médio";
-        else if (raw.includes("TOLER") || raw.includes("TRIVIAL")) lvl = "Baixo";
-        else if (raw.includes("IMEDIATA") || raw.includes("CRÍTIC")) lvl = "Crítico";
-        else if (raw.includes("ALTA")) lvl = "Alto";
-        else if (raw.includes("MÉDIA")) lvl = "Médio";
-        else if (raw.includes("MONITORAR") || raw.includes("BAIX")) lvl = "Baixo";
-      }
-      if (lvl) {
-        h.cell.styles.fillColor = NIVEL_FILL[lvl];
-        h.cell.styles.textColor = NIVEL_COR[lvl];
-      }
-    }
-  };
 }
 
 function truncate(s: string, n: number) {
@@ -991,17 +950,6 @@ function slug(s: string) {
     .replace(/[^\w]+/g, "-")
     .replace(/^-+|-+$/g, "")
     .slice(0, 60);
-}
-
-// jsPDF.splitTextToSize quebra apenas em espaços normais (" "), nunca dentro
-// de uma palavra — desde que cada palavra individual caiba na largura da
-// coluna. NBSP-juntar todas as palavras de uma frase forma um único token
-// gigante que NÃO cabe, forçando o fallback char-level (quebra no meio).
-// Por isso aqui apenas normalizamos o whitespace e devolvemos a string como
-// está: quebra ocorre entre palavras, depois de vírgulas, barras e travessões.
-function protectWords(s: string): string {
-  if (!s) return "—";
-  return s.replace(/\s+/g, " ").trim();
 }
 
 // Formata "GES 08 — ALMOXARIFADO" em duas linhas, quebrando APENAS entre

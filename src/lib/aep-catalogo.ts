@@ -12,6 +12,8 @@
  * geral (indicador global) e "canal seguro" (medida de proteção, não perigo).
  */
 
+import { dimensaoCanonica } from "@/lib/risco-matriz";
+
 export type Sentido = "direta" | "invertida";
 
 export type Perigo =
@@ -234,28 +236,29 @@ export const CATALOGO_20: readonly ItemCatalogo[] = [
   },
 ];
 
-/** Possíveis lesões ou agravos (Guia MTE), por perigo. */
+/**
+ * Possíveis lesões ou agravos, por perigo: texto LITERAL da coluna
+ * "Consequências" do Guia MTE (2025), o mesmo de `MTE_MAPA` em
+ * `exports/aep-data.ts` (um teste garante que os dois não divergem).
+ *
+ * Critério único: DORT aparece onde o Guia o lista (sobrecarga, baixo
+ * controle e má gestão de mudanças), em todo GES com esse perigo, sem
+ * depender de qual item puxou a nota. A S continua vindo do item (escala
+ * psicológica); DORT é avaliado na parte ergonômica da NR-17.
+ */
 export const AGRAVOS: Record<Perigo, string> = {
-  "Excesso de demandas no trabalho (sobrecarga)":
-    "Transtorno mental (estresse, burnout, ansiedade, depressão)",
-  "Baixa clareza de papel/função": "Transtorno mental (estresse, ansiedade)",
-  "Trabalho em condições de difícil comunicação":
-    "Transtorno mental (estresse ocupacional, ansiedade)",
-  "Baixo controle no trabalho/Falta de autonomia":
-    "Transtorno mental (estresse, ansiedade, depressão); fadiga",
-  "Má gestão de mudanças organizacionais": "Transtorno mental (estresse, ansiedade)",
-  "Falta de suporte/apoio no trabalho": "Transtorno mental (estresse, esgotamento, ansiedade)",
-  "Más relacionamentos no local de trabalho": "Transtorno mental (estresse, ansiedade, depressão)",
-  "Baixa justiça organizacional": "Transtorno mental (estresse, ansiedade, depressão)",
-  "Baixas recompensas e reconhecimento": "Transtorno mental (estresse, esgotamento emocional)",
-  "Assédio de qualquer natureza no trabalho":
-    "Transtorno mental (depressão, ansiedade grave, TEPT, burnout)",
-  "Eventos violentos ou traumáticos":
-    "Transtorno mental (TEPT, ansiedade, depressão); lesões físicas",
+  "Excesso de demandas no trabalho (sobrecarga)": "Transtorno mental; DORT",
+  "Baixa clareza de papel/função": "Transtorno mental",
+  "Trabalho em condições de difícil comunicação": "Transtorno mental",
+  "Baixo controle no trabalho/Falta de autonomia": "Transtorno mental; DORT",
+  "Má gestão de mudanças organizacionais": "Transtorno mental; DORT",
+  "Falta de suporte/apoio no trabalho": "Transtorno mental",
+  "Más relacionamentos no local de trabalho": "Transtorno mental",
+  "Baixa justiça organizacional": "Transtorno mental",
+  "Baixas recompensas e reconhecimento": "Transtorno mental",
+  "Assédio de qualquer natureza no trabalho": "Transtorno mental",
+  "Eventos violentos ou traumáticos": "Transtorno mental",
 };
-
-/** DORT só entra quando há sobrecarga ou ritmo (d1/d2) no perigo. */
-export const ITENS_COM_DORT = new Set(["sobrecarga", "ritmo acelerado"]);
 
 /** Itens que medem sintoma, satisfação global ou medida de proteção: fora do risco. */
 export function itemForaDoRisco(dominio: string, texto: string): boolean {
@@ -308,7 +311,10 @@ const POR_PALAVRA_CHAVE: Array<[RegExp, string]> = [
  * 1) pelo texto exato (versão nova ou texto igual em versão antiga);
  * 2) por palavra-chave do texto (variações de redação de versões antigas);
  * 3) comportamentos ofensivos antigos, pelo tipo de ocorrência.
- * O sentido (direta/invertida) vem da própria pergunta aplicada.
+ * Código, domínio e sentido (direta/invertida) vêm SEMPRE da pergunta
+ * aplicada, também no casamento por texto exato: a mesma frase pode ter outro
+ * código ou outra escala numa versão anterior. Sem `reverse` informado, vale
+ * o sentido do catálogo.
  * Sem enquadramento → `null`: a pergunta não entra no risco e o relatório
  * informa quantas ficaram de fora.
  */
@@ -317,10 +323,16 @@ export function enquadrarItem(
   q: { id: string; text: string; reverse?: boolean },
 ): ItemCatalogo | null {
   if (itemForaDoRisco(dominio, q.text)) return null;
-  const porTexto = PORTEXTO.get(normalizar(q.text));
-  if (porTexto) return porTexto;
-
+  // Domínio da pergunta aplicada, no nome canônico (aliases como "exigencias").
+  dominio = dimensaoCanonica(dominio) ?? dominio;
   const t = normalizar(q.text);
+  const porTexto = PORTEXTO.get(t);
+  if (porTexto) {
+    const sentido: Sentido =
+      q.reverse === undefined ? porTexto.sentido : q.reverse ? "invertida" : "direta";
+    return { ...porTexto, codigo: q.id, dominio, sentido };
+  }
+
   const sentido: Sentido = q.reverse ? "invertida" : "direta";
   for (const [re, codigo] of POR_PALAVRA_CHAVE) {
     if (re.test(t)) {

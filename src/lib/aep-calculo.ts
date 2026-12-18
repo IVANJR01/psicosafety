@@ -2,7 +2,6 @@ import type { Dimension } from "@/lib/copsoq";
 import {
   AGRAVOS,
   DOMINIO_TITULO,
-  ITENS_COM_DORT,
   enquadrarItem,
   type ItemCatalogo,
   type Perigo,
@@ -22,8 +21,16 @@ export function criticidade(media: number, sentido: Sentido): number {
   return Math.min(100, Math.max(0, c * 100));
 }
 
-/** P provisório (triagem): 0–20 → 1 · 21–40 → 2 · 41–60 → 3 · 61–80 → 4 · 81–100 → 5. */
-export function probabilidade(crit: number): 1 | 2 | 3 | 4 | 5 {
+/**
+ * P provisório (triagem): 0–20 → 1 · 21–40 → 2 · 41–60 → 3 · 61–80 → 4 · 81–100 → 5.
+ *
+ * Arredonda a 6 casas antes dos cortes: a criticidade do perigo é a média das
+ * criticidades dos itens, e em ponto flutuante itens de médias 1; 2,2; 2,2
+ * dão 20,000000000000004 — passaria de 20 e viraria P2 enquanto o PDF
+ * imprime "20%" (P1 pela tabela).
+ */
+export function probabilidade(critBruta: number): 1 | 2 | 3 | 4 | 5 {
+  const crit = Math.round(critBruta * 1e6) / 1e6;
   if (crit <= 20) return 1;
   if (crit <= 40) return 2;
   if (crit <= 60) return 3;
@@ -104,7 +111,13 @@ export type LinhaPerigo = {
 
 type RespostaMin = { answers: Record<string, unknown> };
 
-/** Itens respondidos do grupo, com média e criticidade. */
+/**
+ * Mínimo de respostas válidas para um item ter nota. Abaixo disso a média do
+ * item é a resposta de 1 ou 2 pessoas (pergunta opcional ou deixada em branco).
+ */
+export const MIN_RESPOSTAS_ITEM = 3;
+
+/** Itens respondidos do grupo, com média e criticidade (só com 3+ respostas válidas). */
 export function resultadosDosItens(respostas: RespostaMin[], dims: Dimension[]): ResultadoItem[] {
   const out: ResultadoItem[] = [];
   for (const d of dims) {
@@ -114,7 +127,7 @@ export function resultadosDosItens(respostas: RespostaMin[], dims: Dimension[]):
       const valores = respostas
         .map((r) => Number(r.answers?.[q.id]))
         .filter((v) => Number.isFinite(v) && v >= 1 && v <= 5);
-      if (valores.length === 0) continue;
+      if (valores.length < MIN_RESPOSTAS_ITEM) continue;
       const media = valores.reduce((a, b) => a + b, 0) / valores.length;
       out.push({ item, media, n: valores.length, criticidade: criticidade(media, item.sentido) });
     }
@@ -132,7 +145,6 @@ export function montarLinha(
   const p = (pAjustado && pAjustado >= 1 && pAjustado <= 5 ? pAjustado : pQ) as LinhaPerigo["p"];
   const s = Math.max(...itens.map((i) => i.item.s)) as LinhaPerigo["s"];
   const r = p * s;
-  const comDort = itens.some((i) => ITENS_COM_DORT.has(i.item.indicio));
   return {
     perigo,
     itens,
@@ -144,7 +156,7 @@ export function montarLinha(
     r,
     nivel: nivelDoRisco(r),
     plano: vaiParaPlano(r),
-    agravos: AGRAVOS[perigo] + (comDort ? "; DORT (sobrecarga e ritmo)" : ""),
+    agravos: AGRAVOS[perigo],
   };
 }
 
@@ -161,6 +173,61 @@ export function perigosDoGrupo(
   return [...porPerigo.entries()]
     .map(([perigo, itens]) => montarLinha(perigo, itens, ajustesP[perigo]))
     .sort((a, b) => b.r - a.r || b.criticidade - a.criticidade);
+}
+
+/** Perigos de comportamentos ofensivos: relato tem tratamento sigiloso próprio. */
+export const PERIGOS_OFENSIVOS: readonly Perigo[] = [
+  "Assédio de qualquer natureza no trabalho",
+  "Eventos violentos ou traumáticos",
+];
+
+export function ehPerigoOfensivo(perigo: Perigo): boolean {
+  return PERIGOS_OFENSIVOS.includes(perigo);
+}
+
+/**
+ * Com relato, nenhum GES mostra linha de assédio ou de eventos violentos: a
+ * presença (ou a ausência) dessas linhas num setor indicaria de onde veio o
+ * relato. O relato vai para uma linha única da empresa, sem setor.
+ */
+export function semPerigosOfensivos(linhas: LinhaPerigo[]): LinhaPerigo[] {
+  return linhas.filter((l) => !ehPerigoOfensivo(l.perigo));
+}
+
+/**
+ * Perigos de comportamento ofensivo com relato: ao menos uma pessoa marcou
+ * algo acima da opção de menor risco num item do perigo. A média dilui (1 em
+ * 22 com "Sempre" dá 5%), por isso a regra é por pessoa. Assédio (humilhação,
+ * assédio moral/sexual, discriminação) e eventos violentos (ameaça,
+ * intimidação, agressão) são separados, para não rotular violência como
+ * assédio. Exige 3+ respondentes no perigo; nunca diz quantos nem de onde.
+ */
+export function relatosOfensivos(respostas: RespostaMin[], dims: Dimension[]): Perigo[] {
+  const out: Perigo[] = [];
+  for (const perigo of PERIGOS_OFENSIVOS) {
+    const itens = dims.flatMap((d) =>
+      d.questions
+        .map((q) => ({ q, item: enquadrarItem(d.id, q) }))
+        .filter(({ item }) => item?.perigo === perigo),
+    );
+    if (!itens.length) continue;
+    let respondentes = 0;
+    let relato = false;
+    for (const r of respostas) {
+      const riscos = itens
+        .map(({ q, item }) => {
+          const v = Number(r.answers?.[q.id]);
+          if (!Number.isFinite(v) || v < 1 || v > 5) return null;
+          return item!.sentido === "invertida" ? 6 - v : v;
+        })
+        .filter((v): v is number => v !== null);
+      if (!riscos.length) continue;
+      respondentes += 1;
+      if (riscos.some((v) => v > 1)) relato = true;
+    }
+    if (relato && respondentes >= MIN_RESPOSTAS_ITEM) out.push(perigo);
+  }
+  return out;
 }
 
 /** Criticidade média por domínio (tabela estatística do questionário). */
