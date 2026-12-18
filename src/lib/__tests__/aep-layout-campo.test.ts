@@ -1,0 +1,247 @@
+import { describe, expect, it, vi } from "vitest";
+import * as pdfLoader from "@/lib/pdf-loader";
+import { DIMENSIONS } from "@/lib/copsoq";
+import {
+  formatarCnae,
+  formatarCnpj,
+  gerarRelatorioAEPpdf,
+  type AepPdfOptions,
+} from "@/lib/exports/aep-pdf";
+import { buildAepDataset, gesMapKey } from "@/lib/exports/aep-data";
+import type { Resposta } from "@/lib/storage";
+
+/* Layout enxuto de campo da AEP (NR-01 / NR-17). DADOS FICTÍCIOS. */
+
+type Riscos = Record<string, number | undefined>;
+
+/** risco 1..5 por domínio (padrão 1); `undefined` explícito = não respondeu. */
+function grupo(setor: string, n: number, riscos: Riscos = {}) {
+  return Array.from({ length: n }, (_, j) => {
+    const answers: Record<string, number> = {};
+    for (const d of DIMENSIONS) {
+      const r = d.id in riscos ? riscos[d.id] : 1;
+      if (r) for (const q of d.questions) answers[q.id] = q.reverse ? 6 - r : r;
+    }
+    return {
+      id: `${setor}-${j}`,
+      codigoEmpresa: "FIC",
+      nomeEmpresa: "Empresa Fictícia",
+      setor,
+      cargo: "Operador",
+      answers,
+      criadoEm: "2026-11-10T10:00:00Z",
+      versaoId: "v1",
+    } as unknown as Resposta;
+  });
+}
+
+function montar(rs: Resposta[], empresa: Record<string, unknown> | null = null) {
+  const setores = [...new Set(rs.map((r) => r.setor))];
+  const ges = (s: string) => String(setores.indexOf(s) + 1).padStart(2, "0");
+  return buildAepDataset({
+    empresa: empresa as never,
+    empresaNome: "Empresa Fictícia",
+    setorFiltro: "",
+    campanhaNome: "",
+    responsavelTecnico: "",
+    respostas: rs,
+    agruparPorGes: true,
+    gesPorSetor: Object.fromEntries(setores.map((s) => [gesMapKey("FIC", s), ges(s)])),
+    gesCadastrados: setores.map((s) => ({ codigoEmpresa: "FIC", setor: s, ges: ges(s) })),
+    dimensoes: DIMENSIONS,
+    rascunho: true,
+  });
+}
+
+async function gerar(ds: ReturnType<typeof montar>, opts: AepPdfOptions = {}) {
+  const textos: string[] = [];
+  const tabelas: Array<{ head: string[]; body: string[][] }> = [];
+  const orig = pdfLoader.carregarJsPdf;
+  const spy = vi.spyOn(pdfLoader, "carregarJsPdf").mockImplementation(async () => {
+    const { jsPDF: Real, autoTable } = await orig();
+    class J extends Real {
+      constructor(o?: ConstructorParameters<typeof Real>[0]) {
+        super(o);
+        const t = this.text.bind(this) as (...a: unknown[]) => J;
+        this.text = ((s: string | string[], ...r: unknown[]) => {
+          textos.push(...(Array.isArray(s) ? s : [s]).map(String));
+          return t(s, ...r);
+        }) as unknown as J["text"];
+        this.save = (() => this) as unknown as J["save"];
+      }
+    }
+    const tabela = ((doc: never, o: { head?: string[][]; body?: unknown }) => {
+      tabelas.push({ head: o.head?.[0] ?? [], body: (o.body ?? []) as string[][] });
+      return (autoTable as (d: never, x: unknown) => unknown)(doc, o);
+    }) as unknown as typeof autoTable;
+    return { jsPDF: J as unknown as typeof Real, autoTable: tabela };
+  });
+  try {
+    await gerarRelatorioAEPpdf(ds, { throwOnError: true, ...opts });
+  } finally {
+    spy.mockRestore();
+  }
+  const achar = (cab: string) => tabelas.find((t) => t.head.includes(cab));
+  return {
+    texto: textos.join(" ").replace(/\s+/g, " "),
+    tabelas,
+    estatistica: achar("GES / Setores")!,
+    inventario: achar("(i) P × S / Nível")!,
+    plano: achar("Medidas sugeridas"),
+  };
+}
+
+const base = () => [
+  ...grupo("Costura", 6, { demandas: 4, saude: 3 }),
+  ...grupo("Loja", 4, { demandas: 4, saude: 3 }),
+  ...grupo("Limpeza", 2),
+];
+
+describe("seção 01: CNPJ e CNAE formatados", () => {
+  it("só dígitos ganham máscara; já formatado ou vazio fica como está", () => {
+    expect(formatarCnpj("37791119000130")).toBe("37.791.119/0001-30");
+    expect(formatarCnpj(" 00000000000191 ")).toBe("00.000.000/0001-91");
+    expect(formatarCnpj("00.000.000/0001-00")).toBe("00.000.000/0001-00");
+    expect(formatarCnpj("123")).toBe("123");
+    expect(formatarCnpj(null)).toBe("—");
+    expect(formatarCnae("1412603")).toBe("1412-6/03");
+    expect(formatarCnae("25.39-0-01")).toBe("25.39-0-01");
+    expect(formatarCnae("")).toBe("—");
+  });
+
+  it("no PDF", async () => {
+    const ds = montar(base(), {
+      id: "x",
+      nome: "Fictícia",
+      cnpj: "00000000000191",
+      cnae: "2539001",
+    });
+    const { tabelas } = await gerar(ds);
+    const ident = tabelas.find((t) => t.body.some((l) => l[0] === "CNPJ"))!.body;
+    expect(ident.find((l) => l[0] === "CNPJ")![1]).toBe("00.000.000/0001-91");
+    expect(ident.find((l) => l[0] === "CNAE")![1]).toBe("2539-0/01");
+  });
+});
+
+describe("seção 03: efetivo e indicadores complementares", () => {
+  const ds = montar(base());
+
+  it("coluna Efetivo total: [Preencher] sem cadastro; número quando informado", async () => {
+    const sem = await gerar(ds);
+    const col = sem.estatistica.head.indexOf("Efetivo total");
+    expect(col).toBe(2);
+    expect(sem.estatistica.body.every((l) => l[col] === "[Preencher]")).toBe(true);
+
+    const rotuloCostura = ds.gesInventario.find((g) => /Costura/.test(g.label))!.label;
+    const com = await gerar(ds, { efetivoPorGes: { [rotuloCostura]: 25 } });
+    const costura = com.estatistica.body.find((l) => /Costura/.test(l[0]))!;
+    expect(costura[col]).toBe("25");
+    // Nº de respostas continua na própria coluna, separado do efetivo.
+    expect(costura[col + 1]).toBe("6");
+  });
+
+  it("indicadores descritivos ficam fora da tabela de risco, numa linha própria", async () => {
+    const { texto, estatistica } = await gerar(ds);
+    expect(texto).toMatch(
+      /Indicadores complementares \(descritivos, empresa toda; não entram no cálculo de risco\): Saúde e bem-estar: criticidade \d+%/,
+    );
+    expect(estatistica.head.join(" ")).not.toMatch(/Saúde/);
+  });
+
+  it("sem 3+ respostas não há indicador", async () => {
+    const { texto } = await gerar(montar(grupo("Costura", 2, { saude: 3 })));
+    expect(texto).not.toContain("Indicadores complementares");
+  });
+});
+
+describe("seção 05: os 9 itens da NR-01 em colunas próprias", () => {
+  const ds = montar(base());
+
+  it("cabeçalho com as 8 colunas, na ordem", async () => {
+    const { inventario } = await gerar(ds);
+    expect(inventario.head).toEqual([
+      "(e) GES / Setor",
+      "(a)(b) Processo, ambiente e atividade real",
+      "(c)(h) Perigo (Guia MTE) e fonte / indício",
+      "(d) Possíveis agravos",
+      "(e) Expostos",
+      "(f) Medidas existentes",
+      "(g) Exposição (dur. / freq. / intens.)",
+      "(i) P × S / Nível",
+    ]);
+  });
+
+  it("campos de campo com marcador; expostos = efetivo, nunca nº de respostas", async () => {
+    const { inventario } = await gerar(ds);
+    const costura = inventario.body.find((l) => /Costura/.test(l[0]))!;
+    expect(costura[1]).toBe("[Descrever em campo]");
+    expect(costura[4]).toBe("total: [X]");
+    expect(costura[5]).toBe('[Informar controles ou "Nenhuma"]');
+    expect(costura[6]).toBe("[Confirmar em campo]");
+    expect(costura[7]).toMatch(/P\d × S\d = \d+/);
+    // GES com menos de 3 respostas: sem nota e sem contagem.
+    const limpeza = inventario.body.find((l) => /Limpeza/.test(l[0]))!;
+    expect(limpeza[4]).toBe("total: [X]");
+    expect(limpeza.join(" ")).not.toMatch(/P\d × S\d|\d+%|\b2 (respostas|pessoas)/);
+    expect(limpeza[7]).toBe("Avaliar em campo (sigilo)");
+
+    const rotulo = ds.gesInventario.find((g) => /Limpeza/.test(g.label))!.label;
+    const com = await gerar(ds, { efetivoPorGes: { [rotulo]: 7 } });
+    expect(com.inventario.body.find((l) => /Limpeza/.test(l[0]))![4]).toBe("total: 7");
+  });
+
+  it("nota de DORT e demais áreas da NR-17 abaixo da tabela", async () => {
+    const { texto } = await gerar(ds);
+    expect(texto).toContain(
+      "O potencial físico de DORT e as demais áreas da NR-17 (mobiliário, cargas, máquinas/ferramentas e conforto ambiental) devem ser avaliados na parte física da NR-17 no PGR.",
+    );
+  });
+
+  it("sigilo mantido: com relato, Ofensivos = sigilo e uma linha da empresa, sem número de expostos (uma linha por perigo relatado)", async () => {
+    const comRelato = montar([...base(), ...grupo("Costura", 1, { ofensivos: 5 })]);
+    expect(comRelato.relatoOfensivo).toBe(true);
+    const { estatistica, inventario } = await gerar(comRelato);
+    const col = estatistica.head.indexOf("Ofensivos");
+    expect(estatistica.body.every((l) => l[col] === "sigilo")).toBe(true);
+    const relato = inventario.body.filter((l) => /Todos os setores/.test(l[0]));
+    // Uma linha por perigo relatado (assédio e eventos violentos), nunca por GES.
+    expect(relato.map((l) => l[2].split("\n")[0]).sort()).toEqual(
+      [...comRelato.relatosOfensivos].sort(),
+    );
+    for (const l of relato) expect(l[4]).toBe("Todos os trabalhadores");
+  });
+});
+
+describe("seção 06: acompanhamento e aferição separados", () => {
+  it("duas colunas explícitas, sem 'Como conferir'", async () => {
+    const { plano } = await gerar(montar(base()));
+    expect(plano!.head.slice(-3)).toEqual([
+      "Responsável",
+      "Acompanhamento",
+      "Aferição de eficácia",
+    ]);
+    expect(plano!.head).not.toContain("Como conferir");
+    for (const l of plano!.body)
+      expect(l.slice(-3)).toEqual(Array(3).fill("A definir com a empresa"));
+  });
+
+  it("domínio não medido gera lembrete de verificação em campo", async () => {
+    const ds = montar([
+      ...grupo("Costura", 6, { demandas: undefined, organizacao: 4 }),
+      ...grupo("Loja", 4, { demandas: undefined, organizacao: 4 }),
+    ]);
+    const { texto } = await gerar(ds);
+    expect(texto).toMatch(
+      /Lembrete: .*Demandas.* não foi medido nesta coleta\. Verificar esse\(s\) domínio\(s\) em campo/i,
+    );
+  });
+});
+
+describe("seção 07: local e data", () => {
+  it("linha acima das assinaturas", async () => {
+    const { texto } = await gerar(montar(base()));
+    const i = texto.indexOf("Local e data: ________________________, ____/____/20__");
+    expect(i).toBeGreaterThan(texto.indexOf("ENCERRAMENTO, ASSINATURAS E GUARDA"));
+    expect(i).toBeLessThan(texto.indexOf("Responsável técnico — elaboração"));
+  });
+});
