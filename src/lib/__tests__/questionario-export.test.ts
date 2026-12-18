@@ -15,8 +15,22 @@ const versoes: VersaoExport[] = [
 ];
 
 const dims: DimensaoExport[] = [
-  { id: "d-org", slug: "organizacao", titulo: "Organização", ordem: 2, ativo: true, versao_id: "v1" },
-  { id: "d-dem", slug: "demandas", titulo: "Exigências laborais", ordem: 1, ativo: true, versao_id: null },
+  {
+    id: "d-org",
+    slug: "organizacao",
+    titulo: "Organização",
+    ordem: 2,
+    ativo: true,
+    versao_id: "v1",
+  },
+  {
+    id: "d-dem",
+    slug: "demandas",
+    titulo: "Exigências laborais",
+    ordem: 1,
+    ativo: true,
+    versao_id: null,
+  },
 ];
 
 const pergs: PerguntaExport[] = [
@@ -51,20 +65,23 @@ describe("exportação de perguntas do questionário", () => {
   it("ordena dimensões e perguntas e resolve escala padrão e personalizada", () => {
     const linhas = montarLinhasQuestionario(dims, pergs, opcs, versoes);
     expect(linhas).toHaveLength(2);
+    // Versão em uso primeiro; bloco sem versão por último, fora do link.
     expect(linhas[0]).toMatchObject({
+      versao: "interno-v1 (vigente)",
+      emUso: true,
+      codigo: "o1",
+      escalaTipo: "Grau / Intensidade",
+      invertida: true,
+    });
+    expect(linhas[0].opcoesTexto).toContain("5=Em grande medida");
+    expect(linhas[1]).toMatchObject({
       versao: "Sem versão",
+      emUso: false,
       codigo: "d1",
       escalaTipo: "Personalizada",
       opcoesTexto: "5=Sempre | 1=Nunca",
       invertida: false,
     });
-    expect(linhas[1]).toMatchObject({
-      versao: "interno-v1 (vigente)",
-      codigo: "o1",
-      escalaTipo: "Grau / Intensidade",
-      invertida: true,
-    });
-    expect(linhas[1].opcoesTexto).toContain("5=Em grande medida");
   });
 
   it("gera CSV com BOM UTF-8 e escape de ponto-e-vírgula", () => {

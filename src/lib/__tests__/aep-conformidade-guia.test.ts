@@ -12,7 +12,6 @@ import {
   gesMapKey,
   MARCA_PROVISORIA,
   MTE_MAPA,
-  NAO_CONTEMPLADO,
   textoClassificacaoProvisoria,
 } from "@/lib/exports/aep-data";
 import type { Resposta } from "@/lib/storage";
@@ -121,6 +120,13 @@ describe("conteúdo mínimo do inventário (1.5.7.3.2)", () => {
     expect(sit.g).toBe("Pendente"); // caracterização da exposição
     expect(sit.f).toBe("Pendente"); // sem controles informados
     expect(sit.i).toBe("Provisório"); // classificação provisória
+    expect(sit.e).toBe("Parcial"); // falta o total de trabalhadores por GES
+    expect(sit.h).toBe("Parcial"); // só psicossocial, não é a ergonomia toda
+    const comTotal = conteudoMinimoInventario({
+      temControlesInformados: false,
+      temTotalPorGes: true,
+    });
+    expect(comTotal.find((i) => i.item === "e")!.situacao).toBe("Atendido");
   });
 
   it("controles informados pela empresa tornam o item f parcial, não atendido", () => {
@@ -167,18 +173,25 @@ describe("PDF do AEP conforme o Guia MTE", () => {
   it("traz classificação provisória, conteúdo mínimo e base normativa correta", async () => {
     const t = await textoDoPdf();
     expect(t).toContain("INVENTÁRIO PRELIMINAR DE RISCOS E SUBSÍDIOS AO PGR");
-    expect(t).toContain("P4 × S4 = 16 — INTOLERÁVEL");
-    expect(t).toContain("PROVISÓRIA — confirmar em campo.");
-    expect(t).toContain("Conteúdo mínimo do inventário de riscos (NR-01, subitem 1.5.7.3.2)");
+    expect(t).toContain("P4 × S4 = 16 INTOLERÁVEL");
+    expect(t).toContain("Toda classificação abaixo é PROVISÓRIA");
+    // Só o exigido: plano com responsável e acompanhamento (NR-01, 1.5.5.2.2).
+    expect(t).toContain("Responsável");
+    expect(t).toContain("Como conferir");
     expect(t).toContain("PLANO DE AÇÃO PRELIMINAR");
-    expect(t).toContain("(provisória)");
-    expect(t).toContain("Portaria MTE nº 1.419, de 27 de agosto de 2024");
-    expect(t).toContain(NAO_CONTEMPLADO);
+    expect(t).toContain("Portaria MTE nº 1.419/2024");
+    // Fator do Guia sem pergunta no instrumento é citado pelo nome.
+    expect(t).toContain("Fatores do Guia MTE sem pergunta respondida nesta coleta");
+    expect(t).toContain("Trabalho remoto e isolado");
+    expect(t).toContain("revista em até 2 anos");
+    expect(t).not.toContain("ciclo anual");
+    // Relatório enxuto: sem sumário, ranking repetido e anexos I e II.
+    expect(t).not.toMatch(/SUMÁRIO|INTRODUÇÃO|RESULTADO DA AVALIAÇÃO|CONCLUSÕES E RECOMENDAÇÕES PRELIMINARES|Anexo I/);
     // Citação sem fonte verificável e coluna que repetia o nº de respostas.
     expect(t).not.toContain("Manual MTE 2026");
     expect(t).not.toContain("Nº Trab.");
     // GES < 3 respostas continua sem P, S ou P×S.
-    expect(t).toContain("Sem P, S ou escore quantitativo atribuído.");
+    expect(t).toContain("Avaliar em campo (sem P × S)");
   });
 });
 

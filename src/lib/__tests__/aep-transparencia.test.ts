@@ -433,15 +433,15 @@ describe("revisão técnica dez/2026: auditoria de P, sigilo de GES < 3 e supres
       expect(conteudoNormalizado).not.toContain("FuncaoUnicaSigilosa (3)");
       expect(conteudoNormalizado).toContain("Demais funções — omitidas por sigilo");
       expect(conteudoNormalizado).toContain(
-        "Subgrupos de funções com até 3 respostas válidas individualmente",
+        "Funções e quantidades com até 3 respostas são omitidas por sigilo.",
       );
-      expect(conteudoNormalizado).toContain("Controles existentes: verificação pendente em campo.");
+      expect(conteudoNormalizado).toContain("A verificar em campo");
       // Decisão do responsável técnico (dez/2026): o AEP traz classificação
       // P × S PROVISÓRIA (NR-01, 1.5.7.3.2 "i"), marcada para confirmação em campo.
-      expect(conteudoNormalizado).toContain("P4 × S4 = 16 — INTOLERÁVEL");
-      expect(conteudoNormalizado).toContain("PROVISÓRIA — confirmar em campo.");
+      expect(conteudoNormalizado).toContain("P4 × S4 = 16 INTOLERÁVEL");
+      expect(conteudoNormalizado).toContain("Toda classificação abaixo é PROVISÓRIA");
       // GES < 3 respostas continua sem P, S ou P×S.
-      expect(conteudoNormalizado).toContain("Sem P, S ou escore quantitativo atribuído.");
+      expect(conteudoNormalizado).toContain("Avaliar em campo (sem P × S)");
       expect(conteudoNormalizado).not.toContain("Data: ____");
       expect(savedFiles).toHaveLength(1);
     } finally {

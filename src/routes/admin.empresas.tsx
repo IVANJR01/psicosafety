@@ -58,6 +58,9 @@ import { toast } from "sonner";
 import { PageHeader } from "@/components/admin/PageHeader";
 import { EmptyState } from "@/components/admin/EmptyState";
 import { buildQuestionarioUrl } from "@/lib/public-origin";
+import { contarRespostasEmpresa } from "@/lib/protecao-respostas.functions";
+import { bloqueioExclusaoEmpresa } from "@/lib/protecao-respostas";
+import { supabase } from "@/integrations/supabase/client";
 
 export const Route = createFileRoute("/admin/empresas")({
   head: () => ({
@@ -93,27 +96,30 @@ function Empresas() {
     toast.success("Link copiado!");
   };
 
-  // Excluir a empresa apaga em cascata TODAS as respostas, campanhas e
-  // setores dela (FK ON DELETE CASCADE). O aviso antigo dizia o contrário.
+  // Excluir a empresa apaga as respostas dela no banco (ON DELETE CASCADE).
+  // Só segue se o servidor confirmar que não há nenhuma; em caso de erro, não exclui.
   const remove = async (codigo: string) => {
-    const emp = empresas.find((e) => e.codigo === codigo);
-    const nome = emp?.nome ?? codigo;
-    const digitado = window.prompt(
-      `ATENÇÃO: excluir "${nome}" apaga definitivamente TODAS as respostas, campanhas e setores desta empresa. ` +
-        `Não é possível desfazer.\n\nPara confirmar, digite o código da empresa: ${codigo}`,
-    );
-    if (digitado == null) return;
-    if (digitado.trim().toUpperCase() !== codigo.toUpperCase()) {
-      toast.error("Código não confere. Nada foi excluído.");
-      return;
-    }
     try {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+      const { total } = await contarRespostasEmpresa({
+        data: { codigo },
+        headers: { Authorization: `Bearer ${session?.access_token ?? ""}` },
+      });
+      const bloqueio = bloqueioExclusaoEmpresa(total);
+      if (bloqueio) {
+        toast.error(bloqueio, { duration: 10000 });
+        return;
+      }
+      if (!confirm("Excluir esta empresa? Ela não tem respostas. Esta ação não pode ser desfeita."))
+        return;
       await deleteEmpresa(codigo);
-      toast.success(`Empresa "${nome}" excluída.`);
-    } catch (err: any) {
-      toast.error(`Não foi possível excluir: ${err?.message ?? "erro desconhecido"}`);
-    } finally {
-      refresh();
+      toast.success("Empresa excluída");
+      await refresh();
+    } catch (err) {
+      console.error("Exclusão de empresa cancelada", err);
+      toast.error("Não foi possível conferir as respostas. Nada foi excluído.");
     }
   };
 
