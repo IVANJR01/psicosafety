@@ -936,8 +936,8 @@ export function conteudoMinimoInventario(opts: {
     {
       item: "e",
       conteudo: "Grupos de trabalhadores expostos",
-      situacao: "Atendido",
-      onde: "GES nas seções 05 e 09.",
+      situacao: "Parcial",
+      onde: "GES nas seções 05 e 09. Informar quantos trabalhadores estão expostos em cada GES (efetivo; pode ser 1) — Manual GRO/PGR do MTE, item 13.3.",
     },
     {
       item: "f",
@@ -1219,6 +1219,12 @@ export type AepDataset = {
   fundamentacaoSeveridade: FundamentacaoSeveridade[];
   setores: LinhaSetorAep[];
   top10: LinhaFator[];
+  /**
+   * Há GES com menos de 3 respostas sem grupo para somar. Os totais da empresa
+   * (fatores gerais, contagens) já o excluem, e o PDF omite o total de
+   * respondentes para não permitir a reconstrução por diferença.
+   */
+  temGesIsolado?: boolean;
   setorMaisCritico?: LinhaSetorAep;
   contagemNiveis: Record<NivelRisco, number>;
   imp: {
@@ -1398,29 +1404,31 @@ export function buildAepDataset(opts: {
     throw err;
   }
 
-  // Fatores gerais
-  const fatoresGerais: LinhaFator[] = dims.map((d) => {
-    const scores = respostas
-      .map((r) => dimensionRiskScoreOuNulo(d, r.answers))
-      .filter((v): v is number => v !== null);
-    const scorePct = scores.length
-      ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length)
-      : 0;
-    const prob = probabilidadeFromPct(scorePct);
-    const sev = severidadeDaDimensao(d.id);
-    const enq = enquadramentoDaDimensao(d);
-    return {
-      dim: d,
-      scorePct,
-      prob,
-      sev: sev ?? 0,
-      pendente: sev === null || "motivo" in enq,
-      semEnquadramento: "motivo" in enq ? enq.motivo : null,
-      n: scores.length,
-      risco: classificarRisco(prob, sev ?? 0),
-      classifPsico: classifPsicoFromPct(scorePct),
-    };
-  });
+  // Fatores gerais — calculados depois do agrupamento (ver abaixo), sobre
+  // as respostas que podem ser publicadas.
+  const calcularFatoresGerais = (base: Resposta[]): LinhaFator[] =>
+    dims.map((d) => {
+      const scores = base
+        .map((r) => dimensionRiskScoreOuNulo(d, r.answers))
+        .filter((v): v is number => v !== null);
+      const scorePct = scores.length
+        ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length)
+        : 0;
+      const prob = probabilidadeFromPct(scorePct);
+      const sev = severidadeDaDimensao(d.id);
+      const enq = enquadramentoDaDimensao(d);
+      return {
+        dim: d,
+        scorePct,
+        prob,
+        sev: sev ?? 0,
+        pendente: sev === null || "motivo" in enq,
+        semEnquadramento: "motivo" in enq ? enq.motivo : null,
+        n: scores.length,
+        risco: classificarRisco(prob, sev ?? 0),
+        classifPsico: classifPsicoFromPct(scorePct),
+      };
+    });
 
   // Mapa de setores cadastrados por GES formatado (exibir o GES com TODOS os
   // setores vinculados — o agrupamento é por GES, não por setor isolado).
@@ -1493,6 +1501,16 @@ export function buildAepDataset(opts: {
       gruposDemais.push(lista);
     }
   });
+
+  // GES pequeno que não teve com quem somar: o resultado dele não pode
+  // entrar nos totais da empresa, senão o total menos os GES publicados
+  // revela o grupo por subtração (Guia MTE, p. 10; Manual GRO/PGR, 17.1.1).
+  const isoladas = descritores.filter(
+    (d) => gesAvaliacaoQualitativa(d.b.items.length) && !agrupaveis.has(d),
+  );
+  const foraDoConsolidado = new Set<Resposta>(isoladas.flatMap((d) => d.b.items));
+  const respostasConsolidado = respostas.filter((r) => !foraDoConsolidado.has(r));
+  const fatoresGerais = calcularFatoresGerais(respostasConsolidado);
 
   const setores: LinhaSetorAep[] = [];
   const montarLinha = (
@@ -1600,9 +1618,11 @@ export function buildAepDataset(opts: {
   });
 
   // Top 10 fatores (combina geral + por setor para obter mais críticos)
+  // Grupos com menos de 3 respostas não entram em ranking nem contagem.
+  const setoresPublicaveis = setores.filter((s) => !gesAvaliacaoQualitativa(s.n));
   const todos: LinhaFator[] = [
     ...fatoresGerais,
-    ...setores.flatMap((s) =>
+    ...setoresPublicaveis.flatMap((s) =>
       s.fatores.map((f) => ({ ...f, dim: { ...f.dim, title: `${f.dim.title} — ${s.label}` } })),
     ),
   ].filter(classificavel);
@@ -1614,7 +1634,7 @@ export function buildAepDataset(opts: {
   fatoresGerais.forEach((f) => {
     if (classificavel(f)) contagem[f.risco.nivel] += 1;
   });
-  setores.forEach((s) =>
+  setoresPublicaveis.forEach((s) =>
     s.fatores.forEach((f) => {
       if (classificavel(f)) contagem[f.risco.nivel] += 1;
     }),
@@ -1731,12 +1751,13 @@ export function buildAepDataset(opts: {
     },
     rascunho: opts.rascunho ?? false,
     fatoresGerais,
-    indicadoresComplementares: indicadoresComplementaresDoQuestionario(dims, respostas),
+    indicadoresComplementares: indicadoresComplementaresDoQuestionario(dims, respostasConsolidado),
     dominiosNaoContemplados: dominiosNaoContemplados(dims),
     fundamentacaoSeveridade: fundamentacaoSeveridade(dims),
     setores,
     top10,
-    setorMaisCritico: setores
+    temGesIsolado: isoladas.length > 0,
+    setorMaisCritico: setoresPublicaveis
       .filter((x) => x.riscoMaior)
       .sort((a, b) => b.riscoMaior!.valor - a.riscoMaior!.valor)[0],
     contagemNiveis: contagem,

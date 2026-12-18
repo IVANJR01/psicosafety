@@ -39,6 +39,7 @@ import {
   NOTA_SEPARACAO_P_S,
   NOTA_DORT,
 } from "./aep-data";
+import { nivel4From5 } from "./aep-data";
 import { ESCALA_SEVERIDADE, faixasProbabilidade } from "@/lib/risco-matriz";
 
 async function urlToDataUrl(url: string): Promise<string> {
@@ -458,7 +459,11 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
     const totSem = data.gesSemAvaliacao.length;
     const tt = data.totaisTrabalhadores ?? {};
     const trabCad = tt.cadastrados ?? (e as any)?.num_trabalhadores ?? "—";
-    const trabAbr = tt.abrangidos ?? data.totalRespostas;
+    const trabAbr =
+      tt.abrangidos ??
+      (temGesSigiloP2
+        ? "Omitido para preservação do sigilo de grupos < 3 resp."
+        : data.totalRespostas);
 
     const linhasEmpresa: any[] = [
       ["Razão Social", (e as any)?.razao_social ?? e?.nome ?? data.empresaNome],
@@ -591,7 +596,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
       if (ctx.setoresEscopo.length > 0) {
         paragraph(`Setores/GES reavaliados: ${ctx.setoresEscopo.join("; ")}`);
       }
-      paragraph(`Respostas válidas da reavaliação: ${ctx.respostasValidas}`);
+      if (!temGesSigiloP2) paragraph(`Respostas válidas da reavaliação: ${ctx.respostasValidas}`);
       callout(
         "Diferenças entre a avaliação original e a reavaliação podem ocorrer em razão do recorte " +
           "de respondentes, do período da coleta, de mudanças organizacionais, da adesão dos " +
@@ -611,11 +616,11 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
     // Questionário próprio, estruturado sobre os domínios do COPSOQ III — não é a
     // versão validada do COPSOQ III nem do COPSOQBR (ver nota em copsoq.ts).
     bullets([
-      `Coleta: questionário psicossocial próprio (${DIMENSIONS.reduce((n, d) => n + d.questions.length, 0)} itens), estruturado sobre os domínios do COPSOQ III (não é a versão validada), com respostas anônimas e tratamento coletivo.`,
+      `Coleta: questionário psicossocial próprio (${data.fatoresGerais.reduce((n, f) => n + f.dim.questions.length, 0) || DIMENSIONS.reduce((n, d) => n + d.questions.length, 0)} itens), estruturado sobre os domínios do COPSOQ III (não é a versão validada), com respostas anônimas e tratamento coletivo. Por não ser instrumento validado, é usado como triagem: a avaliação se consolida de forma qualitativa e participativa em campo, com a participação dos trabalhadores (Manual GRO/PGR do MTE, item 17.1.1; NR-17, subitem 17.3.8).`,
       "Resultado do questionário: percentual de criticidade por domínio e Classificação Psicossocial (0–49% BAIXO · 50–79% MÉDIO · 80–100% ALTO), que descreve a percepção coletiva e não é nível de risco.",
-      "Enquadramento: cada domínio só gera perigo quando corresponde tecnicamente a um dos fatores do Guia MTE (Anexo I). Saúde e bem-estar é apenas descritivo.",
+      "Enquadramento: cada domínio só gera perigo quando corresponde tecnicamente a um dos fatores do Guia MTE (Anexo I). Saúde e bem-estar é apenas descritivo: a avaliação verifica as condições de trabalho, não sintomas individuais (Manual GRO/PGR do MTE, item 17.2).",
       "Nível de risco: matriz P × S 5×5 (seção 08). P vem da triagem do percentual e S da consequência potencial indicada no Guia. A classificação é PROVISÓRIA (seção 09) até o responsável técnico confirmá-la em campo, considerando a atividade real e os controles existentes (NR-01, subitem 1.5.4.4.5.3).",
-      'Sigilo: GES com menos de 3 respostas são somados no grupo "Demais setores agrupados", para que todos tenham resultado sem identificar ninguém (Guia MTE, p. 10).',
+      'Sigilo: GES com menos de 3 respostas são somados no grupo "Demais setores agrupados", para que todos tenham resultado sem identificar ninguém (Guia MTE, p. 10). Um GES pequeno que não tem com quem somar fica sem resultado próprio e fora dos totais da empresa.',
     ]);
 
     // ---- Fatores lançados no Inventário / Plano por GES ----
@@ -1198,21 +1203,37 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
     });
     y = (doc as any).lastAutoTable.finalY + 8;
 
-    ensure(110);
-    subTitle("Métodos de Controle e Ação");
+    ensure(150);
+    // Critério de classificação e tomada de decisão (NR-01, subitem
+    // 1.5.4.4.2.2; Manual GRO/PGR do MTE, Quadro 10): nível, ação,
+    // prioridade e prazo máximo — os mesmos usados no Plano de Ação (seção 10).
+    subTitle("Critérios de Classificação e Tomada de Decisão");
+    const CRITERIO_ACAO: Record<Nivel5, string> = {
+      INTOLERÁVEL: "Ação imediata ou interrupção da atividade",
+      SUBSTANCIAL: "Controle necessário",
+      MODERADO: "Controle adicional",
+      TOLERÁVEL: "Monitoramento",
+      TRIVIAL: "Nenhuma ação adicional; manter os controles",
+    };
+    const niveisCriterio: Nivel5[] = [
+      "INTOLERÁVEL",
+      "SUBSTANCIAL",
+      "MODERADO",
+      "TOLERÁVEL",
+      "TRIVIAL",
+    ];
     autoTable(doc, {
       startY: y,
-      head: [["Nível de Risco", "Controle"]],
-      body: [
-        ["INTOLERÁVEL", "ações imediatas"],
-        ["SUBSTANCIAL", "controle necessário"],
-        ["MODERADO", "controle adicional"],
-        ["TOLERÁVEL", "monitoramento"],
-        ["TRIVIAL", "nenhuma ação"],
-      ],
+      head: [["Nível de Risco", "Ação", "Prioridade", "Prazo máximo"]],
+      body: niveisCriterio.map((n5) => [
+        n5,
+        CRITERIO_ACAO[n5],
+        NIVEL_PRIORIDADE[nivel4From5(n5)],
+        NIVEL_PRAZO[nivel4From5(n5)],
+      ]),
       headStyles: { fillColor: ACCENT, textColor: 255, fontSize: 8.5 },
       styles: { fontSize: 8, cellPadding: 2.5 },
-      columnStyles: { 0: { fontStyle: "bold", cellWidth: 160 } },
+      columnStyles: { 0: { fontStyle: "bold", cellWidth: 95 } },
       rowPageBreak: "avoid",
       pageBreak: "avoid",
       didParseCell: (h) => {
@@ -1231,7 +1252,14 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
       },
       margin: { left: margin, right: margin },
     });
-    y = (doc as any).lastAutoTable.finalY + 18;
+    y = (doc as any).lastAutoTable.finalY + 6;
+    paragraph(
+      "Entre riscos da mesma classificação, o maior número de trabalhadores expostos antecipa o prazo " +
+        "(NR-01, subitem 1.5.5.2.1.1). O descumprimento de requisito específico de NR eleva P à gradação " +
+        "máxima (NR-01, subitem 1.5.4.4.5.1).",
+      8,
+    );
+    y += 6;
 
     // ============== 09. INVENTÁRIO DE RISCOS OCUPACIONAIS PARA O PGR ==============
     // Renderizado em página própria em PAISAGEM — título, intro e tabela
@@ -1712,7 +1740,9 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
           ? `${setores.slice(0, -1).join(", ")} e ${setores[setores.length - 1]}`
           : (setores[0] ?? "GES selecionados");
       callout(
-        `A empresa ${data.empresaNome} teve ${data.totalRespostas} respostas válidas nesta Reavaliação Setorial Complementar, ` +
+        (temGesSigiloP2
+          ? `A empresa ${data.empresaNome} concluiu a Reavaliação Setorial Complementar (totais omitidos por sigilo de grupos < 3 resp.), `
+          : `A empresa ${data.empresaNome} teve ${data.totalRespostas} respostas válidas nesta Reavaliação Setorial Complementar, `) +
           `distribuídas nos GES selecionados: ${setoresTxt}. A presente AEP representa exclusivamente o recorte da ` +
           `reavaliação setorial, não substituindo a avaliação geral anterior da empresa.`,
         NIVEL_COR[nivelGeral],
@@ -1735,7 +1765,9 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
     } else {
       callout(
         `A empresa ${data.empresaNome} possui ${totalCad} GES cadastrados. ` +
-          `Nesta avaliação foram obtidas ${data.totalRespostas} respostas válidas em ${totalAva} GES avaliados. ` +
+          (temGesSigiloP2
+            ? `Nesta avaliação foram avaliados ${totalAva} GES (totais omitidos por sigilo de grupos < 3 resp.). `
+            : `Nesta avaliação foram obtidas ${data.totalRespostas} respostas válidas em ${totalAva} GES avaliados. `) +
           (totalSem > 0
             ? `Os ${totalSem} GES sem respostas foram mantidos no relatório como cadastrados, ` +
               `porém não compõem o cálculo de risco psicossocial deste ciclo.`
@@ -1971,6 +2003,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
         "NR-01 — Disposições Gerais e Gerenciamento de Riscos Ocupacionais (GRO/PGR), com a redação da Portaria MTE nº 1.419, de 27 de agosto de 2024.",
         "NR-17 — Ergonomia.",
         "Guia de informações sobre os Fatores de Riscos Psicossociais Relacionados ao Trabalho — MTE, Brasília, 2025.",
+        "Manual de interpretação e aplicação do capítulo 1.5 da NR-01 — Gerenciamento de Riscos Ocupacionais (GRO) — MTE.",
         "Lei nº 14.457/2022 — CIPA e prevenção do assédio.",
         "COPSOQ III — Copenhagen Psychosocial Questionnaire: referência para os domínios do questionário aplicado (os itens são próprios).",
       ]);
