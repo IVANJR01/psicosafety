@@ -933,14 +933,32 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
     // GES < 3 respostas direcionados à avaliação qualitativa (sem expor escores/funções).
     const setoresPequenosInv = data.setores.filter((s) => gesAvaliacaoQualitativa(s.n));
     const temGruposPequenosInv = setoresPequenosInv.length > 0;
+    // A nota de comportamentos ofensivos vem do questionário, como a dos outros
+    // fatores, mas só no total da empresa: por setor indicaria de onde veio o
+    // relato. A média dilui um relato isolado, então a verificação vai junto.
+    const geralOfensivos = data.fatoresGerais.find(
+      (f) =>
+        f.n >= 3 && mteParaDimensao(f.dim).perigo === "Assédio de qualquer natureza no trabalho",
+    );
+    const cOf = geralOfensivos ? classificacaoProvisoria(geralOfensivos) : null;
+    const notaOfensivosGeral =
+      geralOfensivos && cOf
+        ? {
+            pct: Math.round(geralOfensivos.scorePct),
+            classe: `P${cOf.p} × S${cOf.s} = ${cOf.valor}\n${cOf.faixa}`,
+          }
+        : null;
     if (data.relatoOfensivo) {
       invBody.push([
         VERIFICACAO_OFENSIVOS,
         "Assédio de qualquer natureza no trabalho",
-        "Houve relato no questionário",
+        notaOfensivosGeral
+          ? `Nota geral do questionário: ${notaOfensivosGeral.pct}%. Houve relato.`
+          : "Houve relato no questionário",
         "Transtorno mental",
         CONTROLE_PADRAO,
-        "VERIFICAÇÃO SIGILOSA\nSem tentar identificar quem respondeu",
+        (notaOfensivosGeral ? `${notaOfensivosGeral.classe}\n` : "") +
+          "+ VERIFICAÇÃO SIGILOSA do relato",
       ]);
     }
     if (data.setores.length > 0) {

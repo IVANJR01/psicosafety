@@ -158,6 +158,11 @@ describe("relato de comportamento ofensivo", () => {
       expect(linhas[0].join(" ")).not.toMatch(/Costura|Loja|Limpeza|\d+ (pessoa|resposta)/);
     }
     expect(plano[0][1]).toBe(ASSEDIO); // primeira do plano
+    // A nota do questionário aparece, mas só a geral da empresa.
+    const inv = inventario.find((l) => l[1] === ASSEDIO)!;
+    expect(inv[2]).toMatch(/Nota geral do questionário: \d+%/);
+    expect(inv[5]).toMatch(/P\d × S4 = \d+/);
+    expect(inv[5]).toContain("VERIFICAÇÃO SIGILOSA");
   });
 
   it("sem nenhum relato, ou com menos de 3 respondentes, não gera verificação", () => {
