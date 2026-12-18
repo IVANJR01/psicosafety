@@ -196,6 +196,14 @@ describe("PDF do AEP conforme o Guia MTE", () => {
     // Capa sem período nem versão; GES < 3 sem nota.
     expect(t.slice(0, t.indexOf("01 IDENTIFICAÇÃO"))).not.toMatch(/Coleta|Questionário:/);
     expect(t).toContain("Avaliar em campo (sigilo)");
+    // Matriz em ordem crescente de S em cada linha; legenda de S separada.
+    expect(t).toContain("P3 — Possível 3 6 9 12 15");
+    expect(t).toContain("P2 — Pouco provável 2 4 6 8 10");
+    expect(t).toContain("P1 — Rara 1 2 3 4 5");
+    expect(t).toContain(
+      "S: 3 = estresse ocupacional; 4 = transtornos psicológicos / DORT; 5 = adoecimento ou lesão grave.",
+    );
+    expect(t).toContain("(5 - média) / 4 × 100");
   });
 });
 
