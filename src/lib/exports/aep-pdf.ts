@@ -9,7 +9,6 @@
 import { carregarJsPdf } from "@/lib/pdf-loader";
 import { toast } from "sonner";
 import { NOTA_MEDIDAS_COLETIVAS, getRecomendacoesPorFaixa } from "@/lib/recomendacoes";
-import { DIMENSIONS } from "@/lib/copsoq";
 import { textoContagemRelatorio } from "@/lib/versoes-respostas";
 import {
   type AepDataset,
@@ -23,21 +22,17 @@ import {
   NIVEL5_FAIXA,
   mteParaDim,
   mteParaDimensao,
-  ITENS_INTERFACE_SOBRECARGA,
   MTE_MAPA,
   assertAgrupamentoGesAplicado,
   gesAvaliacaoQualitativa,
   suprimirSubgruposFuncoes,
-  notaAmostraReduzida,
   rotuloProbabilidade,
   classificacaoProvisoria,
   ROTULO_DEMAIS_SETORES,
-  conteudoMinimoInventario,
   dominiosDoInstrumentoPorFator,
-  NAO_CONTEMPLADO,
   textoClassificacaoProvisoria,
-  NOTA_SEPARACAO_P_S,
-  NOTA_DORT,
+  linhasInventarioDoGes,
+  dominiosNaoMedidos,
 } from "./aep-data";
 import { ESCALA_SEVERIDADE, faixasProbabilidade } from "@/lib/risco-matriz";
 
@@ -193,10 +188,6 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
     };
 
     let secCount = 0;
-    // Página de cada seção (para o sumário) e posição das linhas do sumário.
-    const paginaDaSecao: Record<number, number> = {};
-    const linhasSumarioY: number[] = [];
-    let paginaSumario = 0;
     const sectionTitle = (titulo: string, opts?: { samePageIfFits?: number }) => {
       step(`seção: ${titulo}`);
 
@@ -210,7 +201,6 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
         }
       }
       secCount += 1;
-      paginaDaSecao[secCount] = doc.getNumberOfPages();
       const num = String(secCount).padStart(2, "0");
       fillRgb(ACCENT);
       doc.roundedRect(margin, y, 38, 28, 4, 4, "F");
@@ -341,7 +331,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
 
       // Sem bloco de identificação no pé. CNPJ, responsável técnico, formação,
       // registro, cargo e as datas são a seção 01 (Dados da Empresa), na página
-      // seguinte; a base normativa está no rodapé de toda página e no Anexo III.
+      // seguinte; a base normativa está no rodapé de toda página e na seção 03.
       // Repeti-los na capa só duplicava — e obrigava a manter dois lugares em
       // dia com a mesma informação.
       if (data.rascunho) {
@@ -357,22 +347,6 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
     // ============== 01. DADOS DA EMPRESA ==============
     doc.addPage();
     y = margin + 10;
-    fillRgb(PRIMARY);
-    doc.roundedRect(margin, y, pageW - margin * 2, 56, 8, 8, "F");
-    rgb([255, 255, 255]);
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(13);
-    doc.text("RELATÓRIO TÉCNICO AEP — RISCOS PSICOSSOCIAIS", margin + 16, y + 22);
-    doc.setFontSize(10);
-    doc.setFont("helvetica", "normal");
-    rgb([191, 219, 254]);
-    doc.text(
-      "Avaliação Ergonômica Preliminar  •  Conforme NR-01, NR-17 e Guia MTE",
-      margin + 16,
-      y + 40,
-    );
-    y += 70;
-
     sectionTitle("Dados da Empresa");
     const e = data.empresa;
     const setoresLista =
@@ -514,9 +488,13 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
     linhasEmpresa.push(["Registro Profissional", respReg]);
     linhasEmpresa.push(["Cargo", respCargo]);
 
+    // Linha sem dado só ocupa espaço; o responsável técnico fica sempre.
+    const linhasComDado = linhasEmpresa.filter(
+      (l) => l[0] === "Responsável Técnico" || String(l[1] ?? "").trim() !== "—",
+    );
     autoTable(doc, {
       startY: y,
-      body: linhasEmpresa,
+      body: linhasComDado,
       theme: "plain",
       styles: { fontSize: 10, cellPadding: 6, valign: "top" },
       columnStyles: {
@@ -527,59 +505,35 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
     });
     y = (doc as any).lastAutoTable.finalY + 20;
 
-    // ============== 02. SUMÁRIO ==============
-    sectionTitle("Sumário", { samePageIfFits: 330 });
-    // Espelha as seções realmente emitidas, na ordem em que `sectionTitle` as
-    // numera. Ao acrescentar ou remover uma seção, esta lista tem de ser
-    // atualizada junto — ela é fixa, não se monta sozinha.
-    const sumario = [
-      ["01", "Dados da Empresa"],
-      ["02", "Sumário"],
-      ["03", "Introdução"],
-      ["04", "Metodologia Aplicada"],
-      ["05", "Caracterização dos GES / Setores / Funções Avaliadas"],
-      ["06", "Resultado da Avaliação do Questionário Psicossocial"],
-      ["07", "Conclusões e Recomendações Preliminares"],
-      ["08", "Classificação e Avaliação dos Riscos Psicossociais"],
-      ["09", "Inventário Preliminar de Riscos e Subsídios ao PGR"],
-      ["10", "Plano de Ação Preliminar"],
-      ["11", "Conclusão Técnica"],
-      ["12", "Anexos"],
-    ];
-    paginaSumario = doc.getNumberOfPages();
-    autoTable(doc, {
-      startY: y,
-      body: sumario,
-      theme: "plain",
-      didDrawCell: (d: any) => {
-        if (d.section === "body" && d.column.index === 1)
-          linhasSumarioY[d.row.index] = d.cell.y + d.cell.height / 2 + 3;
-      },
-      styles: { fontSize: 10, cellPadding: 4 },
-      columnStyles: {
-        0: { cellWidth: 40, halign: "center", fontStyle: "bold", textColor: ACCENT },
-        1: { textColor: PRIMARY },
-      },
-      margin: { left: margin, right: margin },
-    });
-    y = (doc as any).lastAutoTable.finalY + 18;
+    // Fator não medido aparece logo no início: quem lê só a primeira página
+    // precisa saber que o inventário não cobre esse domínio.
+    const naoMedidos = dominiosNaoMedidos(data);
+    const semPergunta = [
+      ...dominiosDoInstrumentoPorFator(data.fatoresGerais.filter((f) => f.n > 0).map((f) => f.dim)),
+    ]
+      .filter(([, doms]) => doms.length === 0)
+      .map(([perigo]) => perigo);
+    if (naoMedidos.length || semPergunta.length) {
+      callout(
+        [
+          naoMedidos.length
+            ? `ATENÇÃO — não medido nesta coleta: ${naoMedidos.join(", ")}. A ausência no inventário não significa ausência de risco.`
+            : "",
+          semPergunta.length
+            ? `Fatores do Guia MTE sem pergunta respondida nesta coleta (verificar em campo): ${semPergunta.join("; ")}.`
+            : "",
+        ]
+          .filter(Boolean)
+          .join(" "),
+        [180, 83, 9],
+      );
+    }
 
-    // ============== 03. INTRODUÇÃO ==============
-    sectionTitle("Introdução", { samePageIfFits: 140 });
-    paragraph(
-      "Esta Avaliação Ergonômica Preliminar (AEP) identifica e avalia os fatores de risco psicossociais " +
-        "relacionados ao trabalho, conforme a NR-01 (GRO/PGR), a NR-17 e o Guia do MTE, e subsidia o " +
-        "Inventário de Riscos e o Plano de Ação do PGR. Avalia as condições de trabalho, a partir da " +
-        "percepção coletiva e anônima dos trabalhadores; não é diagnóstico clínico individual.",
-    );
-
-    // ============== 04. METODOLOGIA ==============
-    // Mantém na mesma página da Introdução se houver espaço (~200pt necessários)
-    sectionTitle("Metodologia Aplicada", { samePageIfFits: 160 });
-
+    // Introdução e título de metodologia saíram: não são exigidos, e o método
+    // está em uma lista curta na seção de critérios.
     if (opts.contextoReavaliacao) {
       const ctx = opts.contextoReavaliacao;
-      subTitle("Tipo de avaliação: Reavaliação Setorial Complementar");
+      subTitle("Reavaliação setorial complementar");
       paragraph(
         "A presente avaliação representa uma reavaliação setorial complementar, realizada apenas " +
           "nos setores/GES selecionados, com o objetivo de confirmar ou revisar os achados " +
@@ -600,43 +554,16 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
       );
     }
 
-    paragraph(
-      "A metodologia está organizada em duas camadas complementares, para evitar sobreposição " +
-        "de conceitos: (1) avaliação psicossocial pelo questionário (domínios do COPSOQ), que gera a Classificação " +
-        "Psicossocial em percentual de criticidade; e (2) integração ocupacional ao GRO/PGR, que " +
-        "aplica a matriz Probabilidade × Severidade e gera o Nível de Risco PGR, o Inventário de " +
-        "Riscos e o Plano de Ação.",
-    );
-
-    // Questionário próprio, estruturado sobre os domínios do COPSOQ III — não é a
-    // versão validada do COPSOQ III nem do COPSOQBR (ver nota em copsoq.ts).
-    bullets([
-      `Coleta: questionário psicossocial próprio (${DIMENSIONS.reduce((n, d) => n + d.questions.length, 0)} itens), estruturado sobre os domínios do COPSOQ III (não é a versão validada), com respostas anônimas e tratamento coletivo.`,
-      "Resultado do questionário: percentual de criticidade por domínio e Classificação Psicossocial (0–49% BAIXO · 50–79% MÉDIO · 80–100% ALTO), que descreve a percepção coletiva e não é nível de risco.",
-      "Enquadramento: cada domínio só gera perigo quando corresponde tecnicamente a um dos fatores do Guia MTE (Anexo I). Saúde e bem-estar é apenas descritivo.",
-      "Nível de risco: matriz P × S 5×5 (seção 08). P vem da triagem do percentual e S da consequência potencial indicada no Guia. A classificação é PROVISÓRIA (seção 09) até o responsável técnico confirmá-la em campo, considerando a atividade real e os controles existentes (NR-01, subitem 1.5.4.4.5.3).",
-      'Sigilo: GES com menos de 3 respostas são somados no grupo "Demais setores agrupados", para que todos tenham resultado sem identificar ninguém (Guia MTE, p. 10).',
-    ]);
-
     // ---- Fatores lançados no Inventário / Plano por GES ----
-    // Saúde e bem-estar (descritivo) e Interface (enquadramento pendente)
-    // ficam somente na seção 06 e não entram no Inventário nem no Plano.
+    // Saúde e bem-estar (descritivo) e Interface sem itens correspondentes
+    // ficam somente na seção 05 e não entram no Inventário nem no Plano.
     const rotuloGes = (st: (typeof data.setores)[number]) => formatLabelGes(st.label);
-    const fatoresDoInventario = (st: (typeof data.setores)[number]) => {
-      // Apenas domínios não mapeados entram como "avaliação técnica pendente";
-      // domínios descritivos (Saúde) e sem itens correspondentes permanecem
-      // somente na seção 06.
-      const pendentes = st.fatores.filter((f) => f.n > 0 && f.semEnquadramento === "nao_mapeado");
-      const fp = st.fatorPrincipal;
-      if (!fp) return pendentes;
-      return [fp, ...pendentes];
-    };
+    const VERIFICACAO_OFENSIVOS =
+      "Todos os setores deste relatório\n(setor não informado por sigilo)";
 
-    // ============== 05. GES / SETORES / FUNÇÕES ==============
+    // ============== 04. GES / SETORES / FUNÇÕES ==============
     sectionTitle("Caracterização dos GES / Setores / Funções Avaliadas", { samePageIfFits: 200 });
-    paragraph(
-      'Grupos de Exposição Similar (GES) participantes. Funções com até 3 respostas têm a contagem omitida, e GES com menos de 3 respostas entram no grupo "Demais setores agrupados", para não identificar respondentes.',
-    );
+    paragraph("Setores que responderam e número de respostas válidas.");
 
     if (data.setores.length === 0) {
       paragraph("Nenhum GES / Setores identificado no recorte selecionado.");
@@ -685,16 +612,9 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
       const listaPequenos = setoresPequenos
         .map((s) => formatLabelGes(s.label).replace(/\n/g, " "))
         .join("; ");
-      paragraph(
-        'Observação: "Resp. válidas" indica quantos trabalhadores participaram efetivamente da avaliação em cada GES; o efetivo total do GES deve ser informado pela empresa no PGR.' +
-          (setoresPequenos.length > 0
-            ? ` Grupos/setores em avaliação qualitativa (< 3 respostas — funções, quantidades individuais e escores omitidos por sigilo): ${listaPequenos}.`
-            : "") +
-          (teveSupressaoSubgrupo
-            ? " Subgrupos de funções com até 3 respostas válidas individualmente dentro de GES maiores recebem supressão primária e secundária das contagens individuais para impedir reconstrução por diferença."
-            : ""),
-        9,
-      );
+      if (setoresPequenos.length > 0 || teveSupressaoSubgrupo) {
+        paragraph("Funções e quantidades com até 3 respostas são omitidas por sigilo.", 9);
+      }
     }
 
     // (Removido: tabela "Setores cadastrados sem avaliação dentro dos GES avaliados".
@@ -735,285 +655,18 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
       y = (doc as any).lastAutoTable.finalY + 18;
     }
 
-    // ============== 06. RESULTADO DA AVALIAÇÃO COPSOQBR ==============
-    sectionTitle("Resultado da Avaliação do Questionário Psicossocial", { samePageIfFits: 260 });
-    paragraph(
-      "Os resultados abaixo representam exclusivamente a consolidação dos domínios avaliados pelo " +
-        "questionário, com percentual de criticidade e Classificação Psicossocial (faixas: 0–49% = BAIXO · " +
-        "50–79% = MÉDIO · 80–100% = ALTO). Essa classificação descreve a percepção coletiva no " +
-        "questionário e NÃO é o nível de risco: o nível de risco (P × S) de cada GES está na seção 09.",
-    );
-
     const fatoresValidos = data.fatoresGerais.filter((f) => f.n > 0);
 
-    const leituraPreventivaPorDim: Record<string, string> = {
-      demandas: "Avalia sobrecarga, pressão, múltiplas tarefas e ritmo intenso de trabalho.",
-      organizacao:
-        "Avalia autonomia, controle da tarefa, clareza de papéis e organização do trabalho.",
-      relacoes: "Avalia relações interpessoais, comunicação, apoio da liderança e clima da equipe.",
-      interface:
-        "Avalia o equilíbrio entre trabalho e vida pessoal e a interferência do trabalho no tempo pessoal.",
-      saude:
-        "Avalia sinais de estresse, esgotamento, sono e bem-estar geral relacionados ao trabalho.",
-      ofensivos:
-        "Avalia situações de assédio moral, sexual, humilhação, intimidação ou discriminação.",
-      seguranca:
-        "Avalia percepção de insegurança ocupacional, falhas de comunicação preventiva e confiança nas condições de trabalho.",
-      reconhecimento:
-        "Avalia reconhecimento profissional, justiça organizacional, valorização e feedback.",
-    };
-
-    const resultadoBody = fatoresValidos.length
-      ? fatoresValidos.map((f) => {
-          // A classificação é a de `classifPsicoFromPct`, e só ela.
-          //
-          // Havia aqui uma guarda que reclassificava 34–66% de BAIXO para
-          // MÉDIO, resto das faixas antigas (0–33 BAIXO / 34–66 MÉDIO). Quando
-          // as faixas viraram 0–49 / 50–79 / 80–100, a função mudou e esta
-          // guarda ficou: 34–49% saía MÉDIO enquanto a linha impressa vinte
-          // linhas acima declarava BAIXO até 49%, e o console registrava como
-          // "inconsistência" justamente o valor correto. Dezesseis percentuais
-          // afetados, na faixa onde mais resultado cai.
-          const classif = f.classifPsico.toUpperCase();
-          const leitura =
-            leituraPreventivaPorDim[f.dim.id] ??
-            "Consolidação da percepção coletiva dos trabalhadores para este domínio psicossocial.";
-          return [f.dim.title, `${f.scorePct}%`, classif, leitura];
-        })
-      : [["—", "—", "—", "—"]];
-
-    autoTable(doc, {
-      startY: y,
-      head: [["Domínio do instrumento", "%", "Classif.\nPsicoss.", "O que o domínio avalia"]],
-      body: resultadoBody,
-      headStyles: {
-        fillColor: ACCENT,
-        textColor: 255,
-        fontSize: 8,
-        halign: "center",
-        valign: "middle",
-      },
-      styles: { fontSize: 8, cellPadding: 3.5, valign: "top" },
-      alternateRowStyles: { fillColor: [248, 250, 252] },
-      columnStyles: {
-        0: { fontStyle: "bold", cellWidth: 95 },
-        1: { halign: "center", cellWidth: 30, fontStyle: "bold" },
-        2: { halign: "center", cellWidth: 50, fontStyle: "bold" },
-        3: { cellWidth: "auto" },
-      },
-      didParseCell: (h) => {
-        if (h.section === "body" && h.column.index === 2) {
-          const map: Record<string, NivelRisco> = {
-            BAIXO: "Baixo",
-            MÉDIO: "Médio",
-            ALTO: "Alto",
-            CRÍTICO: "Crítico",
-          };
-          const lvl = map[String(h.cell.raw)];
-          if (lvl) {
-            h.cell.styles.fillColor = NIVEL_FILL[lvl];
-            h.cell.styles.textColor = NIVEL_COR[lvl];
-          }
-        }
-      },
-      margin: { left: margin, right: margin },
-    });
-
-    y = (doc as any).lastAutoTable.finalY + 18;
-
-    // Domínio sem nenhuma resposta (ex.: dimensão desativada ou editada no
-    // questionário): sumia da tabela sem aviso, e o leitor não sabia que um
-    // fator — às vezes o de sobrecarga — não foi medido nesta coleta.
-    // Domínio de referência fora do instrumento: diferente de "sem respostas",
-    // o fator nem foi perguntado. Não vira 0%, BAIXO nem "sem criticidade".
-    if (data.dominiosNaoContemplados.length) {
-      paragraph(
-        `Domínio de referência não contemplado no instrumento aplicado: ${data.dominiosNaoContemplados.join(", ")}. ` +
-          "Esse domínio não foi avaliado diretamente nesta coleta e depende da análise das atividades reais em campo.",
-        9,
-      );
-    }
-    const enqPendentes = data.fatoresGerais
-      .filter((f) => f.n > 0 && f.semEnquadramento === "sem_itens_correspondentes")
-      .map((f) => f.dim.title);
-    if (enqPendentes.length) {
-      paragraph(
-        `Enquadramento pendente de validação: ${enqPendentes.join(", ")}. Instrumento sem itens correspondentes de interferência na vida pessoal; permanece apenas na seção 06.`,
-        9,
-      );
-    }
-    const descritivos = data.fatoresGerais
-      .filter((f) => f.n > 0 && f.semEnquadramento === "descritivo")
-      .map((f) => f.dim.title);
-    if (descritivos.length) {
-      paragraph(
-        `Indicador exclusivamente descritivo: ${descritivos.join(", ")}. Apresentado apenas nesta seção como leitura do questionário, sem geração de perigo, P, S, P×S ou investigação de perigo de origem.`,
-        9,
-      );
-    }
-    const compInds = data.indicadoresComplementares ?? [];
-    compInds.forEach((ind) => {
-      if (ind.tipo === "satisfacao") {
-        paragraph(
-          `Indicador complementar separado — ${ind.titulo} (${ind.codigo}): ${ind.percentual}% de criticidade coletiva (escala de insatisfação: 100% = máxima insatisfação; 0% = satisfeito; não misturado ao cálculo de interferência trabalho-vida de Interface).`,
-          9,
-        );
-      } else {
-        paragraph(
-          `Indicador complementar separado — ${ind.titulo} (${ind.codigo}): ${ind.percentual}% de percepção favorável (não dilui eventuais ocorrências de of1–of5).`,
-          9,
-        );
-      }
-    });
-    const dominiosPendentes = data.fatoresGerais
-      .filter((f) => f.n > 0 && f.semEnquadramento === "nao_mapeado")
-      .map((f) => f.dim.title);
-    if (dominiosPendentes.length) {
-      paragraph(
-        `Domínio(s) não mapeado(s) ao Guia MTE: ${dominiosPendentes.join(", ")}. O percentual foi medido, ` +
-          "mas perigo e consequência potencial ainda não foram identificados: avaliação técnica pendente, " +
-          "sem classificação P×S até a identificação em campo.",
-        9,
-      );
-    }
-    const dominiosSemDados = data.fatoresGerais.filter((f) => f.n === 0).map((f) => f.dim.title);
-    if (dominiosSemDados.length) {
-      paragraph(
-        `Domínio(s) sem respostas nesta coleta: ${dominiosSemDados.join(", ")}. ` +
-          "Esses fatores não foram medidos e não constam do inventário; verifique o questionário aplicado.",
-        9,
-      );
-    }
-
-    // ============== 07. CONCLUSÕES E RECOMENDAÇÕES PRELIMINARES ==============
-    sectionTitle("Conclusões e Recomendações Preliminares", { samePageIfFits: 260 });
-
-    const classifRankTop: Record<string, number> = { CRÍTICO: 4, ALTO: 3, MÉDIO: 2, BAIXO: 1 };
-    // Todos os domínios com respostas, do maior para o menor percentual. O
-    // filtro "acima de BAIXO" deixava a tabela com uma linha só.
-    const topDominios = [...fatoresValidos]
-      .sort((a, b) => {
-        const ca = classifRankTop[(a.classifPsico ?? "").toUpperCase()] ?? 0;
-        const cb = classifRankTop[(b.classifPsico ?? "").toUpperCase()] ?? 0;
-        if (cb !== ca) return cb - ca;
-        return b.scorePct - a.scorePct;
-      })
-      .slice(0, 5);
-    const classifRank: Record<string, number> = { CRÍTICO: 4, ALTO: 3, MÉDIO: 2, BAIXO: 1 };
-    // Ranking dos GES pela MESMA escala do inventário (seção 09): a
-    // classificação provisória P × S do fator principal. Antes usava a
-    // Classificação Psicossocial, e o mesmo GES saía "MÉDIO" aqui e
-    // "INTOLERÁVEL" no inventário.
-    void classifRank;
-    const setoresCriticos = [...data.setores]
-      .filter((s) => {
-        if (gesAvaliacaoQualitativa(s.n)) return false;
-        return !!(s.fatorPrincipal && classificacaoProvisoria(s.fatorPrincipal));
-      })
-      .sort((a, b) => {
-        const va = classificacaoProvisoria(a.fatorPrincipal!)!.valor;
-        const vb = classificacaoProvisoria(b.fatorPrincipal!)!.valor;
-        if (vb !== va) return vb - va;
-        return (b.fatorPrincipal?.scorePct ?? 0) - (a.fatorPrincipal?.scorePct ?? 0);
-      })
-      .slice(0, 5);
-    const temGesQualitativo = data.setores.some((s) => gesAvaliacaoQualitativa(s.n));
-
-    subTitle("Priorização dos domínios com maior risco");
-    if (topDominios.length > 0) {
-      autoTable(doc, {
-        startY: y,
-        head: [["#", "Domínio (COPSOQ)", "%", "Classif.\nPsicoss."]],
-        body: topDominios.map((f, i) => [
-          String(i + 1),
-          f.dim.title,
-          `${f.scorePct}%`,
-          f.classifPsico.toUpperCase(),
-        ]),
-        headStyles: { fillColor: ACCENT, textColor: 255, fontSize: 9, halign: "center" },
-        styles: { fontSize: 9, cellPadding: 4 },
-        columnStyles: {
-          0: { halign: "center", cellWidth: 30, fontStyle: "bold" },
-          1: { fontStyle: "bold" },
-          2: { halign: "center", cellWidth: 60 },
-          3: { halign: "center", fontStyle: "bold", cellWidth: 110 },
-        },
-        didParseCell: colorirNivel(3),
-        margin: { left: margin, right: margin },
-      });
-      y = (doc as any).lastAutoTable.finalY + 14;
-    } else {
-      paragraph(
-        fatoresValidos.length
-          ? "Nenhum domínio avaliado apresentou média geral acima de BAIXO no questionário."
-          : "Sem dados no recorte selecionado.",
-      );
-    }
-
-    subTitle("Priorização dos GES mais críticos");
-    if (setoresCriticos.length > 0) {
-      autoTable(doc, {
-        startY: y,
-        head: [["#", "GES / Setores", "Domínio crítico", "%", "P × S\n(provisória)"]],
-        body: setoresCriticos.map((s, i) => {
-          const cp = classificacaoProvisoria(s.fatorPrincipal!)!;
-          return [
-            String(i + 1),
-            formatLabelGes(s.label),
-            s.fatorPrincipal?.dim.title ?? "—",
-            s.fatorPrincipal ? `${Math.round(s.fatorPrincipal.scorePct)}%` : "—",
-            `${cp.valor} — ${cp.faixa}`,
-          ];
-        }),
-        headStyles: { fillColor: ACCENT, textColor: 255, fontSize: 9, halign: "center" },
-        styles: { fontSize: 9, cellPadding: 4, overflow: "linebreak" },
-        columnStyles: {
-          0: { halign: "center", cellWidth: 30, fontStyle: "bold" },
-          1: { fontStyle: "bold", cellWidth: 150 },
-          2: { cellWidth: 140 },
-          3: { halign: "center", cellWidth: 40, fontStyle: "bold" },
-          4: { halign: "center", fontStyle: "bold", cellWidth: 90 },
-        },
-        // Cor pela faixa P × S (mesma do inventário).
-        didParseCell: colorirNivel(4),
-        margin: { left: margin, right: margin },
-      });
-      y = (doc as any).lastAutoTable.finalY + 14;
-    } else {
-      paragraph(
-        data.setores.some((s) => !gesAvaliacaoQualitativa(s.n))
-          ? "Nenhum GES com amostra representativa (3 ou mais respostas) tem fator enquadrado no Guia MTE para classificação."
-          : "Nenhum GES com amostra representativa (3 ou mais respostas) para ranking quantitativo.",
-      );
-    }
-
-    if (temGesQualitativo) {
-      const listaQualitativo7 = data.setores
-        .filter((s) => gesAvaliacaoQualitativa(s.n))
-        .map((s) => formatLabelGes(s.label).replace(/\n/g, " "))
-        .join("; ");
-      paragraph(
-        `GES em avaliação qualitativa em campo (< 3 respostas — escores individuais omitidos por sigilo): ${listaQualitativo7}.`,
-        9,
-      );
-      paragraph(
-        "Nota sobre confidencialidade e grupos reduzidos: GES com menos de 3 respondentes não compõem o ranking quantitativo acima, pois o resultado seria atribuível ao indivíduo. Para esses grupos, a avaliação deve ser conduzida de forma qualitativa (observação das condições reais de trabalho, análise da atividade e diálogo protegido com os trabalhadores).",
-        9,
-      );
-    }
-
-    paragraph(
-      "As medidas sugeridas, com prazo e prioridade provisórios, estão na seção 10 — Plano de Ação Preliminar, elaborada a partir da classificação provisória da seção 09.",
-    );
-
-    // ============== 08. CLASSIFICAÇÃO E AVALIAÇÃO DOS RISCOS PSICOSSOCIAIS ==============
-    sectionTitle("Classificação e Avaliação dos Riscos Psicossociais");
-    paragraph(
-      "A classificação utiliza a matriz 5×5 (Probabilidade × Severidade), adotada como critério " +
-        "técnico interno para integração dos achados psicossociais ao Inventário de Riscos do PGR " +
-        "(NR-01 / GRO), resultando nas categorias TRIVIAL, TOLERÁVEL, MODERADO, SUBSTANCIAL e " +
-        "INTOLERÁVEL.",
-    );
+    // ============== 06. CLASSIFICAÇÃO E AVALIAÇÃO DOS RISCOS PSICOSSOCIAIS ==============
+    sectionTitle("Método e critérios de avaliação", { samePageIfFits: 420 });
+    bullets([
+      `Questionário próprio e anônimo (${data.itensRespondidos} itens respondidos), baseado nos domínios do COPSOQ III (não é a versão validada). Resultado só coletivo.`,
+      "Cada domínio é ligado a um fator do Guia MTE. Saúde e bem-estar é só informativo.",
+      "Nível de risco pela matriz P × S abaixo. É provisório até a avaliação em campo da atividade real e dos controles (NR-01, 1.5.4.4.5.3).",
+      'Setores com menos de 3 respostas: o resultado do questionário sai somado em "Demais setores agrupados", para ninguém ser identificado. No inventário e no plano, cada um tem linha própria, avaliada em campo.',
+      "Base: NR-01 (Portaria MTE nº 1.419/2024), NR-17, Guia MTE de fatores psicossociais (2025) e Lei nº 14.457/2022.",
+    ]);
+    paragraph("Nível de risco = Probabilidade (P) × Severidade (S).");
 
     // ---- Matriz 5x5 ----
     ensure(200);
@@ -1038,8 +691,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
     doc.text("SEVERIDADE", matX + (matCellW * 5) / 2, y + matCellH / 2 + 3, { align: "center" });
 
     // Linha de rótulos da severidade
-    // Mesmos termos da Escala de Severidade (S1–S5) impressa logo abaixo e do
-    // Anexo II. Antes: LEVE/BAIXO/MODERADO/ALTO/EXTREMO, uma terceira escala.
+    // Mesmos termos da Escala de Severidade (S1–S5) impressa logo abaixo. Antes: LEVE/BAIXO/MODERADO/ALTO/EXTREMO, uma terceira escala.
     const sevLabels = [
       "DESCONFORTO\n1",
       "FADIGA\n2",
@@ -1159,87 +811,26 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
 
     y = matY + matCellH * 6 + 18;
 
-    paragraph(
-      "Nota metodológica (NR-01, subitem 1.5.4.4.5.3): o percentual de criticidade expressa apenas a percepção coletiva no questionário, não constituindo probabilidade definitiva de adoecimento. Na consolidação do GRO/PGR, a Probabilidade (P) deve ser confirmada ou ajustada em campo considerando as exigências reais da atividade de trabalho e a eficácia dos controles existentes.",
-      8.5,
-    );
+    const pTxt = faixasProbabilidade()
+      .map((f) => `P${f.p} ${f.min}–${f.max}%`)
+      .join(" · ");
+    subTitle("Critérios");
+    bullets([
+      `P (triagem pelo questionário): ${pTxt}. Confirmar em campo pelas exigências da atividade e pelos controles (NR-01, 1.5.4.4.5.3).`,
+      "S adotada: 4 (transtorno mental, consequência indicada pelo Guia MTE). Revisar em campo se outra consequência for identificada." +
+        (data.fundamentacaoSeveridade.some((f) => f.tratamentoDort)
+          ? " DORT é avaliado na ergonomia (NR-17)."
+          : ""),
+      "Decisão: INTOLERÁVEL, ação imediata · SUBSTANCIAL, controle necessário · MODERADO, controle adicional · TOLERÁVEL, monitorar · TRIVIAL, nenhuma ação.",
+    ]);
 
-    // ---- Tabelas Probabilidade / Severidade / Controle ----
-    subTitle("Escala de Probabilidade");
-    const probCats = ["Rara", "Pouco provável", "Possível", "Provável", "Muito provável"];
-    autoTable(doc, {
-      startY: y,
-      head: [["Probabilidade", "Categoria na matriz", "Triagem inicial (questionário)"]],
-      body: faixasProbabilidade().map((f) => [
-        `P${f.p}`,
-        probCats[f.p - 1] ?? "",
-        `${f.min}–${f.max}%`,
-      ]),
-      headStyles: { fillColor: ACCENT, textColor: 255, fontSize: 8.5, halign: "center" },
-      styles: { fontSize: 8, cellPadding: 2.5 },
-      columnStyles: {
-        0: { halign: "center", fontStyle: "bold", cellWidth: 90 },
-        1: { cellWidth: 200 },
-        2: { halign: "center" },
-      },
-      margin: { left: margin, right: margin },
-    });
-    y = (doc as any).lastAutoTable.finalY + 8;
-
-    subTitle("Escala de Severidade (impacto à saúde ocupacional)");
-    autoTable(doc, {
-      startY: y,
-      head: [["Severidade", "Impacto"]],
-      body: ([1, 2, 3, 4, 5] as const).map((n) => [`S${n}`, ESCALA_SEVERIDADE[n]]),
-      headStyles: { fillColor: ACCENT, textColor: 255, fontSize: 8.5, halign: "center" },
-      styles: { fontSize: 8, cellPadding: 2.5 },
-      columnStyles: { 0: { halign: "center", fontStyle: "bold", cellWidth: 90 } },
-      margin: { left: margin, right: margin },
-    });
-    y = (doc as any).lastAutoTable.finalY + 8;
-
-    ensure(110);
-    subTitle("Métodos de Controle e Ação");
-    autoTable(doc, {
-      startY: y,
-      head: [["Nível de Risco", "Controle"]],
-      body: [
-        ["INTOLERÁVEL", "ações imediatas"],
-        ["SUBSTANCIAL", "controle necessário"],
-        ["MODERADO", "controle adicional"],
-        ["TOLERÁVEL", "monitoramento"],
-        ["TRIVIAL", "nenhuma ação"],
-      ],
-      headStyles: { fillColor: ACCENT, textColor: 255, fontSize: 8.5 },
-      styles: { fontSize: 8, cellPadding: 2.5 },
-      columnStyles: { 0: { fontStyle: "bold", cellWidth: 160 } },
-      rowPageBreak: "avoid",
-      pageBreak: "avoid",
-      didParseCell: (h) => {
-        if (h.section === "body" && h.column.index === 0) {
-          const niveis: Nivel5[] = [
-            "INTOLERÁVEL",
-            "SUBSTANCIAL",
-            "MODERADO",
-            "TOLERÁVEL",
-            "TRIVIAL",
-          ];
-          const lvl = niveis[h.row.index];
-          h.cell.styles.fillColor = NIVEL5_FILL[lvl];
-          h.cell.styles.textColor = NIVEL5_COR[lvl];
-        }
-      },
-      margin: { left: margin, right: margin },
-    });
-    y = (doc as any).lastAutoTable.finalY + 18;
-
-    // ============== 09. INVENTÁRIO DE RISCOS OCUPACIONAIS PARA O PGR ==============
+    // ============== 07. INVENTÁRIO DE RISCOS OCUPACIONAIS PARA O PGR ==============
     // Renderizado em página própria em PAISAGEM — título, intro e tabela
     // ficam SEMPRE na mesma página. Não emitimos título na página retrato
     // anterior para evitar página quase-vazia (apenas título).
 
     const invBody: any[] = [];
-    const CONTROLE_PADRAO = "Controles existentes: verificação pendente em campo.";
+    const CONTROLE_PADRAO = "A verificar em campo";
 
     // Saúde e Bem-estar e domínios não mapeados agora são classificados (P × S)
     // com o texto "perigo de origem a confirmar em campo" — a pedido do usuário,
@@ -1256,9 +847,11 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
       /perigo a identificar em campo/i.test(m.perigo);
     // Classificação PROVISÓRIA (P × S) — item 1.5.7.3.2 (i) da NR-01. Sem
     // severidade de referência, fica só a faixa de triagem de P.
-    const textoAvaliacaoPreliminar = (f: LinhaFator) =>
-      textoClassificacaoProvisoria(f) ??
-      `Triagem: ${rotuloProbabilidade(f.prob, f.scorePct)}.\nSem severidade de referência — classificar em campo.`;
+    const textoAvaliacaoPreliminar = (f: LinhaFator) => {
+      const c = classificacaoProvisoria(f);
+      if (c) return `P${c.p} × S${c.s} = ${c.valor}\n${c.faixa}`;
+      return `Triagem: ${rotuloProbabilidade(f.prob, f.scorePct)}.\nSem severidade de referência — classificar em campo.`;
+    };
     // Cor da faixa na célula de classificação (linha → faixa).
     const faixaPorLinha = new Map<number, Nivel5>();
 
@@ -1340,16 +933,61 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
     // GES < 3 respostas direcionados à avaliação qualitativa (sem expor escores/funções).
     const setoresPequenosInv = data.setores.filter((s) => gesAvaliacaoQualitativa(s.n));
     const temGruposPequenosInv = setoresPequenosInv.length > 0;
+    // A nota de comportamentos ofensivos vem do questionário, como a dos outros
+    // fatores, mas só no total da empresa: por setor indicaria de onde veio o
+    // relato. A média dilui um relato isolado, então a verificação vai junto.
+    const geralOfensivos = data.fatoresGerais.find(
+      (f) =>
+        f.n >= 3 && mteParaDimensao(f.dim).perigo === "Assédio de qualquer natureza no trabalho",
+    );
+    const cOf = geralOfensivos ? classificacaoProvisoria(geralOfensivos) : null;
+    const notaOfensivosGeral =
+      geralOfensivos && cOf
+        ? {
+            pct: Math.round(geralOfensivos.scorePct),
+            classe: `P${cOf.p} × S${cOf.s} = ${cOf.valor}\n${cOf.faixa}`,
+          }
+        : null;
+    if (data.relatoOfensivo) {
+      invBody.push([
+        VERIFICACAO_OFENSIVOS,
+        "Assédio de qualquer natureza no trabalho",
+        notaOfensivosGeral
+          ? `Nota geral do questionário: ${notaOfensivosGeral.pct}%. Houve relato.`
+          : "Houve relato no questionário",
+        "Transtorno mental",
+        CONTROLE_PADRAO,
+        (notaOfensivosGeral ? `${notaOfensivosGeral.classe}\n` : "") +
+          "+ VERIFICAÇÃO SIGILOSA do relato",
+      ]);
+    }
     if (data.setores.length > 0) {
       data.setores.forEach((s) => {
+        // "Demais setores agrupados" junta GES diferentes só para esconder o
+        // resultado do questionário. No inventário cada GES tem exposição
+        // própria (NR-01, 1.5.7.3.2 "e"): uma linha por GES, avaliada em campo,
+        // sem herdar o P × S do grupo.
+        if (s.agrupados) {
+          s.agrupados.forEach((a) =>
+            invBody.push([
+              formatLabelGes(a.label),
+              "Fatores a identificar em campo",
+              "Menos de 3 respostas no GES: sem nota, por sigilo",
+              "A definir em campo",
+              CONTROLE_PADRAO,
+              "Avaliar em campo\n(sem P × S)",
+            ]),
+          );
+          return;
+        }
         if (gesAvaliacaoQualitativa(s.n)) {
           invBody.push([
             `${rotuloGes(s)}\n(funções omitidas por sigilo)`,
-            "Avaliação qualitativa das condições de trabalho (a verificar em campo)",
-            "Escore quantitativo omitido por sigilo (< 3 resp.) — avaliar por escuta protegida e análise da atividade.",
-            "A definir conforme perigos observados em campo",
+            "Fatores a identificar em campo",
+            "Menos de 3 respostas: sem nota, por sigilo",
+            "A definir em campo",
             CONTROLE_PADRAO,
-            "Avaliação qualitativa em campo.\nSem P, S ou escore quantitativo atribuído.",
+            "Avaliar em campo\n(sem P × S)",
           ]);
           return;
         }
@@ -1358,20 +996,24 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
         const funcoesTxt = supInv.nomesVisiveis.join(", ");
         const gesAtivTxt = funcoesTxt ? `${rotuloGes(s)}\n${funcoesTxt}` : rotuloGes(s);
 
-        fatoresDoInventario(s).forEach((fp) => {
+        linhasInventarioDoGes(s, data.relatoOfensivo).forEach(({ fator: fp, indicios }, iLinha) => {
           const mte =
             fp.semEnquadramento === "nao_mapeado"
               ? mteParaDim(fp.dim.id, fp.risco.nivel)
               : mteParaDimensao(fp.dim);
-          const controleTxt = textoControleParaLinha(s.setor, fp.dim.id);
+          const controleTxt =
+            indicios
+              .map((f) => textoControleParaLinha(s.setor, f.dim.id))
+              .find((c) => c !== CONTROLE_PADRAO) ?? CONTROLE_PADRAO;
+          const indicioTxt = indicios.map((f) => mteParaDimensao(f.dim).agente).join("; ");
           const semPerigo = perigoNaoIdentificado(mte);
           const avalTxt = semPerigo ? A_AVALIAR : textoAvaliacaoPreliminar(fp);
           const cp = semPerigo ? null : classificacaoProvisoria(fp);
           if (cp) faixaPorLinha.set(invBody.length, cp.faixa);
           invBody.push([
-            gesAtivTxt,
+            iLinha === 0 ? gesAtivTxt : "",
             protectWords(mte.perigo),
-            protectWords(mte.agente),
+            protectWords(perigoNaoIdentificado(mte) ? mte.agente : indicioTxt),
             protectWords(mte.consequencia),
             protectWords(controleTxt),
             avalTxt,
@@ -1408,9 +1050,8 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
     doc.addPage("a4", "landscape");
     const lwPageW = doc.internal.pageSize.getWidth();
     // Incrementa o contador de seções para que o número exibido no corpo
-    // (e nas seções subsequentes) bata com o sumário.
+    // (e nas seções subsequentes) siga a sequência.
     secCount += 1;
-    paginaDaSecao[secCount] = doc.getNumberOfPages();
     const invNum = String(secCount).padStart(2, "0");
     fillRgb(ACCENT);
     doc.roundedRect(margin, 36, 38, 28, 4, 4, "F");
@@ -1430,7 +1071,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
     doc.setFontSize(9);
     doc.setTextColor(80, 80, 80);
     const introLines = doc.splitTextToSize(
-      'Avaliação e classificação dos riscos de cada GES (NR-01, itens 1.5.4.4.2 e 1.5.7.3.2 "i"). A classificação é PROVISÓRIA: P vem da triagem do questionário e S da consequência potencial indicada no Guia MTE; o responsável técnico deve confirmá-la ou ajustá-la em campo, considerando as exigências reais da atividade e a eficácia dos controles existentes (NR-01, subitem 1.5.4.4.5.3; NR-17, subitem 17.3.1.1). Grupos com menos de 3 respostas são avaliados qualitativamente em campo, sem escore, P, S ou P×S. Saúde e bem-estar e indicadores separados não geram classificação.',
+      "Toda classificação abaixo é PROVISÓRIA: confirmar em campo a atividade real e os controles (NR-01, 1.5.4.4.5.3; NR-17, 17.3.1.1).",
       lwPageW - margin * 2,
     );
     doc.text(introLines, margin, 84);
@@ -1481,21 +1122,6 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
       },
     });
 
-    if (temGruposPequenosInv) {
-      const notaInvY = (doc as any).lastAutoTable.finalY + 12;
-      doc.setFont("helvetica", "normal");
-      doc.setFontSize(8.5);
-      doc.setTextColor(70, 70, 70);
-      const listaPeqInv = setoresPequenosInv
-        .map((s) => formatLabelGes(s.label).replace(/\n/g, " "))
-        .join("; ");
-      const notaPeqLines = doc.splitTextToSize(
-        `Avaliação qualitativa em campo (< 3 respostas — resultados individuais e funções omitidos por sigilo e representatividade): ${listaPeqInv}. Verificar exigências reais da atividade, controles existentes e eventuais perigos em campo para registro no PGR definitivo.`,
-        lwPageW - margin * 2,
-      );
-      doc.text(notaPeqLines, margin, notaInvY);
-    }
-
     // ---- GES cadastrados pendentes de avaliação (sem P/S, sem nível) ----
     if (!somenteAvaliados && data.gesSemAvaliacao.length > 0) {
       const pendStartY = (doc as any).lastAutoTable.finalY + 18;
@@ -1531,14 +1157,12 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
       y = 60;
     }
 
-    // ============== 10. RECOMENDAÇÕES PRELIMINARES PARA VERIFICAÇÃO EM CAMPO ==============
+    // ============== 08. RECOMENDAÇÕES PRELIMINARES PARA VERIFICAÇÃO EM CAMPO ==============
     if (incluirPlanoAcao) {
       sectionTitle("Plano de Ação Preliminar");
       paragraph(
-        "Medidas sugeridas por GES, com prazo e prioridade PROVISÓRIOS (decorrem da classificação da seção 09). " +
-          "Medidas que modificam a organização do trabalho vêm antes das individuais (Guia MTE, p. 15; NR-01, " +
-          'subitem 1.4.1 "g"). A empresa escolhe as medidas e registra no plano do PGR cronograma, responsáveis ' +
-          "e forma de acompanhamento e aferição (NR-01, subitem 1.5.5.2.2).",
+        "Prazos e prioridades provisórios. Medidas na organização do trabalho vêm antes das individuais (Guia MTE, p. 15). " +
+          "A empresa define responsável, prazo e como conferir o resultado (NR-01, 1.5.5.2.2).",
       );
 
       const ordem: NivelRisco[] = ["Crítico", "Alto", "Médio", "Baixo"];
@@ -1546,11 +1170,21 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
       // Linhas sem perigo identificado ("A avaliar") vão para o fim do plano:
       // não têm prioridade definida e não devem aparecer acima das que têm.
       const planoAvaliar: typeof planoBody = [];
+      if (data.relatoOfensivo) {
+        planoBody.push([
+          VERIFICACAO_OFENSIVOS,
+          "Assédio de qualquer natureza no trabalho",
+          "• Divulgar o canal de denúncia e conferir se a equipe conhece e confia nele\n" +
+            "• Verificar em campo, com sigilo, sem perguntar quem respondeu",
+          "Imediato (até 30 dias)",
+          "1ª — Imediata",
+        ]);
+      }
       ordem.forEach((nivel) => {
         // Prioridade e prazo seguem o Nível de Risco PGR do Inventário
         data.setores.forEach((s) => {
-          if (gesAvaliacaoQualitativa(s.n)) return;
-          fatoresDoInventario(s).forEach((fp) => {
+          if (gesAvaliacaoQualitativa(s.n) || s.agrupados) return;
+          linhasInventarioDoGes(s, data.relatoOfensivo).forEach(({ fator: fp }, iLinha) => {
             const nivelPgr: NivelRisco = fp.risco.nivel;
             if (nivelPgr !== nivel) return;
             const mte =
@@ -1563,8 +1197,8 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
             );
             const acaoBase = semPerigo
               ? "• Identificar em campo o perigo e a consequência potencial; classificar pela matriz P×S só depois"
-              : fp.risco.nivel5 === "TOLERÁVEL" || fp.risco.nivel5 === "TRIVIAL"
-                ? "• Verificar autonomia e organização da atividade em campo"
+              : fp.risco.nivel5 === "TRIVIAL"
+                ? "• Manter as práticas atuais e reavaliar no próximo ciclo"
                 : acoes.length
                   ? acoes
                       .slice(0, 2)
@@ -1572,13 +1206,11 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
                       .join("\n")
                   : "• Verificar condições de trabalho e controles em campo";
             (semPerigo ? planoAvaliar : planoBody).push([
-              rotuloGes(s),
+              iLinha === 0 || semPerigo ? rotuloGes(s) : "",
               mte.perigo,
               acaoBase,
-              semPerigo
-                ? "Após identificar o perigo em campo"
-                : `${NIVEL_PRAZO[nivelPgr]}\n(provisório)`,
-              semPerigo ? "A avaliar" : `${NIVEL_PRIORIDADE[nivelPgr]}\n(provisória)`,
+              semPerigo ? "Após identificar o perigo em campo" : NIVEL_PRAZO[nivelPgr],
+              semPerigo ? "A avaliar" : NIVEL_PRIORIDADE[nivelPgr],
             ]);
           });
         });
@@ -1604,16 +1236,18 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
             });
         }
       });
-      const temGruposPequenosPlano = data.setores.some((s) => gesAvaliacaoQualitativa(s.n));
       data.setores
-        .filter((s) => gesAvaliacaoQualitativa(s.n))
-        .forEach((s) => {
+        .filter((s) => gesAvaliacaoQualitativa(s.n) || s.agrupados)
+        .flatMap((s) =>
+          s.agrupados ? s.agrupados.map((a) => formatLabelGes(a.label)) : [rotuloGes(s)],
+        )
+        .forEach((rotulo) => {
           planoAvaliar.push([
-            rotuloGes(s),
+            rotulo,
             "Avaliação qualitativa em campo (< 3 resp.)",
-            "• Observação das condições reais de trabalho, análise da atividade, controles existentes e escuta protegida",
-            "Definir após avaliação em campo",
-            "Avaliação qualitativa em campo",
+            "• Observar a atividade e ouvir a equipe toda",
+            "Após a visita",
+            "A avaliar",
           ]);
         });
       if (data.setores.length === 0)
@@ -1644,45 +1278,45 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
         head: [
           [
             "GES / Setores",
-            "Fator a verificar",
+            "Fator",
             "Medidas sugeridas",
-            "Prazo\nprovisório",
-            "Prioridade\nprovisória",
+            "Prazo",
+            "Prioridade",
+            "Responsável",
+            "Como conferir",
           ],
         ],
+        // Responsável e forma de acompanhamento são da empresa (NR-01, 1.5.5.2.2):
+        // colunas em branco para preencher, não texto inventado.
         body: planoBody.length
-          ? planoBody
-          : [["—", "—", "Sem medidas quantitativas aplicáveis no recorte", "—", "—"]],
-        headStyles: { fillColor: ACCENT, textColor: 255, fontSize: 8.5, halign: "center" },
-        styles: { fontSize: 8.5, cellPadding: 5, valign: "top", overflow: "linebreak" },
+          ? planoBody.map((l) => [...l, "", ""])
+          : [["—", "—", "Sem medidas aplicáveis no recorte", "—", "—", "", ""]],
+        headStyles: { fillColor: ACCENT, textColor: 255, fontSize: 7.5, halign: "center" },
+        styles: { fontSize: 7.5, cellPadding: 4, valign: "top", overflow: "linebreak" },
         alternateRowStyles: { fillColor: [248, 250, 252] },
         columnStyles: {
-          0: { cellWidth: 110, fontStyle: "bold" },
-          1: { cellWidth: 96 },
-          2: { cellWidth: 169 },
-          3: { cellWidth: 70, halign: "center" },
-          4: { cellWidth: 70, halign: "center", fontStyle: "bold" },
+          0: { cellWidth: 78, fontStyle: "bold" },
+          1: { cellWidth: 72 },
+          2: { cellWidth: 115 },
+          3: { cellWidth: 65, halign: "center" },
+          4: { cellWidth: 55, halign: "center", fontStyle: "bold" },
+          5: { cellWidth: 65 },
+          6: { cellWidth: 65 },
         },
         rowPageBreak: "avoid",
         didParseCell: colorirNivel(4, true),
         margin: { left: margin, right: margin },
       });
       y = (doc as any).lastAutoTable.finalY + 12;
-      if (temGruposPequenosPlano) {
-        const listaPeqPlano = data.setores
-          .filter((s) => gesAvaliacaoQualitativa(s.n))
-          .map((s) => formatLabelGes(s.label).replace(/\n/g, " "))
-          .join("; ");
-        callout(
-          `Providência geral — avaliação qualitativa em campo (grupos com menos de 3 respostas: ${listaPeqPlano}): realizar observação das condições reais de trabalho, análise da atividade, verificação das medidas de controle existentes e escuta protegida com as equipes, sem atribuição de escore individual do questionário.`,
-          ACCENT,
+      if (planoBody.length)
+        paragraph(
+          "Medidas coletivas, sem expor respostas individuais. Acolhimento voluntário e confidencial; encaminhamento ao PCMSO pelo fluxo normal.",
+          8.5,
         );
-      }
-      if (planoBody.length) paragraph(NOTA_MEDIDAS_COLETIVAS, 8.5);
       y += 8;
     }
 
-    // ============== 11. CONCLUSÃO TÉCNICA ==============
+    // ============== 09. CONCLUSÃO TÉCNICA ==============
     sectionTitle("Conclusão Técnica", { samePageIfFits: 520 });
     const nivelGeral: NivelRisco =
       data.contagemNiveis.Crítico > 0
@@ -1694,11 +1328,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
             : "Baixo";
 
     paragraph(
-      "O questionário psicossocial aplicado apontou questões organizacionais para aprofundamento, " +
-        "alinhadas à nomenclatura do Guia de Fatores de Riscos Psicossociais do MTE. A seção 09 traz " +
-        "uma classificação PROVISÓRIA (P × S) de cada GES; a identificação definitiva dos perigos e a " +
-        "confirmação de P e S para o GRO/PGR (NR-01) e a NR-17 dependem da avaliação das atividades " +
-        "reais, da exposição e dos controles em campo.",
+      "A classificação do inventário é provisória. A AEP fica concluída depois da avaliação em campo da atividade real, da exposição e dos controles.",
     );
 
     const totalCad = data.gesCadastrados.length;
@@ -1721,16 +1351,8 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
         "Os achados devem ser interpretados apenas para os setores/GES reavaliados, considerando o período, a amostra e o escopo complementar da nova coleta.",
       );
     } else if (somenteAvaliados) {
-      callout(
-        temGesSigiloP2
-          ? `A empresa ${data.empresaNome} concluiu a coleta psicossocial deste ciclo (${gesAvaVisiveis.length} grupo(s) com amostra representativa e ${gesPequenosNomes.length} grupo(s) direcionado(s) para avaliação qualitativa em campo; totais omitidos por sigilo individual). ` +
-              `A presente AEP subsidia o Inventário de Riscos do PGR e o Plano de Ação após validação ocupacional em campo.`
-          : `A empresa ${data.empresaNome} teve ${data.totalRespostas} respostas válidas distribuídas em ${totalAva} GES avaliados neste ciclo. ` +
-              `A presente AEP contempla todos os GES participantes e subsidia o Inventário de Riscos do PGR e o Plano de Ação após validação das medidas de controle em campo.`,
-        NIVEL_COR[nivelGeral],
-      );
       paragraph(
-        "A avaliação deve ser revista em mudanças significativas ou no ciclo anual do PGR, conforme NR-01.",
+        "A avaliação deve ser revista em até 2 anos, ou antes nos casos do subitem 1.5.4.4.6 da NR-01.",
       );
     } else {
       callout(
@@ -1745,58 +1367,13 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
       paragraph(
         "Os achados foram integrados ao Inventário de Riscos do PGR e ao Plano de Ação recomendado. " +
           "Os GES sem respostas neste ciclo devem ser priorizados na próxima aplicação ou ter a ausência " +
-          "de participantes formalmente justificada. A avaliação deve ser revista em mudanças significativas " +
-          "ou no ciclo anual do PGR, conforme NR-01.",
+          "de participantes formalmente justificada. A avaliação deve ser revista em até 2 anos, " +
+          "ou antes nos casos do subitem 1.5.4.4.6 da NR-01.",
       );
     }
 
-    // Conteúdo mínimo do inventário (NR-01, 1.5.7.3.2 — Guia MTE, p. 13):
-    // o que este relatório traz e o que o responsável técnico completa em campo.
-    subTitle("Conteúdo mínimo do inventário de riscos (NR-01, subitem 1.5.7.3.2)");
-    const itensMin = conteudoMinimoInventario({
-      temControlesInformados: controlesAplicadosCount > 0,
-    });
-    const COR_SITUACAO: Record<string, [number, number, number]> = {
-      Atendido: [21, 128, 61],
-      Parcial: [180, 83, 9],
-      Provisório: [180, 83, 9],
-      Pendente: [185, 28, 28],
-    };
-    ensure(60);
-    autoTable(doc, {
-      startY: y,
-      head: [["Item", "Conteúdo exigido", "Situação", "Onde está / o que falta"]],
-      body: itensMin.map((i) => [i.item, i.conteudo, i.situacao, i.onde]),
-      headStyles: { fillColor: ACCENT, textColor: 255, fontSize: 8, halign: "center" },
-      styles: { fontSize: 8, cellPadding: 3, valign: "top", overflow: "linebreak" },
-      alternateRowStyles: { fillColor: [248, 250, 252] },
-      columnStyles: {
-        0: { cellWidth: 30, halign: "center", fontStyle: "bold" },
-        1: { cellWidth: 150 },
-        2: { cellWidth: 62, fontStyle: "bold" },
-        3: {},
-      },
-      margin: { left: margin, right: margin },
-      didParseCell: (d: any) => {
-        if (d.section === "body" && d.column.index === 2) {
-          const c = COR_SITUACAO[String(d.cell.raw)];
-          if (c) d.cell.styles.textColor = c;
-        }
-      },
-    });
-    y = (doc as any).lastAutoTable.finalY + 12;
-
-    // Notas de conformidade adicionais (participação e caráter preliminar)
     paragraph(
-      "Participação dos trabalhadores / CIPA na análise: a lógica participativa do GRO/PGR pressupõe " +
-        "envolvimento da CIPA (ou representantes dos trabalhadores) na análise dos resultados, na " +
-        "priorização das ações e no acompanhamento das medidas de controle. A empresa deve registrar " +
-        "formalmente essa participação na devolutiva técnica.",
-    );
-    paragraph(
-      "O presente relatório possui caráter técnico-preliminar quando houver controles, responsáveis " +
-        "ou evidências pendentes de validação pela empresa em campo. A consolidação final integra-se ao " +
-        "Inventário de Riscos e ao Plano de Ação do PGR após a devolutiva técnica.",
+      "Registrar em ata a apresentação dos resultados aos trabalhadores e à CIPA (ou ao nomeado).",
     );
 
     // ----- Assinaturas: responsável técnico e empresa -----
@@ -1871,111 +1448,6 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
       y = Math.max(ly1, ly2) + 18;
     }
 
-    // ============== 12. ANEXOS ==============
-    if (incluirAnexos) {
-      sectionTitle("Anexos");
-
-      subTitle("Anexo I — Mapeamento técnico dos domínios do questionário aos fatores do Guia MTE");
-      paragraph(
-        "Catálogo completo dos 13 fatores de risco psicossocial do Guia MTE (colunas 'Perigo (fator de risco)' e 'Possível consequência'). A listagem abaixo representa o catálogo normativo de referência — não significa que todos os 13 fatores tenham sido medidos pelas perguntas deste instrumento.",
-      );
-      paragraph(
-        "A coluna 'Domínio do questionário aplicado' indica qual domínio do instrumento efetivamente aplicado pode enquadrar cada fator ('Não contemplado' quando nenhum); 'Agente / Situação' descreve a correspondência conceitual adotada pelo método; o enquadramento efetivo de cada domínio no Inventário exige validação técnica entre os itens realmente aplicados e as condições observadas em campo. " +
-          `No caso de Interface trabalho-indivíduo em sobrecarga, o enquadramento exige itens de interferência do trabalho na vida pessoal (${ITENS_INTERFACE_SOBRECARGA.map((i) => `"${i.texto}"`).join("; ")}).`,
-        8.5,
-      );
-      // Domínios do questionário aplicado (não nomes genéricos do método).
-      const dominiosPorFator = dominiosDoInstrumentoPorFator(data.fatoresGerais.map((f) => f.dim));
-      autoTable(doc, {
-        startY: y,
-        head: [
-          [
-            "Domínio do questionário aplicado",
-            "Agente / Situação",
-            "Perigo (fator de risco)",
-            "Possível consequência (Guia MTE)",
-          ],
-        ],
-        body: MTE_MAPA.map((m) => {
-          const doms = dominiosPorFator.get(m.perigo) ?? [];
-          return [
-            doms.length ? doms.join("; ") : NAO_CONTEMPLADO,
-            m.agente,
-            m.perigo,
-            m.consequencia,
-          ];
-        }),
-        headStyles: { fillColor: ACCENT, textColor: 255, fontSize: 8, halign: "center" },
-        styles: { fontSize: 8, cellPadding: 4, valign: "top" },
-        alternateRowStyles: { fillColor: [248, 250, 252] },
-        columnStyles: {
-          0: { fontStyle: "bold", cellWidth: 110 },
-          1: { cellWidth: 140 },
-          2: { fontStyle: "bold", cellWidth: 130 },
-          3: { cellWidth: 95 },
-        },
-        margin: { left: margin, right: margin },
-      });
-      y = (doc as any).lastAutoTable.finalY + 18;
-
-      if (y + 180 > pageH - 60) {
-        doc.addPage();
-        y = margin + 30;
-      }
-      subTitle("Anexo II — Referências metodológicas para avaliação da severidade (S)");
-      paragraph(
-        "Os níveis de severidade (S) abaixo são referências metodológicas do PSICOSAFETY associadas às consequências potenciais do Guia MTE — não constituem classificação atribuída ao caso enquanto a avaliação ocupacional em campo estiver pendente. Cabe ao responsável técnico confirmar ou ajustar S conforme o perigo e a consequência efetivamente identificados em campo, registrando no PGR. " +
-          NOTA_SEPARACAO_P_S,
-      );
-      autoTable(doc, {
-        startY: y,
-        head: [
-          [
-            "Domínio avaliado",
-            "Perigo relacionado",
-            "Possível consequência",
-            "Referência (S)",
-            "Justificativa técnica",
-            "Critério de revisão",
-          ],
-        ],
-        body: data.fundamentacaoSeveridade.map((f) => [
-          f.dominio,
-          f.perigo,
-          f.consequencia,
-          f.nivelEscala,
-          f.justificativa + (f.tratamentoDort ? " DORT: ver nota abaixo." : ""),
-          f.criterioRevisao,
-        ]),
-        headStyles: { fillColor: ACCENT, textColor: 255, fontSize: 8, halign: "center" },
-        styles: { fontSize: 7.5, cellPadding: 3.5, valign: "top" },
-        rowPageBreak: "avoid",
-        alternateRowStyles: { fillColor: [248, 250, 252] },
-        columnStyles: {
-          0: { fontStyle: "bold", cellWidth: 74 },
-          1: { cellWidth: 68 },
-          2: { cellWidth: 62 },
-          3: { halign: "center", fontStyle: "bold", cellWidth: 54 },
-          4: { cellWidth: 126 },
-          5: {},
-        },
-        margin: { left: margin, right: margin },
-      });
-      y = (doc as any).lastAutoTable.finalY + 12;
-      if (data.fundamentacaoSeveridade.some((f) => f.tratamentoDort)) {
-        paragraph(`Nota sobre DORT: ${NOTA_DORT}`, 8.5);
-      }
-
-      subTitle("Anexo III — Base normativa");
-      bullets([
-        "NR-01 — Disposições Gerais e Gerenciamento de Riscos Ocupacionais (GRO/PGR), com a redação da Portaria MTE nº 1.419, de 27 de agosto de 2024.",
-        "NR-17 — Ergonomia.",
-        "Guia de informações sobre os Fatores de Riscos Psicossociais Relacionados ao Trabalho — MTE, Brasília, 2025.",
-        "Lei nº 14.457/2022 — CIPA e prevenção do assédio.",
-        "COPSOQ III — Copenhagen Psychosocial Questionnaire: referência para os domínios do questionário aplicado (os itens são próprios).",
-      ]);
-    }
-
     // ============== Remoção de páginas vazias ==============
     // Detecta páginas sem conteúdo desenhado (criadas por overflow de tabelas
     // ou transições) e as remove ANTES de pintar cabeçalho/rodapé, para que
@@ -1990,10 +1462,6 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
         // Páginas com tabela/título têm milhares de chars.
         if (streamLen < 120) {
           (doc as any).deletePage(p);
-          for (const k of Object.keys(paginaDaSecao)) {
-            if (paginaDaSecao[+k] > p) paginaDaSecao[+k] -= 1;
-          }
-          if (paginaSumario > p) paginaSumario -= 1;
         }
       }
     }
@@ -2001,21 +1469,9 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
     // ============== Cabeçalho/rodapé ==============
     const pages = doc.getNumberOfPages();
 
-    // Números de página no sumário (calculados depois de montar o documento).
-    if (paginaSumario > 0) {
-      doc.setPage(paginaSumario);
-      doc.setFont("helvetica", "bold");
-      doc.setFontSize(10);
-      rgb(PRIMARY);
-      linhasSumarioY.forEach((ly, i) => {
-        const pg = paginaDaSecao[i + 1];
-        if (ly && pg) doc.text(String(pg), pageW - margin - 4, ly, { align: "right" });
-      });
-    }
-
     for (let p = 2; p <= pages; p++) {
       doc.setPage(p);
-      // Dimensões DA PÁGINA: a seção 09 é em paisagem, e com as medidas do
+      // Dimensões DA PÁGINA: a seção 07 é em paisagem, e com as medidas do
       // retrato o cabeçalho saía cortado e o rodapé caía fora da página.
       const pageW = doc.internal.pageSize.getWidth();
       const pageH = doc.internal.pageSize.getHeight();

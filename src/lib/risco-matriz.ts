@@ -18,7 +18,7 @@ export type Nivel = 1 | 2 | 3 | 4 | 5;
 
 /**
  * Escala de severidade do método PSICOSAFETY (impacto à saúde ocupacional).
- * Fonte única: o AEP imprime esta tabela e o Anexo II cita o nível de cada S.
+ * Fonte única: o AEP imprime esta tabela e cita o nível adotado de S.
  * Descreve consequências psicológicas; DORT (consequência física) não é
  * classificada aqui — vai para a avaliação ergonômica.
  */
@@ -260,7 +260,7 @@ export const NOTA_TRIAGEM_PRELIMINAR =
   "reais da atividade, controles existentes e confirmação dos perigos (NR-01 item 1.5.4 / Guia MTE).";
 
 /**
- * Criticidade psicossocial do questionário (triagem em 3 faixas, idêntica à seção 06 do AEP):
+ * Criticidade psicossocial do questionário (triagem em 3 faixas, idêntica à seção 05 do AEP):
  *   0–49% = BAIXO · 50–79% = MÉDIO · 80–100% = ALTO.
  * NÃO constitui probabilidade ocupacional (P) nem classificação definitiva P×S.
  */

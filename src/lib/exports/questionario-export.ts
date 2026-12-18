@@ -1,6 +1,8 @@
 import { LIKERT_FREQ, LIKERT_GRAU } from "@/lib/copsoq";
 import { carregarJsPdf } from "@/lib/pdf-loader";
 
+import { agruparDimsPorVersao } from "@/lib/questionario-versoes";
+
 export type DimensaoExport = {
   id: string;
   slug: string;
@@ -38,6 +40,8 @@ export type VersaoExport = {
 
 export type LinhaExportacaoPergunta = {
   versao: string;
+  /** A versão é a que o link público entrega. */
+  emUso: boolean;
   dimensaoOrdem: number;
   dimensao: string;
   slug: string;
@@ -82,39 +86,61 @@ export function montarLinhasQuestionario(
     opcsPorPerg.set(o.pergunta_id, arr);
   });
 
-  const dimsOrd = [...dims].sort((a, b) => a.ordem - b.ordem);
+  // Versão em uso primeiro; as antigas depois, sem intercalar.
+  const grupos = agruparDimsPorVersao(dims, versoes);
   const linhas: LinhaExportacaoPergunta[] = [];
 
-  dimsOrd.forEach((d) => {
-    const v = d.versao_id ? versaoMap.get(d.versao_id) : undefined;
-    const versaoLabel = v
-      ? `${v.codigo}${v.vigente ? " (vigente)" : ""}`
-      : d.versao_id
-        ? d.versao_id
-        : "Sem versão";
-    const pergsDim = pergs
-      .filter((p) => p.dimensao_id === d.id)
-      .sort((a, b) => a.ordem - b.ordem);
+  grupos.forEach(({ dims: dimsGrupo, emUso }) =>
+    dimsGrupo.forEach((d) => {
+      const v = d.versao_id ? versaoMap.get(d.versao_id) : undefined;
+      const versaoLabel = v
+        ? `${v.codigo}${v.vigente ? " (vigente)" : ""}`
+        : d.versao_id
+          ? d.versao_id
+          : "Sem versão";
+      const pergsDim = pergs
+        .filter((p) => p.dimensao_id === d.id)
+        .sort((a, b) => a.ordem - b.ordem);
 
-    pergsDim.forEach((p) => {
-      linhas.push({
-        versao: versaoLabel,
-        dimensaoOrdem: d.ordem,
-        dimensao: d.titulo,
-        slug: d.slug,
-        dimensaoAtiva: d.ativo,
-        ordem: p.ordem,
-        codigo: p.codigo,
-        texto: p.texto,
-        escalaTipo: ESCALA_LABEL[p.escala] ?? p.escala,
-        opcoesTexto: formatarOpcoes(p.escala, opcsPorPerg.get(p.id) ?? []),
-        invertida: p.reverse,
-        ativa: p.ativo,
+      pergsDim.forEach((p) => {
+        linhas.push({
+          versao: versaoLabel,
+          emUso,
+          dimensaoOrdem: d.ordem,
+          dimensao: d.titulo,
+          slug: d.slug,
+          dimensaoAtiva: d.ativo,
+          ordem: p.ordem,
+          codigo: p.codigo,
+          texto: p.texto,
+          escalaTipo: ESCALA_LABEL[p.escala] ?? p.escala,
+          opcoesTexto: formatarOpcoes(p.escala, opcsPorPerg.get(p.id) ?? []),
+          invertida: p.reverse,
+          ativa: p.ativo,
+        });
       });
-    });
-  });
+    }),
+  );
 
   return linhas;
+}
+
+/** A pergunta aparece hoje para quem abre o link. */
+export function noLink(l: Pick<LinhaExportacaoPergunta, "emUso" | "ativa" | "dimensaoAtiva">) {
+  return l.emUso && l.ativa && l.dimensaoAtiva;
+}
+
+/** "No link: PSICOSAFETY-2026-01 (23 perguntas). Fora do link: interno-v1 (32)." */
+export function resumoVersoes(linhas: LinhaExportacaoPergunta[]): string {
+  const emLink = linhas.filter(noLink);
+  const versaoEmUso = linhas.find((l) => l.emUso)?.versao.replace(" (vigente)", "");
+  const fora = new Map<string, number>();
+  for (const l of linhas.filter((x) => !x.emUso)) fora.set(l.versao, (fora.get(l.versao) ?? 0) + 1);
+  const foraTxt = [...fora].map(([v, n]) => `${v} (${n})`).join(", ");
+  return (
+    `No link: ${versaoEmUso ?? "nenhuma versão vigente"} (${emLink.length} perguntas).` +
+    (foraTxt ? ` Fora do link, guardadas para ler respostas antigas: ${foraTxt}.` : "")
+  );
 }
 
 function escapeCsvCell(value: string): string {
@@ -139,6 +165,7 @@ export function gerarCsvQuestionario(linhas: LinhaExportacaoPergunta[]): string 
     "Opções / Valores",
     "Invertida (alto = bom)",
     "Pergunta Ativa",
+    "Aparece no link",
   ];
   const corpo = linhas.map((l) =>
     [
@@ -154,6 +181,7 @@ export function gerarCsvQuestionario(linhas: LinhaExportacaoPergunta[]): string 
       l.opcoesTexto,
       l.invertida ? "Sim" : "Não",
       l.ativa ? "Sim" : "Não",
+      noLink(l) ? "Sim" : "Não",
     ]
       .map(escapeCsvCell)
       .join(";"),
@@ -200,12 +228,7 @@ export async function gerarPdfQuestionario(
   doc.text("PSICOSAFETY — BANCO DE PERGUNTAS DO QUESTIONÁRIO", margin + 14, 48);
   doc.setFont("helvetica", "normal");
   doc.setFontSize(8.5);
-  const totalAtivas = linhas.filter((l) => l.ativa && l.dimensaoAtiva).length;
-  doc.text(
-    `Total: ${linhas.length} perguntas em ${dims.length} dimensões (${totalAtivas} ativas em dimensões ativas)`,
-    margin + 14,
-    63,
-  );
+  doc.text(resumoVersoes(linhas), margin + 14, 63);
 
   autoTable(doc, {
     startY: 86,
@@ -217,7 +240,7 @@ export async function gerarPdfQuestionario(
         "Texto da Pergunta",
         "Escala e Opções",
         "Invertida",
-        "Ativa",
+        "No link",
       ],
     ],
     body: linhas.map((l) => [
@@ -227,7 +250,7 @@ export async function gerarPdfQuestionario(
       l.texto,
       `${l.escalaTipo}\n${l.opcoesTexto}`,
       l.invertida ? "Sim" : "Não",
-      l.ativa && l.dimensaoAtiva ? "Sim" : "Não",
+      noLink(l) ? "Sim" : "Não",
     ]),
     headStyles: {
       fillColor: [37, 99, 235],
