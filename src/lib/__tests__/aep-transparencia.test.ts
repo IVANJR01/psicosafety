@@ -440,7 +440,7 @@ describe("revisão técnica dez/2026: auditoria de P, sigilo de GES < 3 e supres
       expect(conteudoNormalizado).toContain("P4 × S4 = 16 INTOLERÁVEL");
       expect(conteudoNormalizado).toContain("Toda classificação abaixo é PROVISÓRIA");
       // GES < 3 respostas continua sem P, S ou P×S.
-      expect(conteudoNormalizado).toContain("Avaliação qualitativa em campo, sem P × S");
+      expect(conteudoNormalizado).toContain("Avaliar em campo (sem P × S)");
       expect(conteudoNormalizado).not.toContain("Data: ____");
       expect(savedFiles).toHaveLength(1);
     } finally {

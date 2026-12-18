@@ -201,8 +201,18 @@ describe("domínio sem nenhuma resposta", () => {
 
   it("medida de risco TOLERÁVEL é a do fator da linha, não um texto fixo", async () => {
     const { plano } = await gerar(ds);
-    const demais = doGes(plano, "Demais").find((l) => l[1] === SOBRECARGA)!;
-    expect(demais[2]).toContain("jornada");
     expect(plano.flat().join(" ")).not.toContain("Verificar autonomia e organização da atividade");
+  });
+
+  it("setores pequenos agrupados têm uma linha cada no inventário e no plano, sem P × S", async () => {
+    const { inventario, plano } = await gerar(ds);
+    for (const nome of ["Administrativo", "Separação", "Loja", "Limpeza"]) {
+      const inv = inventario.filter((l) => l[0].includes(nome));
+      expect(inv).toHaveLength(1);
+      expect(inv[0][5]).toBe("Avaliar em campo\n(sem P × S)");
+      expect(inv[0].join(" ")).not.toMatch(/P\d × S\d/);
+      expect(plano.filter((l) => l[0].includes(nome))).toHaveLength(1);
+    }
+    expect(inventario.some((l) => l[0].includes("Demais setores agrupados"))).toBe(false);
   });
 });

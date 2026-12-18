@@ -663,7 +663,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
       `Questionário próprio e anônimo (${data.itensRespondidos} itens respondidos), baseado nos domínios do COPSOQ III (não é a versão validada). Resultado só coletivo.`,
       "Cada domínio é ligado a um fator do Guia MTE. Saúde e bem-estar é só informativo.",
       "Nível de risco pela matriz P × S abaixo. É provisório até a avaliação em campo da atividade real e dos controles (NR-01, 1.5.4.4.5.3).",
-      'Setores com menos de 3 respostas entram em "Demais setores agrupados", para ninguém ser identificado.',
+      'Setores com menos de 3 respostas: o resultado do questionário sai somado em "Demais setores agrupados", para ninguém ser identificado. No inventário e no plano, cada um tem linha própria, avaliada em campo.',
       "Base: NR-01 (Portaria MTE nº 1.419/2024), NR-17, Guia MTE de fatores psicossociais (2025) e Lei nº 14.457/2022.",
     ]);
     paragraph("Nível de risco = Probabilidade (P) × Severidade (S).");
@@ -945,6 +945,23 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
     }
     if (data.setores.length > 0) {
       data.setores.forEach((s) => {
+        // "Demais setores agrupados" junta GES diferentes só para esconder o
+        // resultado do questionário. No inventário cada GES tem exposição
+        // própria (NR-01, 1.5.7.3.2 "e"): uma linha por GES, avaliada em campo,
+        // sem herdar o P × S do grupo.
+        if (s.agrupados) {
+          s.agrupados.forEach((a) =>
+            invBody.push([
+              formatLabelGes(a.label),
+              "Fatores a identificar em campo",
+              "Menos de 3 respostas no GES: sem nota, por sigilo",
+              "A definir em campo",
+              CONTROLE_PADRAO,
+              "Avaliar em campo\n(sem P × S)",
+            ]),
+          );
+          return;
+        }
         if (gesAvaliacaoQualitativa(s.n)) {
           invBody.push([
             `${rotuloGes(s)}\n(funções omitidas por sigilo)`,
@@ -952,7 +969,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
             "Menos de 3 respostas: sem nota, por sigilo",
             "A definir em campo",
             CONTROLE_PADRAO,
-            "Avaliação qualitativa em campo, sem P × S",
+            "Avaliar em campo\n(sem P × S)",
           ]);
           return;
         }
@@ -1148,7 +1165,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
       ordem.forEach((nivel) => {
         // Prioridade e prazo seguem o Nível de Risco PGR do Inventário
         data.setores.forEach((s) => {
-          if (gesAvaliacaoQualitativa(s.n)) return;
+          if (gesAvaliacaoQualitativa(s.n) || s.agrupados) return;
           linhasInventarioDoGes(s, data.relatoOfensivo).forEach(({ fator: fp }, iLinha) => {
             const nivelPgr: NivelRisco = fp.risco.nivel;
             if (nivelPgr !== nivel) return;
@@ -1202,10 +1219,13 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
         }
       });
       data.setores
-        .filter((s) => gesAvaliacaoQualitativa(s.n))
-        .forEach((s) => {
+        .filter((s) => gesAvaliacaoQualitativa(s.n) || s.agrupados)
+        .flatMap((s) =>
+          s.agrupados ? s.agrupados.map((a) => formatLabelGes(a.label)) : [rotuloGes(s)],
+        )
+        .forEach((rotulo) => {
           planoAvaliar.push([
-            rotuloGes(s),
+            rotulo,
             "Avaliação qualitativa em campo (< 3 resp.)",
             "• Observar a atividade e ouvir a equipe toda",
             "Após a visita",

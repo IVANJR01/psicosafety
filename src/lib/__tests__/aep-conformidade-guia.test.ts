@@ -191,7 +191,7 @@ describe("PDF do AEP conforme o Guia MTE", () => {
     expect(t).not.toContain("Manual MTE 2026");
     expect(t).not.toContain("Nº Trab.");
     // GES < 3 respostas continua sem P, S ou P×S.
-    expect(t).toContain("Avaliação qualitativa em campo, sem P × S");
+    expect(t).toContain("Avaliar em campo (sem P × S)");
   });
 });
 
