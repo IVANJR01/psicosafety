@@ -12,6 +12,7 @@ import {
 import type { Resposta } from "./respostas";
 import { grupoSelecionado, separarPorVersao } from "./versoes-respostas";
 import { buscarTodas } from "@/lib/paginacao";
+import { idsRespostasOcultas, semOcultas } from "@/lib/respostas-ocultas";
 
 /**
  * Endpoint server-side agregado para o Portal da Empresa.
@@ -86,7 +87,9 @@ export const getResumoGerencialEmpresa = createServerFn({ method: "GET" })
       supabaseAdmin.from("questionario_versoes").select("id,nome,codigo"),
     ]);
 
-    const todasRespostas: Resposta[] = (respRows ?? []).map((r) => ({
+    // Respostas ocultas ficam guardadas, mas fora do resumo, do portal e do PGR.
+    const ocultas = await idsRespostasOcultas(supabaseAdmin as any);
+    const todasRespostas: Resposta[] = semOcultas(respRows ?? [], ocultas).map((r) => ({
       id: r.id,
       empresaId: r.empresa_id ?? null,
       codigoEmpresa: r.codigo_empresa,

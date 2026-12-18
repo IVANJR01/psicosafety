@@ -1,6 +1,7 @@
 import { supabase } from "@/integrations/supabase/client";
 import { dimensionRiskScore, dimensoesDaVersao, type Answers } from "@/lib/copsoq";
 import { buscarTodas } from "@/lib/paginacao";
+import { idsRespostasOcultas, semOcultas } from "@/lib/respostas-ocultas";
 
 export type CampaignType = "general" | "sector_reassessment" | "complementary";
 export type ScopeMode = "all_sectors" | "selected_sectors";
@@ -244,7 +245,7 @@ export async function analisarSetoresDaCampanha(campanhaId: string): Promise<Set
       .eq("campanha_id", campanhaId)
       .order("id")
       .range(de, ate),
-  );
+  ).then(async (rs) => semOcultas(rs, await idsRespostasOcultas(supabase as any)));
   // Setor → versão → respostas. Cada versão é pontuada com a SUA estrutura (o
   // mesmo código de pergunta pode ter outra redação em outra versão); resposta
   // sem versão identificada não é pontuada.
@@ -435,7 +436,7 @@ export async function getReavaliacaoStats(campanha: CampanhaComEmpresa): Promise
       .order("created_at", { ascending: false })
       .order("id")
       .range(de, ate),
-  );
+  ).then(async (rs) => semOcultas(rs, await idsRespostasOcultas(supabase as any)));
 
   const inicioMs = new Date(campanha.inicio).getTime();
   const byNome = new Map<string, { count: number; funcoes: Set<string>; ultima: string | null }>();

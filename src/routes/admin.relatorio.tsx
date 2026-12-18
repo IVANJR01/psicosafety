@@ -95,6 +95,7 @@ import { gerarRelatorioAEPpdf } from "@/lib/exports/aep-pdf";
 import { AEPErrorDialog, type AEPErrorInfo } from "@/components/admin/AEPErrorDialog";
 import { CorrigirFuncoesDialog } from "@/components/admin/CorrigirFuncoesDialog";
 import { CorrigirSetorDialog } from "@/components/admin/CorrigirSetorDialog";
+import { RespostasOcultasCard } from "@/components/admin/RespostasOcultasCard";
 import { Loader2 } from "lucide-react";
 
 export const Route = createFileRoute("/admin/relatorio")({
@@ -1067,6 +1068,8 @@ function Relatorio() {
           toast.success("Saneamento aplicado. Clique em Exportar AEP Premium para revalidar.");
         }}
       />
+
+      {dados?.ehAdmin && <RespostasOcultasCard onAlterado={() => void recarregarPainel()} />}
 
       {carregando && !dados && (
         <Card className="print:hidden">

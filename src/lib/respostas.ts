@@ -1,6 +1,7 @@
 import { supabase } from "@/integrations/supabase/client";
 import type { Answers } from "./copsoq";
 import { buscarTodas } from "@/lib/paginacao";
+import { idsRespostasOcultas, semOcultas } from "@/lib/respostas-ocultas";
 
 export type Resposta = {
   id: string;
@@ -53,7 +54,7 @@ export async function listRespostas(): Promise<Resposta[]> {
       .order("id")
       .range(de, ate),
   );
-  return data.map(mapRow);
+  return semOcultas(data, await idsRespostasOcultas(supabase as any)).map(mapRow);
 }
 
 /**
@@ -71,7 +72,7 @@ export async function listRespostasEmpresa(empresaId: string): Promise<Resposta[
       .order("id")
       .range(de, ate),
   );
-  return data.map(mapRow);
+  return semOcultas(data, await idsRespostasOcultas(supabase as any)).map(mapRow);
 }
 
 export async function saveResposta(r: {
