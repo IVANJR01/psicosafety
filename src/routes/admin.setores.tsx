@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { formatGes } from "@/lib/exports/aep-data";
 import { useEffect, useMemo, useState } from "react";
 import { Plus, Archive, Building2, Check, Pencil, X, GitMerge } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -246,7 +247,7 @@ function SetoresPage() {
         </CardHeader>
         <CardContent className="flex flex-col md:flex-row gap-3">
           <Select value={empresaId} onValueChange={setEmpresaId}>
-            <SelectTrigger className="md:w-72">
+            <SelectTrigger className="md:w-72" aria-label="Empresa do novo setor">
               <SelectValue placeholder="Selecione a empresa" />
             </SelectTrigger>
             <SelectContent>
@@ -349,7 +350,7 @@ function SetoresPage() {
                           {s.nome}
                           {s.ges ? (
                             <Badge variant="secondary" className="text-[10px]">
-                              GES {s.ges}
+                              {formatGes(s.ges)}
                             </Badge>
                           ) : null}
                         </div>
@@ -421,11 +422,14 @@ function SetoresPage() {
               </div>
             </div>
             <div>
-              <label className="text-[11px] uppercase tracking-wider text-muted-foreground">
+              <label
+                htmlFor="st-sel-2"
+                className="text-[11px] uppercase tracking-wider text-muted-foreground"
+              >
                 Setor de destino
               </label>
               <Select value={unifyDestino} onValueChange={setUnifyDestino}>
-                <SelectTrigger>
+                <SelectTrigger id="st-sel-2">
                   <SelectValue placeholder="Selecione o setor correto" />
                 </SelectTrigger>
                 <SelectContent>

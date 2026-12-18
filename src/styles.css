@@ -66,13 +66,15 @@
   --accent: oklch(0.955 0.018 255);
   --accent-foreground: oklch(0.3 0.09 258);
 
-  --success: oklch(0.58 0.11 165);
+  /* L 0.48: texto verde sobre fundo verde-claro (bg-success/15) passa de 3,4:1 para 4,9:1 (WCAG AA). */
+  --success: oklch(0.48 0.11 165);
   --success-foreground: oklch(0.99 0.005 160);
 
   --warning: oklch(0.76 0.14 70);
   --warning-foreground: oklch(0.2 0.05 60);
 
-  --destructive: oklch(0.55 0.19 25);
+  /* L 0.50: texto vermelho sobre bg-destructive/10 passa de 4,3:1 para 5,6:1 (WCAG AA). */
+  --destructive: oklch(0.5 0.19 25);
   --destructive-foreground: oklch(0.99 0.005 25);
 
   --border: oklch(0.91 0.015 250);

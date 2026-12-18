@@ -101,11 +101,13 @@ function QuestionarioAdmin() {
       const {
         data: { session },
       } = await supabase.auth.getSession();
-      setUso(
-        await getUsoVersoesQuestionario({
-          headers: { Authorization: `Bearer ${session?.access_token ?? ""}` },
-        }),
-      );
+      const u = (await getUsoVersoesQuestionario({
+        headers: { Authorization: `Bearer ${session?.access_token ?? ""}` },
+      })) as UsoVersoes | undefined;
+      if (!u || !Array.isArray(u.versoesComRespostas)) {
+        throw new Error("resposta inesperada do servidor");
+      }
+      setUso(u);
     } catch (err) {
       console.error("Uso das versões indisponível — edição travada", err);
       setUso(null);

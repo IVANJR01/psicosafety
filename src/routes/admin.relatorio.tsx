@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { ordemPtBr } from "@/lib/utils";
 import {
   agruparGruposPequenos,
   ehGrupoAgrupado,
@@ -365,7 +366,7 @@ function Relatorio() {
         empresaSel === ALL ? resumos : resumos.filter((r) => r.empresa.codigo === empresaSel);
       const set = new Set<string>();
       targetResumos.forEach((r) => r.setoresColetivos.forEach((s) => set.add(s.setor)));
-      return [...set].sort();
+      return [...set].sort(ordemPtBr);
     }
     const counts = new Map<string, number>();
     const source =
@@ -380,7 +381,7 @@ function Relatorio() {
     return [...counts.entries()]
       .filter(([, n]) => podeVerQualitativoSst || !gesAvaliacaoQualitativa(n))
       .map(([s]) => s)
-      .sort();
+      .sort(ordemPtBr);
   }, [
     modoAgregado,
     resumos,
@@ -1141,7 +1142,7 @@ function Relatorio() {
       <Card className="print:hidden">
         <CardContent className="pt-6 grid gap-3 sm:grid-cols-4">
           <div>
-            <Label>Empresa</Label>
+            <Label htmlFor="rel-sel-1">Empresa</Label>
             <Select
               value={empresaSel}
               onValueChange={(v) => {
@@ -1150,7 +1151,7 @@ function Relatorio() {
                 setCampanhaSel(ALL);
               }}
             >
-              <SelectTrigger>
+              <SelectTrigger id="rel-sel-1">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -1164,9 +1165,9 @@ function Relatorio() {
             </Select>
           </div>
           <div>
-            <Label>Campanha</Label>
+            <Label htmlFor="rel-sel-2">Campanha</Label>
             <Select value={campanhaSel} onValueChange={setCampanhaSel}>
-              <SelectTrigger>
+              <SelectTrigger id="rel-sel-2">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -1181,9 +1182,9 @@ function Relatorio() {
             </Select>
           </div>
           <div>
-            <Label>GES / Setores</Label>
+            <Label htmlFor="rel-sel-3">GES / Setores</Label>
             <Select value={setorSel} onValueChange={setSetorSel}>
-              <SelectTrigger>
+              <SelectTrigger id="rel-sel-3">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -1415,7 +1416,10 @@ function Relatorio() {
                               <TableCell className="font-medium">
                                 {r.setor}
                                 {r.ges ? (
-                                  <span className="text-muted-foreground"> — GES {r.ges}</span>
+                                  <span className="text-muted-foreground">
+                                    {" "}
+                                    — {formatGes(r.ges)}
+                                  </span>
                                 ) : null}
                                 <div className="text-xs text-muted-foreground">
                                   Respostas: {r.nPrev} → {r.nCur}

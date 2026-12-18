@@ -456,7 +456,10 @@ function AdminLayout() {
           </Button>
         </header>
 
-        <main className="flex-1 p-4 md:p-8 max-w-[1600px] w-full mx-auto">
+        {/* Alinhado à esquerda, junto do cabeçalho: com mx-auto, em telas
+            largas abria uma faixa vazia entre a sidebar e o conteúdo e o título
+            ficava fora do alinhamento do breadcrumb. */}
+        <main className="flex-1 p-4 md:p-8 max-w-[1600px] w-full">
           <Outlet />
         </main>
       </div>

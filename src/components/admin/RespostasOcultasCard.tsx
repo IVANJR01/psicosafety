@@ -37,8 +37,11 @@ export function RespostasOcultasCard({ onAlterado }: { onAlterado?: () => void }
 
   const carregar = useCallback(async () => {
     try {
-      const r = await listar({ headers: await authHeaders() } as never);
-      setOcultas(r.ocultas);
+      const r = (await listar({ headers: await authHeaders() } as never)) as
+        { ocultas?: Oculta[] } | undefined;
+      // Sessão expirada ou recusada pelo servidor devolve outra forma: sem a
+      // lista, o card some em vez de derrubar a tela de Relatórios inteira.
+      setOcultas(Array.isArray(r?.ocultas) ? r.ocultas : []);
     } catch {
       setOcultas([]);
     }

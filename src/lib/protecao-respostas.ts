@@ -20,7 +20,9 @@ export function dimensaoTravada(
   dim: { versao_id?: string | null },
   uso: UsoVersoes | null,
 ): boolean {
-  if (!uso) return true;
+  // Resposta do servidor em outra forma (sessão recusada): trata como sem
+  // informação e trava, em vez de quebrar a tela.
+  if (!uso || !Array.isArray(uso.versoesComRespostas)) return true;
   if (dim.versao_id) return uso.versoesComRespostas.includes(dim.versao_id);
   return uso.temRespostaSemVersao || uso.versoesComRespostas.length > 0;
 }

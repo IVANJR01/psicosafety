@@ -206,6 +206,19 @@ export const NIVEL5_COR: Record<Nivel5, [number, number, number]> = {
   INTOLERÁVEL: [220, 38, 38], // vermelho
 };
 
+/**
+ * Cor do TEXTO sobre `NIVEL5_FILL` (tons 700/800 da mesma cor). `NIVEL5_COR`
+ * é a cor do nível (marcadores); como texto sobre o fundo claro dava de 1,3:1 a
+ * 4:1 e sumia na impressão em preto e branco. Estes dão 4,6:1 a 6,4:1 (WCAG AA).
+ */
+export const NIVEL5_TEXTO: Record<Nivel5, [number, number, number]> = {
+  TRIVIAL: [21, 128, 61],
+  TOLERÁVEL: [22, 101, 52],
+  MODERADO: [133, 77, 14],
+  SUBSTANCIAL: [154, 52, 18],
+  INTOLERÁVEL: [185, 28, 28],
+};
+
 export const NIVEL5_FILL: Record<Nivel5, [number, number, number]> = {
   TRIVIAL: [220, 252, 231],
   TOLERÁVEL: [187, 247, 208],
