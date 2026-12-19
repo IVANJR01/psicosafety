@@ -86,7 +86,8 @@ async function gerar(ds: ReturnType<typeof montar>, opts: AepPdfOptions = {}) {
     texto: textos.join(" ").replace(/\s+/g, " "),
     tabelas,
     estatistica: achar("GES / Setores")!,
-    inventario: achar("(i) P × S / Nível")!,
+    inventario: tabelas.find((t) => t.head.includes("Perigo e fonte"))!,
+    setores: tabelas.filter((t) => t.head.includes("Processo, ambiente ou atividade")),
     plano: achar("Medidas sugeridas"),
   };
 }
@@ -157,36 +158,74 @@ describe("seção 03: efetivo e indicadores complementares", () => {
 describe("seção 05: os 9 itens da NR-01 em colunas próprias", () => {
   const ds = montar(base());
 
-  it("cabeçalho com as 8 colunas, na ordem", async () => {
-    const { inventario } = await gerar(ds);
+  it("cabeçalho curto, sem letras entre parênteses", async () => {
+    const { inventario, setores } = await gerar(ds);
+    expect(setores[0].head).toEqual(["Setor", "Expostos", "Processo, ambiente ou atividade"]);
     expect(inventario.head).toEqual([
-      "(e) GES / Setor",
-      "(a)(b) Processo, ambiente e atividade real",
-      "(c)(h) Perigo (Guia MTE) e fonte / indício",
-      "(d) Possíveis agravos",
-      "(e) Expostos",
-      "(f) Medidas existentes",
-      "(g) Exposição (dur. / freq. / intens.)",
-      "(i) P × S / Nível",
+      "Perigo e fonte",
+      "Agravos",
+      "Medidas existentes",
+      "Exposição",
+      "P × S / Nível",
     ]);
+    expect(JSON.stringify([setores[0].head, inventario.head])).not.toMatch(/\([a-i]\)/);
   });
 
-  it("campos de campo com marcador; expostos = efetivo, nunca nº de respostas", async () => {
-    const { inventario } = await gerar(ds);
-    const costura = inventario.body.find((l) => /Costura/.test(l[0]))!;
-    expect(costura[1]).toBe("[Descrever em campo]");
-    expect(costura[4]).toBe("total: [X]");
-    expect(costura[5]).toBe('[Informar controles ou "Nenhuma"]');
-    expect(costura[6]).toBe("[Confirmar em campo]");
-    expect(costura[7]).toMatch(/P\d × S\d = \d+/);
-    // GES com 2 respostas também tem P × S; expostos continua sendo o efetivo.
-    const limpeza = inventario.body.find((l) => /Limpeza/.test(l[0]))!;
-    expect(limpeza[4]).toBe("total: [X]");
-    expect(limpeza[7]).toMatch(/P\d × S\d = \d+/);
+  it("sem avaliação de campo, o PDF usa traço e o GES pequeno também tem P × S", async () => {
+    const { setores, tabelas, texto } = await gerar(ds);
+    const costura = setores.find((s) => /Costura/.test(s.body[0][0]))!;
+    expect(costura.body[0][1]).toBe("—");
+    expect(costura.body[0][2]).toBe("—");
+    expect(texto).not.toContain("[Descrever em campo]");
+    expect(texto).not.toContain("total: [X]");
+    expect(texto).not.toContain('[Informar controles ou "Nenhuma"]');
+    const limpeza = setores.find((s) => /Limpeza/.test(s.body[0][0]))!;
+    const idx = setores.indexOf(limpeza);
+    const riscos = tabelas.filter((t) => t.head.includes("Perigo e fonte"));
+    expect(riscos[idx].body[0][0]).not.toMatch(/Pendente de avaliação em campo/);
+    expect(riscos[idx].body.some((l) => /P\d × S\d/.test(l[4]))).toBe(true);
+    expect(texto).not.toContain("Pendente de avaliação em campo (sigilo — n < 3)");
 
     const rotulo = ds.gesInventario.find((g) => /Limpeza/.test(g.label))!.label;
     const com = await gerar(ds, { efetivoPorGes: { [rotulo]: 7 } });
-    expect(com.inventario.body.find((l) => /Limpeza/.test(l[0]))![4]).toBe("total: 7");
+    expect(com.setores.find((s) => /Limpeza/.test(s.body[0][0]))!.body[0][1]).toBe("7");
+  });
+
+  it("com avaliação de campo, imprime o que foi salvo e não a pendência", async () => {
+    const rotulo = ds.gesInventario.find((g) => /Limpeza/.test(g.label))!.label;
+    const { texto, setores, tabelas } = await gerar(ds, {
+      avaliacaoCampo: {
+        [rotulo]: {
+          gesChave: rotulo,
+          processo: "Higienização do piso e dos sanitários",
+          expostos: 4,
+          medidas: "Rodízio de tarefas",
+          exposicao: "Diária, jornada integral",
+          perigos: [
+            {
+              perigo: "Excesso de demandas no trabalho (sobrecarga)",
+              fonte: "Ritmo observado na visita de 10/12",
+              p: 3,
+              s: 4,
+              medidas: "Pausa a cada 2 horas",
+              exposicao: "Contínua",
+            },
+          ],
+        },
+      },
+    });
+    const limpeza = setores.find((s) => /Limpeza/.test(s.body[0][0]))!;
+    expect(limpeza.body[0][1]).toBe("4");
+    expect(limpeza.body[0][2]).toBe("Higienização do piso e dos sanitários");
+    const riscos = tabelas.filter((t) => t.head.includes("Perigo e fonte"));
+    const salva = riscos[setores.indexOf(limpeza)].body.find((l) =>
+      l[0].includes("Excesso de demandas no trabalho (sobrecarga)"),
+    )!;
+    expect(salva[0]).toContain("Ritmo observado na visita de 10/12");
+    expect(salva[2]).toBe("Pausa a cada 2 horas");
+    expect(salva[4]).toMatch(/P\d × S\d = \d+/);
+    expect(texto).toContain("Higienização do piso e dos sanitários");
+    expect(texto).not.toMatch(/Limpeza[\s\S]{0,80}Pendente de avaliação em campo/);
   });
 
   it("nota de DORT e demais áreas da NR-17 abaixo da tabela", async () => {
@@ -199,15 +238,17 @@ describe("seção 05: os 9 itens da NR-01 em colunas próprias", () => {
   it("sigilo mantido: com relato, Ofensivos = sigilo e uma linha da empresa, sem número de expostos (uma linha por perigo relatado)", async () => {
     const comRelato = montar([...base(), ...grupo("Costura", 1, { ofensivos: 5 })]);
     expect(comRelato.relatoOfensivo).toBe(true);
-    const { estatistica, inventario } = await gerar(comRelato);
+    const { estatistica, tabelas, texto } = await gerar(comRelato);
     const col = estatistica.head.indexOf("Ofensivos");
     expect(estatistica.body.every((l) => l[col] === "sigilo")).toBe(true);
-    const relato = inventario.body.filter((l) => /Todos os setores/.test(l[0]));
-    // Uma linha por perigo relatado (assédio e eventos violentos), nunca por GES.
-    expect(relato.map((l) => l[2].split("\n")[0]).sort()).toEqual(
+    const relato = tabelas
+      .filter((t) => t.head.includes("Perigo e fonte"))
+      .flatMap((t) => t.body)
+      .filter((l) => /Assédio|Eventos violentos/.test(l[0]));
+    expect(relato.map((l) => l[0].split("\n")[0]).sort()).toEqual(
       [...comRelato.relatosOfensivos].sort(),
     );
-    for (const l of relato) expect(l[4]).toBe("Todos os trabalhadores");
+    expect(texto).toContain("Verificação sigilosa — Comportamentos ofensivos (empresa toda)");
   });
 });
 

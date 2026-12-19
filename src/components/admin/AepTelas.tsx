@@ -10,14 +10,18 @@ import {
 } from "@/components/ui/table";
 import { nivelDoRisco, P_ROTULO, PRAZO, vaiParaPlano, type Nivel } from "@/lib/aep-calculo";
 import type { AepDataset } from "@/lib/exports/aep-data";
+import type { AvaliacoesCampo } from "@/lib/avaliacao-campo";
 import {
   NOTA_DORT_NR17,
   NOTA_PLANO,
   SEM_ACAO_OBRIGATORIA,
   avisosPlano,
   indicadoresComplementares,
-  linhasInventario,
+  blocosInventario,
   linhasPlano,
+  PENDENTE_CAMPO_SIGILO,
+  SUBTITULO_INVENTARIO,
+  TITULO_VERIFICACAO_SIGILOSA,
   notaTabelaResultado,
   tabelaResultadoQuestionario,
   type InventarioCalculado,
@@ -226,63 +230,93 @@ export function AepResultadoGes({
 
 // --------------------------------------------------------- Inventário PGR
 
-/** Seção 05 do PDF: um GES por linha (nunca agrupado), P × S, nível e agravos. */
+/** Seção 05 do PDF: um bloco por setor; relatos sigilosos em caixa própria. */
 export function AepInventario({
   inv,
   efetivoPorGes,
+  avaliacaoCampo,
 }: {
   inv: InventarioCalculado;
   efetivoPorGes?: Record<string, number>;
+  avaliacaoCampo?: AvaliacoesCampo;
 }) {
-  const linhas = linhasInventario(inv, efetivoPorGes);
+  const blocos = blocosInventario(inv, efetivoPorGes, avaliacaoCampo);
   return (
     <Card>
-      <CardContent className="pt-6 space-y-3">
+      <CardContent className="pt-6 space-y-4">
         <h2 className="text-lg font-semibold tracking-tight">
-          Inventário de riscos psicossociais por GES
+          Inventário de riscos psicossociais por setor
         </h2>
-        <p className="text-xs text-muted-foreground">
-          Conteúdo mínimo da NR-01, 1.5.7.3.2. Processo, medidas existentes e exposição são
-          confirmados em campo pelo responsável técnico; P é provisório até essa confirmação.
-        </p>
-        <Table scrollLabel="Inventário de riscos por GES">
-          <TableHeader>
-            <TableRow>
-              <TableHead>GES / Setor</TableHead>
-              <TableHead>Perigo (Guia MTE) e fonte / indício</TableHead>
-              <TableHead>Possíveis agravos</TableHead>
-              <TableHead>Expostos</TableHead>
-              <TableHead className="text-center">P × S / Nível</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {linhas.map((l, i) => (
-              <TableRow
-                key={i}
-                className={`align-top ${l.primeira && i > 0 ? "border-t-2" : ""} ${l.tipo === "sigilo" ? "bg-muted/30" : ""}`}
-              >
-                <TableCell className="font-medium min-w-[160px]">
-                  <Multilinha texto={l.ges} />
-                </TableCell>
-                <TableCell className="min-w-[260px]">
-                  <div className="font-medium">{l.perigo}</div>
-                  <Multilinha texto={l.fonte} className="text-xs text-muted-foreground" />
-                </TableCell>
-                <TableCell className="text-sm min-w-[140px]">{l.agravos}</TableCell>
-                <TableCell className="text-xs text-muted-foreground whitespace-nowrap">
-                  {l.expostos}
-                </TableCell>
-                <TableCell className="text-center min-w-[150px]">
-                  <span
-                    className={`inline-block rounded border px-2 py-1 text-xs font-semibold ${l.nivel ? NIVEL_CLASSE[l.nivel] : "bg-muted text-muted-foreground border-border"}`}
-                  >
-                    <Multilinha texto={l.pxs} />
-                  </span>
-                </TableCell>
-              </TableRow>
+        <p className="text-xs text-muted-foreground">{SUBTITULO_INVENTARIO}</p>
+        {blocos.setores.map((setor) => (
+          <div key={setor.label} className="rounded-lg border overflow-hidden">
+            <div className="grid gap-2 bg-muted/40 px-4 py-3 md:grid-cols-[1.2fr_0.4fr_1.6fr]">
+              <div>
+                <div className="text-[11px] uppercase tracking-wide text-muted-foreground">Setor</div>
+                <div className="font-medium">{setor.setor}</div>
+              </div>
+              <div>
+                <div className="text-[11px] uppercase tracking-wide text-muted-foreground">
+                  Expostos
+                </div>
+                <div>{setor.expostos}</div>
+              </div>
+              <div>
+                <div className="text-[11px] uppercase tracking-wide text-muted-foreground">
+                  Processo, ambiente ou atividade
+                </div>
+                <div>{setor.processo}</div>
+              </div>
+            </div>
+            {setor.pendente ? (
+              <p className="px-4 py-3 text-sm text-muted-foreground">{PENDENTE_CAMPO_SIGILO}</p>
+            ) : (
+              <Table scrollLabel={`Riscos de ${setor.setor}`}>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Perigo e fonte</TableHead>
+                    <TableHead>Agravos</TableHead>
+                    <TableHead>Medidas existentes</TableHead>
+                    <TableHead>Exposição</TableHead>
+                    <TableHead className="text-center">P × S / Nível</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {setor.perigos.map((p) => (
+                    <TableRow key={p.perigo} className="align-top">
+                      <TableCell className="min-w-[240px]">
+                        <div className="font-semibold">{p.perigo}</div>
+                        <div className="text-xs text-muted-foreground">{p.fonte}</div>
+                      </TableCell>
+                      <TableCell className="text-sm">{p.agravos}</TableCell>
+                      <TableCell className="text-sm">{p.medidas}</TableCell>
+                      <TableCell className="text-sm">{p.exposicao}</TableCell>
+                      <TableCell className="text-center min-w-[140px]">
+                        <span
+                          className={`inline-block rounded border px-2 py-1 text-xs font-semibold ${p.nivel ? NIVEL_CLASSE[p.nivel] : "bg-muted text-muted-foreground border-border"}`}
+                        >
+                          <Multilinha texto={p.pxs} />
+                        </span>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            )}
+          </div>
+        ))}
+        {blocos.relatos.length > 0 && (
+          <div className="rounded-lg border border-amber-200 bg-amber-50/40 p-4 space-y-3">
+            <h3 className="font-semibold text-sm">{TITULO_VERIFICACAO_SIGILOSA}</h3>
+            {blocos.relatos.map((r) => (
+              <div key={r.perigo} className="text-sm">
+                <div className="font-semibold">{r.perigo}</div>
+                <div className="text-xs text-muted-foreground">{r.fonte}</div>
+                <div className="text-xs mt-1">{r.pxs.replace(/\n/g, " · ")}</div>
+              </div>
             ))}
-          </TableBody>
-        </Table>
+          </div>
+        )}
         <p className="text-xs italic text-muted-foreground">{NOTA_DORT_NR17}</p>
       </CardContent>
     </Card>

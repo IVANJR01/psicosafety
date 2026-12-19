@@ -4,8 +4,7 @@ import { buildAepDataset, gesMapKey } from "@/lib/exports/aep-data";
 import type { Resposta } from "@/lib/storage";
 
 /*
- * Um GES com menos de 3 respostas que não tem com quem somar não pode entrar
- * nos totais da empresa: total − GES publicados revelaria o grupo.
+ * Cada GES entra no consolidado e no inventário, inclusive com 1 ou 2 respostas.
  * DADOS FICTÍCIOS.
  */
 function respostas(setor: string, n: number, risco: number) {
@@ -63,5 +62,37 @@ describe("AEP — sigilo contra reconstrução por subtração", () => {
     const ok = montar([...respostas("A", 5, 2), ...respostas("B", 4, 5)]);
     expect(ok.temGesIsolado).toBe(false);
     expect(ok.fatoresGerais.find((f) => f.n > 0)!.n).toBe(9);
+  });
+
+  it("dois GES pequenos ficam separados e os dois entram no consolidado", () => {
+    const dois = buildAepDataset({
+      empresa: null,
+      empresaNome: "Empresa Fictícia",
+      setorFiltro: "",
+      campanhaNome: "",
+      responsavelTecnico: "",
+      respostas: [...respostas("A", 5, 2), ...respostas("B", 1, 5), ...respostas("C", 2, 5)],
+      agruparPorGes: true,
+      gesPorSetor: {
+        [gesMapKey("FIC", "A")]: "01",
+        [gesMapKey("FIC", "B")]: "02",
+        [gesMapKey("FIC", "C")]: "03",
+      },
+      gesCadastrados: [
+        { codigoEmpresa: "FIC", setor: "A", ges: "01" },
+        { codigoEmpresa: "FIC", setor: "B", ges: "02" },
+        { codigoEmpresa: "FIC", setor: "C", ges: "03" },
+      ],
+    });
+    expect(dois.setores.map((s) => [s.setor, s.n])).toEqual([
+      ["A", 5],
+      ["B", 1],
+      ["C", 2],
+    ]);
+    expect(dois.temGesIsolado).toBe(false);
+    expect(dois.fatoresGerais.find((f) => f.n > 0)!.n).toBe(8);
+    expect(dois.estatisticaQuestionario.every((l) => !l.label.includes("Demais setores"))).toBe(
+      true,
+    );
   });
 });

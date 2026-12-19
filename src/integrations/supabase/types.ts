@@ -8,6 +8,63 @@ export type Database = {
   };
   public: {
     Tables: {
+      aep_avaliacao_campo: {
+        Row: {
+          atualizado_em: string;
+          atualizado_por: string | null;
+          campanha_id: string | null;
+          empresa_id: string;
+          exposicao: string;
+          expostos: number | null;
+          ges_chave: string;
+          id: string;
+          medidas: string;
+          perigos: Json;
+          processo: string;
+        };
+        Insert: {
+          atualizado_em?: string;
+          atualizado_por?: string | null;
+          campanha_id?: string | null;
+          empresa_id: string;
+          exposicao?: string;
+          expostos?: number | null;
+          ges_chave: string;
+          id?: string;
+          medidas?: string;
+          perigos?: Json;
+          processo?: string;
+        };
+        Update: {
+          atualizado_em?: string;
+          atualizado_por?: string | null;
+          campanha_id?: string | null;
+          empresa_id?: string;
+          exposicao?: string;
+          expostos?: number | null;
+          ges_chave?: string;
+          id?: string;
+          medidas?: string;
+          perigos?: Json;
+          processo?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "aep_avaliacao_campo_empresa_id_fkey";
+            columns: ["empresa_id"];
+            isOneToOne: false;
+            referencedRelation: "empresas";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "aep_avaliacao_campo_campanha_id_fkey";
+            columns: ["campanha_id"];
+            isOneToOne: false;
+            referencedRelation: "campanhas";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       app_secrets: {
         Row: {
           created_at: string;

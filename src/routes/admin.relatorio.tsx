@@ -92,6 +92,9 @@ import {
 } from "@/components/admin/AjusteProbabilidadeDialog";
 import type { AepDataset, GesInventario } from "@/lib/exports/aep-data";
 import { calcularInventario, type InventarioCalculado } from "@/lib/exports/aep-conteudo";
+import { efetivoDasAvaliacoes, type AvaliacoesCampo } from "@/lib/avaliacao-campo";
+import { carregarAvaliacoesCampo } from "@/lib/avaliacao-campo-db";
+import { AvaliacaoCampoPainel } from "@/components/admin/AvaliacaoCampoPainel";
 import {
   AepIndisponivel,
   AepInventario,
@@ -231,6 +234,7 @@ function Relatorio() {
   // GES cadastrados (setor original + GES): a tela monta a AEP com eles, como o PDF.
   const [gesRows, setGesRows] = useState<GesCadastradoRow[]>([]);
   const [empresaSel, setEmpresaSel] = useState<string>(ALL);
+  const [avaliacoesCampo, setAvaliacoesCampo] = useState<AvaliacoesCampo>({});
   const [setorSel, setSetorSel] = useState<string>(ALL);
   const [campanhaSel, setCampanhaSel] = useState<string>(ALL);
   const [gerandoPdf, setGerandoPdf] = useState(false);
@@ -248,6 +252,18 @@ function Relatorio() {
   const { confirmar } = useDialogo();
   const pedirAjustesP = (ges: GesInventario[]) =>
     new Promise<ResultadoAjusteP | null>((resolver) => setAjusteP({ ges, resolver }));
+
+  useEffect(() => {
+    const empresa = empresas.find((e) => e.codigo === empresaSel);
+    if (!empresa || !podeVerQualitativoSst) {
+      setAvaliacoesCampo({});
+      return;
+    }
+    const campanhaId = campanhaSel === ALL ? null : campanhaSel;
+    carregarAvaliacoesCampo(empresa.id, campanhaId)
+      .then(setAvaliacoesCampo)
+      .catch(() => setAvaliacoesCampo({}));
+  }, [empresas, empresaSel, campanhaSel, podeVerQualitativoSst]);
 
   useEffect(() => {
     if (!dados) return;
@@ -1007,9 +1023,17 @@ function Relatorio() {
                       await import("@/lib/control-measures")
                     ).carregarControlesExistentes(dataset.empresa.id)
                   : undefined;
+                const avaliacaoCampoPdf = dataset.empresa
+                  ? await carregarAvaliacoesCampo(
+                      dataset.empresa.id,
+                      campanhaSel === ALL ? null : campanhaSel,
+                    ).catch(() => ({}))
+                  : {};
                 await gerarRelatorioAEPpdf(dataset, {
                   ajustesP: ajusteCampo.ajustes,
                   justificativasP: ajusteCampo.justificativas,
+                  avaliacaoCampo: avaliacaoCampoPdf,
+                  efetivoPorGes: efetivoDasAvaliacoes(avaliacaoCampoPdf),
                   incluirGraficos: true,
                   incluirPlanoAcao: true,
                   incluirAnexos: true,
@@ -1662,7 +1686,22 @@ function Relatorio() {
 
         <TabsContent value="pgr" className="space-y-4">
           {aepTela.ok ? (
-            <AepInventario inv={aepTela.inv} />
+            <>
+              <AepInventario
+                inv={aepTela.inv}
+                avaliacaoCampo={avaliacoesCampo}
+                efetivoPorGes={efetivoDasAvaliacoes(avaliacoesCampo)}
+              />
+              {podeVerQualitativoSst && empresas.find((e) => e.codigo === empresaSel) && (
+                <AvaliacaoCampoPainel
+                  empresaId={empresas.find((e) => e.codigo === empresaSel)!.id}
+                  campanhaId={campanhaSel === ALL ? null : campanhaSel}
+                  ges={aepTela.inv.gesInventario}
+                  avaliacoes={avaliacoesCampo}
+                  onSalvo={setAvaliacoesCampo}
+                />
+              )}
+            </>
           ) : (
             <AepIndisponivel motivo={aepTela.motivo} />
           )}
@@ -1698,7 +1737,10 @@ function Relatorio() {
                         toast.error(aepTela.motivo);
                         return;
                       }
-                      await gerarInventarioPgrPdf(aepTela.data, aepTela.inv);
+                      await gerarInventarioPgrPdf(aepTela.data, aepTela.inv, {
+                        avaliacaoCampo: avaliacoesCampo,
+                        efetivoPorGes: efetivoDasAvaliacoes(avaliacoesCampo),
+                      });
                     }
                     toast.success("Subsídios ao PGR gerados.");
                   } catch (err) {
