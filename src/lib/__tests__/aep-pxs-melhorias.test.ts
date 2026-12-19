@@ -201,9 +201,10 @@ describe("relato: assédio separado de eventos violentos", () => {
     const relatoInv = inventario.filter((l) => /Verificação sigilosa/.test(l[0]));
     expect(relatoInv.map((l) => l[1])).toEqual([VIOLENCIA]);
     expect(inventario.some((l) => l[1] === ASSEDIO)).toBe(false);
+    // Um relato diluído fica Tolerável/Trivial: alerta na seção 05, sem linha no plano.
     const relatoPlano = plano!.filter((l) => /Todos os setores/.test(l[0]));
-    expect(relatoPlano.map((l) => l[1])).toEqual([VIOLENCIA]);
-    expect(plano!.some((l) => l[1] === ASSEDIO)).toBe(false);
+    expect(relatoPlano).toEqual([]);
+    expect(plano!.some((l) => l[1] === ASSEDIO || l[1] === VIOLENCIA)).toBe(false);
   });
 });
 

@@ -76,11 +76,15 @@ export function AepVisaoGeral({ data, inv }: { data: AepDataset; inv: Inventario
           valor={gesSigilo}
           dica="menos de 3 respostas: avaliar em campo"
         />
-        <Resumo rotulo="Linhas no plano" valor={noPlano} dica="R ≥ 9 e relatos sigilosos" />
+        <Resumo
+          rotulo="Linhas no plano"
+          valor={noPlano}
+          dica="Apenas riscos R ≥ 9 (Moderado, Substancial ou Intolerável)"
+        />
         <Resumo
           rotulo="Relato de comportamento ofensivo"
           valor={data.relatoOfensivo ? "Sim" : "Não"}
-          dica={data.relatoOfensivo ? "verificação sigilosa no plano" : "nenhum relato"}
+          dica={data.relatoOfensivo ? "verificação sigilosa na seção 05" : "nenhum relato"}
         />
       </div>
       <Card>
@@ -327,7 +331,7 @@ export function AepInventario({
 
 // ---------------------------------------------------------- Plano de Ação
 
-/** Seção 06 do PDF: só R ≥ 9 e relatos sigilosos; avisos de campo abaixo. */
+/** Seção 06 do PDF: só R ≥ 9, inclusive no relato sigiloso; avisos de campo abaixo. */
 export function AepPlano({ data, inv }: { data: AepDataset; inv: InventarioCalculado }) {
   const linhas = linhasPlano(inv);
   const avisos = avisosPlano(data, inv);

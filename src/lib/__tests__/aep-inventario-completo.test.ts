@@ -92,7 +92,7 @@ async function gerar(ds: ReturnType<typeof montar>, arquivo?: string) {
     texto: textos.join(" ").replace(/\s+/g, " "),
     inventario: visaoSecao05(tabelas),
     inventarioBruto: visaoSecao05(tabelas),
-    plano: tabelas.find((t) => t.head.includes("Medidas sugeridas"))!.body,
+    plano: tabelas.find((t) => t.head.includes("Medidas sugeridas"))?.body ?? [],
   };
 }
 
@@ -146,16 +146,12 @@ describe("relato de comportamento ofensivo", () => {
     ]);
     expect(ds.relatoOfensivo).toBe(true);
     const { inventario, plano } = await gerar(ds);
-    for (const [tabela, marca] of [
-      [inventario, /sigilosa/],
-      [plano, /sigilo/],
-    ] as const) {
-      // A linha do RELATO é uma só e não diz de onde veio.
-      const linhas = tabela.filter((l) => l[1] === ASSEDIO && marca.test(l[0]));
-      expect(linhas).toHaveLength(1);
-      expect(linhas[0].join(" ")).not.toMatch(/Costura|Loja|Limpeza|\d+ (pessoa|resposta)/);
-    }
-    expect(plano[0][1]).toBe(ASSEDIO); // primeira do plano
+    // A linha do RELATO é uma só e não diz de onde veio.
+    const linhas = inventario.filter((l) => l[1] === ASSEDIO && /sigilosa/.test(l[0]));
+    expect(linhas).toHaveLength(1);
+    expect(linhas[0].join(" ")).not.toMatch(/Costura|Loja|Limpeza|\d+ (pessoa|resposta)/);
+    // Sem nota publicável não há R ≥ 9: o alerta fica na seção 05 e não entra no plano.
+    expect(plano.some((l) => l[1] === ASSEDIO)).toBe(false);
     // O relato veio de um GES com menos de 3 respostas (Loja). A nota geral só
     // conta GES com 3+ respostas e daria 0% ao lado de "houve relato": o
     // contraste apontaria o GES pequeno. Por isso sai sem nota e sem P × S.

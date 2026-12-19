@@ -23,6 +23,7 @@ import {
   nivelDoRisco,
   perigosDoGrupo,
   relatosOfensivos,
+  vaiParaPlano,
   semPerigosOfensivos,
   type LinhaPerigo,
   type Nivel,
@@ -505,26 +506,28 @@ export type LinhaPlano = {
 
 const ORDEM_NIVEL: Nivel[] = ["Intolerável", "Substancial", "Moderado"];
 
-/** Seção 06 — só R ≥ 9 (Moderado, Substancial, Intolerável) e relatos sigilosos. */
+/** Seção 06 — só R ≥ 9 (Moderado, Substancial, Intolerável), inclusive no relato sigiloso. */
 export function linhasPlano(inv: InventarioCalculado): LinhaPlano[] {
-  const out: LinhaPlano[] = inv.linhasRelato.map(({ perigo }) => ({
-    ges: "Todos os setores (sigilo)",
-    perigo,
-    medidas:
-      perigo === "Eventos violentos ou traumáticos"
-        ? [
-            "Verificar o relato em campo, com sigilo, sem perguntar quem respondeu",
-            "Rever situações de ameaça ou agressão (atendimento, trabalho isolado) e o acolhimento de quem foi exposto",
-          ]
-        : [
-            "Divulgar o canal de denúncia e conferir se a equipe confia nele",
-            "Verificar o relato em campo, com sigilo, sem perguntar quem respondeu",
-          ],
-    prazo: "Imediato (até 30 dias)",
-    nivelTexto: "Relato no questionário",
-    nivel: null,
-    relato: true,
-  }));
+  const out: LinhaPlano[] = inv.linhasRelato
+    .filter(({ nota }) => nota != null && vaiParaPlano(nota.r))
+    .map(({ perigo }) => ({
+      ges: "Todos os setores (sigilo)",
+      perigo,
+      medidas:
+        perigo === "Eventos violentos ou traumáticos"
+          ? [
+              "Verificar o relato em campo, com sigilo, sem perguntar quem respondeu",
+              "Rever situações de ameaça ou agressão (atendimento, trabalho isolado) e o acolhimento de quem foi exposto",
+            ]
+          : [
+              "Divulgar o canal de denúncia e conferir se a equipe confia nele",
+              "Verificar o relato em campo, com sigilo, sem perguntar quem respondeu",
+            ],
+      prazo: "Imediato (até 30 dias)",
+      nivelTexto: "Relato no questionário",
+      nivel: null,
+      relato: true,
+    }));
   inv.gesInventario
     .flatMap((g) => (g.perigos ?? []).filter((l) => l.plano).map((l) => ({ g, l })))
     .sort(

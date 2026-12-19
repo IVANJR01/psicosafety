@@ -179,7 +179,7 @@ describe("tela e PDF mostram as mesmas linhas", async () => {
     }
   });
 
-  it("seção 06 (Plano de Ação): só R ≥ 9 e relato sigiloso, mesmas linhas", () => {
+  it("seção 06 (Plano de Ação): só R ≥ 9, inclusive no relato sigiloso", () => {
     const linhas = linhasPlano(inv);
     expect(p.sec06!.body).toEqual(
       linhas.map((l) => [
@@ -197,7 +197,10 @@ describe("tela e PDF mostram as mesmas linhas", async () => {
       if (l.relato) expect(l.ges).toBe("Todos os setores (sigilo)");
       else expect(["Moderado", "Substancial", "Intolerável"]).toContain(l.nivel);
     }
-    expect(linhas.some((l) => l.relato)).toBe(true);
+    for (const { perigo, nota } of inv.linhasRelato) {
+      const noPlano = linhas.some((l) => l.relato && l.perigo === perigo);
+      expect(noPlano).toBe(nota != null && nota.r >= 9);
+    }
     // Nada de Trivial/Tolerável nem de Saúde no plano.
     expect(JSON.stringify(linhas)).not.toMatch(/Trivial|Tolerável|Saúde/);
   });

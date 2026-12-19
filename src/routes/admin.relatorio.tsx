@@ -1783,7 +1783,7 @@ function Relatorio() {
               Plano de ação (riscos com P × S igual ou maior que 9)
             </h2>
           </div>
-          {/* Só R ≥ 9 e relatos sigilosos — as mesmas linhas da seção 06 do PDF. */}
+          {/* Só R ≥ 9, inclusive no relato sigiloso — as mesmas linhas da seção 06 do PDF. */}
           {aepTela.ok ? (
             <AepPlano data={aepTela.data} inv={aepTela.inv} />
           ) : (
