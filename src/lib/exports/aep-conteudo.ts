@@ -28,8 +28,6 @@ import {
   type Nivel,
 } from "@/lib/aep-calculo";
 import {
-  setorTemAvaliacaoCampo,
-  type AvaliacaoCampoSetor,
   type AvaliacoesCampo,
   type PerigoCampo,
 } from "@/lib/avaliacao-campo";
@@ -280,7 +278,7 @@ export const SUBTITULO_INVENTARIO = "NR-01, 1.5.7.3.2";
 export const NOTA_P_PROVISORIO =
   "O P do questionário é provisório até confirmação em campo (NR-01, 1.5.4.4.5.3).";
 
-export const MARCA_P_AJUSTADO = "ajustado em campo";
+export const MARCA_P_AJUSTADO = "ajustado";
 
 export type PerigoInventario = {
   perigo: string;
@@ -297,6 +295,10 @@ export type PerigoInventario = {
   ajustado: boolean;
   /** Texto fora do badge, usado só na verificação sigilosa. */
   observacao: string;
+  /** P do questionário, para o diálogo de ajuste em campo. */
+  pQuestionario: number | null;
+  /** Perigo observado só em campo, fora do questionário. */
+  origemCampo: boolean;
 };
 
 export type BlocoSetorInventario = {
@@ -324,19 +326,21 @@ function fonteDoQuestionario(l: LinhaPerigo): string {
   return [...porIndicio.entries()].map(([indicio, pct]) => `${indicio} ${fmtPct(pct)}`).join("; ");
 }
 
-function linhaCampo(p: PerigoCampo, setor: AvaliacaoCampoSetor): PerigoInventario {
+function linhaCampo(p: PerigoCampo): PerigoInventario {
   const r = p.p * p.s;
   return {
     perigo: p.perigo,
     fonte: p.fonte.trim(),
     agravos: AGRAVOS[p.perigo],
-    medidas: traco(p.medidas || setor.medidas),
-    exposicao: traco(p.exposicao || setor.exposicao),
+    medidas: traco(p.medidas),
+    exposicao: traco(p.exposicao),
     p: p.p,
     s: p.s,
     nivel: nivelDoRisco(r),
     ajustado: false,
     observacao: "",
+    pQuestionario: p.p,
+    origemCampo: true,
   };
 }
 
@@ -363,14 +367,13 @@ export function blocosInventario(
 ): InventarioSecao05 {
   const setores = inv.gesInventario.map((g): BlocoSetorInventario => {
     const campo = avaliacoes[g.label];
-    const preenchido = setorTemAvaliacaoCampo(campo);
     const efetivo = campo?.expostos ?? efetivoDoGes(g.label, efetivoPorGes);
     const processo = traco(campo?.processo);
     const expostos = efetivo != null ? String(efetivo) : "—";
     const setor = formatLabelGes(g.label).replace(/\n/g, " ");
 
     if (!g.perigos) {
-      const perigos = (campo?.perigos ?? []).map((p) => linhaCampo(p, campo!));
+      const perigos = (campo?.perigos ?? []).map((p) => linhaCampo(p));
       return {
         label: g.label,
         setor,
@@ -385,21 +388,24 @@ export function blocosInventario(
     const perigos: PerigoInventario[] = g.perigos.map((l) => {
       const extra = porPerigo.get(l.perigo);
       porPerigo.delete(l.perigo);
+      const detalhe = campo?.ajustesP?.[l.perigo];
       return {
         perigo: l.perigo,
         fonte: extra?.fonte.trim() || fonteDoQuestionario(l),
         agravos: l.agravos,
-        medidas: traco(extra?.medidas || campo?.medidas),
-        exposicao: traco(extra?.exposicao || campo?.exposicao),
+        medidas: traco(extra?.medidas || detalhe?.medidas),
+        exposicao: traco(extra?.exposicao || detalhe?.exposicao),
         p: l.p,
         s: l.s,
         nivel: l.nivel,
         ajustado: l.ajustado,
         observacao: "",
+        pQuestionario: l.pQuestionario,
+        origemCampo: false,
       };
     });
     if (campo) {
-      for (const extra of porPerigo.values()) perigos.push(linhaCampo(extra, campo));
+      for (const extra of porPerigo.values()) perigos.push(linhaCampo(extra));
     }
     return {
       label: g.label,
@@ -426,6 +432,8 @@ export function blocosInventario(
     observacao: nota
       ? "VERIFICAÇÃO SIGILOSA do relato"
       : "Classificar em campo\nVERIFICAÇÃO SIGILOSA do relato",
+    pQuestionario: nota?.pQuestionario ?? null,
+    origemCampo: false,
   }));
 
   return { setores, relatos };

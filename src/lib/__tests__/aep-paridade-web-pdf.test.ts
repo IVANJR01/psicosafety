@@ -262,6 +262,18 @@ describe("telas sem textos antigos", () => {
     }
   });
 
+  it("Inventário PGR edita no bloco do GES, sem o formulário duplicado no rodapé", () => {
+    const relatorio = readFileSync("src/routes/admin.relatorio.tsx", "utf8");
+    expect(relatorio).not.toContain("AvaliacaoCampoPainel");
+    expect(relatorio).not.toContain("Avaliação de campo por setor");
+    const telas = readFileSync("src/components/admin/AepTelas.tsx", "utf8");
+    expect(telas).toContain("Editar setor");
+    expect(telas).toContain("Editar");
+    const edicao = readFileSync("src/components/admin/AvaliacaoCampoEdicao.tsx", "utf8");
+    expect(edicao).toContain("PLACEHOLDER_MEDIDAS_EXISTENTES");
+    expect(edicao).not.toMatch(/getRecomendacoesPorFaixa/);
+  });
+
   it("abas de Relatórios desenham as linhas de aep-conteudo (fonte única)", () => {
     const telas = readFileSync("src/components/admin/AepTelas.tsx", "utf8");
     for (const fn of [

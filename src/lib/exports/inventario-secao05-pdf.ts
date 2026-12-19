@@ -3,6 +3,7 @@ import { NIVEL5_FILL, NIVEL5_TEXTO, type Nivel5 } from "./aep-data";
 import {
   CABECALHO_INVENTARIO,
   CABECALHO_SETOR_INVENTARIO,
+  MARCA_P_AJUSTADO,
   NOTA_P_PROVISORIO,
   PENDENTE_CAMPO_SIGILO,
   SUBTITULO_INVENTARIO,
@@ -84,7 +85,7 @@ function tabelaRiscos(
         return;
       }
       if (h.section !== "body") return;
-      if (h.column.index === 4 && String(h.cell.raw ?? "").includes("ajustado em campo")) {
+      if (h.column.index === 4 && String(h.cell.raw ?? "").includes(MARCA_P_AJUSTADO)) {
         h.cell.styles.fontSize = 7;
       }
       if (h.column.index !== 6) return;

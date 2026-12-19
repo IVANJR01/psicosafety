@@ -1,6 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 import {
-  lerAjustesP,
+  lerDetalhesPerigo,
   lerPerigosCampo,
   perigoCampoValido,
   type AvaliacaoCampoSetor,
@@ -25,7 +25,7 @@ function daLinha(row: LinhaBanco): AvaliacaoCampoSetor {
     medidas: row.medidas ?? "",
     exposicao: row.exposicao ?? "",
     perigos: lerPerigosCampo(row.perigos),
-    ajustesP: lerAjustesP(row.ajustes_p),
+    ajustesP: lerDetalhesPerigo(row.ajustes_p),
   };
 }
 
@@ -59,7 +59,7 @@ export async function salvarAvaliacaoCampo(
     medidas: avaliacao.medidas.trim(),
     exposicao: avaliacao.exposicao.trim(),
     perigos: avaliacao.perigos.filter(perigoCampoValido),
-    ajustes_p: lerAjustesP(avaliacao.ajustesP),
+    ajustes_p: lerDetalhesPerigo(avaliacao.ajustesP),
     atualizado_em: new Date().toISOString(),
   };
   let busca = supabase

@@ -290,7 +290,7 @@ describe("justificativa do P ajustado em campo", () => {
       texto,
     ]);
     const linha = inventario.find((l) => l[1] === "Baixa clareza de papel/função")!;
-    expect(linha[5]).toBe("4\najustado em campo");
+    expect(linha[5]).toBe("4\najustado");
     expect(linha[7]).toBe("Moderado");
   });
 });

@@ -78,7 +78,7 @@ export type AepPdfOptions = {
   };
   /**
    * P ajustado em campo pelo responsável técnico, por GES (rótulo) e perigo.
-   * Só vale para esta exportação; não é gravado no banco.
+   * Vem da avaliação já salva em `aep_avaliacao_campo.ajustes_p`.
    */
   ajustesP?: Record<string, Partial<Record<Perigo, number>>>;
   /**
