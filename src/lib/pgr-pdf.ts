@@ -16,11 +16,14 @@ import {
 } from "./empresa-stats";
 import type { DimAggResumo, ResumoGerencialEmpresa } from "./empresa-resumo-server";
 import { gesAvaliacaoQualitativa } from "./exports/aep-data";
-import {
-  dominioDescritivo,
-  motivoSemClassificacao,
-  rotuloSemClassificacao,
-} from "./risco-matriz";
+import { dominioDescritivo, motivoSemClassificacao, rotuloSemClassificacao } from "./risco-matriz";
+
+/**
+ * O P × S por perigo (Guia MTE) é calculado item a item na AEP; este resumo
+ * gerencial só tem a criticidade por domínio e não repete aquela conta.
+ */
+export const AVALIACAO_PXS_NA_AEP =
+  "A avaliação P × S por perigo está no Inventário da AEP, elaborado pelo responsável técnico de SST.";
 
 const hexParaRgb = (hex: string): [number, number, number] => [
   parseInt(hex.slice(1, 3), 16),
@@ -128,9 +131,7 @@ async function renderPgrPdfDocument(input: PgrRenderInput) {
 
   autoTable(doc, {
     startY: 26,
-    head: [
-      ["Domínio do instrumento", "Criticidade", "Triagem Psicos.", "P / S Ocupacional", "Classificação P×S"],
-    ],
+    head: [["Domínio do instrumento", "Criticidade", "Triagem Psicos.", "Avaliação P × S"]],
     body: aggs.map((a) => {
       const ehDescritivo = dominioDescritivo(a.dimId);
       const triagemTxt =
@@ -138,20 +139,14 @@ async function renderPgrPdfDocument(input: PgrRenderInput) {
           ? "Sem dados"
           : ehDescritivo
             ? `${a.criticidade.label} (descritivo)`
-            : `${a.criticidade.label} (P${a.probPreliminar} prelim.)`;
+            : a.criticidade.label;
       const psTxt =
         a.n === 0
           ? "—"
           : a.sevReferencia === null
             ? a.semClassificacaoRotulo
-            : `P e S a definir em campo (ref. met.: S${a.sevReferencia} — não atribuído)`;
-      const classifTxt =
-        a.n === 0
-          ? "Sem dados"
-          : a.sevReferencia === null
-            ? a.semClassificacaoRotulo
-            : "Pendente de avaliação em campo";
-      return [a.dimTitle, a.n > 0 ? `${a.score}%` : "—", triagemTxt, psTxt, classifTxt];
+            : AVALIACAO_PXS_NA_AEP;
+      return [a.dimTitle, a.n > 0 ? `${a.score}%` : "—", triagemTxt, psTxt];
     }),
     headStyles: { fillColor: [15, 23, 42], textColor: 255, fontSize: 8 },
     bodyStyles: { fontSize: 8 },
@@ -167,14 +162,12 @@ async function renderPgrPdfDocument(input: PgrRenderInput) {
       }
     },
   });
-  const yNotaTabela1 = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 6;
+  const yNotaTabela1 =
+    (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 6;
   doc.setFontSize(8);
   doc.setFont("helvetica", "normal");
   doc.text(
-    doc.splitTextToSize(
-      `${NOTA_TRIAGEM_PRELIMINAR} As referências metodológicas de severidade (ex.: ref. met.: S4) ilustram apenas o parâmetro teórico do catálogo e não constituem severidade atribuída à empresa antes da confirmação do perigo em campo.`,
-      pageW - 30,
-    ),
+    doc.splitTextToSize(`${NOTA_TRIAGEM_PRELIMINAR} ${AVALIACAO_PXS_NA_AEP}`, pageW - 30),
     15,
     yNotaTabela1,
   );
@@ -213,11 +206,12 @@ async function renderPgrPdfDocument(input: PgrRenderInput) {
           }
         },
       });
-      const yLeg = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 6;
+      const yLeg =
+        (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 6;
       doc.setFontSize(8);
       doc.setFont("helvetica", "normal");
       doc.text(
-        "Cores: faixas preliminares de criticidade do questionário (0–49% BAIXO · 50–79% MÉDIO · 80–100% ALTO). P×S pendente em campo.",
+        "Cores: faixas preliminares de criticidade do questionário (0–49% BAIXO · 50–79% MÉDIO · 80–100% ALTO).",
         15,
         yLeg,
       );
@@ -255,7 +249,7 @@ async function renderPgrPdfDocument(input: PgrRenderInput) {
     if (a.n === 0 || a.sevReferencia === null) return;
     acoes.push([
       a.dimTitle,
-      `${a.score}% — ${a.criticidade.label} (P${a.probPreliminar} prelim.)`,
+      `${a.score}% — ${a.criticidade.label}`,
       "Avaliar exigências reais da atividade, controles existentes e escuta protegida para confirmar P e S em campo.",
       "Definir no PGR após avaliação em campo (RH / SESMT)",
     ]);
@@ -307,8 +301,7 @@ export async function gerarPgrPdfGerencial(resumo: ResumoGerencialEmpresa) {
   }
   const ini = resumo.periodoColeta.inicio;
   const fim = resumo.periodoColeta.fim;
-  const periodoColeta =
-    ini && fim ? (ini === fim ? ini : `${ini} a ${fim}`) : "Não informado";
+  const periodoColeta = ini && fim ? (ini === fim ? ini : `${ini} a ${fim}`) : "Não informado";
 
   await renderPgrPdfDocument({
     empresa: resumo.empresa,

@@ -588,8 +588,9 @@ describe("revisão técnica dez/2026: auditoria de P, sigilo de GES < 3 e supres
       expect(textoNorm).not.toContain("Total de respondentes: 5");
       expect(textoNorm).toContain("avaliação qualitativa em campo");
       // Sem P×S definitivo nem prazos automáticos de 30/90/180/1 ano
-      expect(textoNorm).toContain("P e S a definir em campo (ref. met.: S4 — não atribuído)");
-      expect(textoNorm).toContain("Pendente de avaliação em campo");
+      // P × S fica no Inventário da AEP; sem textos antigos de "ref. met.".
+      expect(textoNorm).toContain("Inventário da AEP, elaborado pelo responsável técnico");
+      expect(textoNorm).not.toMatch(/ref\. met\.|Pendente de avaliação em campo|pendente em campo/);
       expect(textoNorm).toContain("Definir no PGR após avaliação em campo");
       expect(textoNorm).not.toMatch(/\b(TOLERÁVEL|MODERADO|SUBSTANCIAL|INTOLERÁVEL)\b/);
       expect(textoNorm).not.toMatch(/até (30|90|180) dias|até 1 ano/i);
@@ -725,7 +726,8 @@ describe("revisão técnica dez/2026: auditoria de P, sigilo de GES < 3 e supres
       const txt = textosPdf.join(" ").replace(/\s+/g, " ");
       expect(txt).toContain("Costura 18");
       expect(txt).toContain("Demais setores agrupados");
-      expect(txt).toContain("P e S a definir em campo (ref. met.: S4 — não atribuído)");
+      expect(txt).toContain("Inventário da AEP, elaborado pelo responsável técnico");
+      expect(txt).not.toMatch(/ref\. met\.|Pendente de avaliação em campo|pendente em campo/);
       expect(txt).not.toMatch(/\b(TOLERÁVEL|MODERADO|SUBSTANCIAL|INTOLERÁVEL)\b/);
       expect(txt).not.toMatch(/até (30|90|180) dias|até 1 ano/i);
     } finally {

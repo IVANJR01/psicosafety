@@ -1,0 +1,382 @@
+import { AlertTriangle, Info } from "lucide-react";
+import { Card, CardContent } from "@/components/ui/card";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { nivelDoRisco, P_ROTULO, PRAZO, vaiParaPlano, type Nivel } from "@/lib/aep-calculo";
+import type { AepDataset } from "@/lib/exports/aep-data";
+import {
+  NOTA_DORT_NR17,
+  NOTA_PLANO,
+  SEM_ACAO_OBRIGATORIA,
+  avisosPlano,
+  indicadoresComplementares,
+  linhasInventario,
+  linhasPlano,
+  notaTabelaResultado,
+  tabelaResultadoQuestionario,
+  type InventarioCalculado,
+} from "@/lib/exports/aep-conteudo";
+
+/**
+ * Telas de Relatórios desenhadas a partir das MESMAS linhas do PDF da AEP
+ * (`aep-conteudo.ts`). Nada é recalculado aqui: o que aparece na tela é o que
+ * sai impresso — percentuais, P × S, nível, agravos e sigilo.
+ */
+
+/** Cores de nível com contraste AA (texto 700/800 sobre fundo claro). */
+const NIVEL_CLASSE: Record<Nivel, string> = {
+  Trivial: "bg-emerald-50 text-emerald-800 border-emerald-200",
+  Tolerável: "bg-emerald-100 text-emerald-900 border-emerald-300",
+  Moderado: "bg-yellow-50 text-yellow-900 border-yellow-300",
+  Substancial: "bg-orange-50 text-orange-900 border-orange-300",
+  Intolerável: "bg-red-50 text-red-800 border-red-300",
+};
+
+function Multilinha({ texto, className }: { texto: string; className?: string }) {
+  return <span className={`whitespace-pre-line ${className ?? ""}`}>{texto}</span>;
+}
+
+function IndicadoresComplementares({ data }: { data: AepDataset }) {
+  const ind = indicadoresComplementares(data);
+  if (!ind.length) return null;
+  return (
+    <div className="rounded-lg border border-dashed bg-muted/30 px-4 py-3 text-xs text-muted-foreground">
+      <span className="font-medium text-foreground">Indicadores complementares</span> (descritivos,
+      empresa toda; não entram no cálculo de risco): {ind.join(" · ")}.
+    </div>
+  );
+}
+
+// --------------------------------------------------------------- Apuração
+
+/** Visão geral: resumo do inventário P × S, indicadores e matriz de critérios. */
+export function AepVisaoGeral({ data, inv }: { data: AepDataset; inv: InventarioCalculado }) {
+  const perigos = inv.gesInventario.flatMap((g) => g.perigos ?? []);
+  const porNivel = (n: Nivel) => perigos.filter((l) => l.nivel === n).length;
+  const gesComNota = inv.gesInventario.filter((g) => g.perigos).length;
+  const gesSigilo = inv.gesInventario.length - gesComNota;
+  const noPlano = linhasPlano(inv).length;
+  const niveis: Nivel[] = ["Intolerável", "Substancial", "Moderado", "Tolerável", "Trivial"];
+  return (
+    <div className="space-y-6">
+      <div className="grid gap-3 grid-cols-2 md:grid-cols-4">
+        <Resumo rotulo="GES com nota" valor={gesComNota} dica="3 ou mais respostas" />
+        <Resumo
+          rotulo="GES em sigilo"
+          valor={gesSigilo}
+          dica="menos de 3 respostas: avaliar em campo"
+        />
+        <Resumo rotulo="Linhas no plano" valor={noPlano} dica="R ≥ 9 e relatos sigilosos" />
+        <Resumo
+          rotulo="Relato de comportamento ofensivo"
+          valor={data.relatoOfensivo ? "Sim" : "Não"}
+          dica={data.relatoOfensivo ? "verificação sigilosa no plano" : "nenhum relato"}
+        />
+      </div>
+      <Card>
+        <CardContent className="pt-6 space-y-3">
+          <h2 className="text-lg font-semibold tracking-tight">Perigos por nível (P × S)</h2>
+          <div className="flex flex-wrap gap-2">
+            {niveis.map((n) => (
+              <span
+                key={n}
+                className={`inline-flex items-center gap-2 rounded-md border px-3 py-1.5 text-sm ${NIVEL_CLASSE[n]}`}
+              >
+                <strong className="tabular-nums">{porNivel(n)}</strong> {n}
+                <span className="text-xs opacity-80">
+                  {vaiParaPlano(n === "Trivial" ? 1 : n === "Tolerável" ? 4 : 9)
+                    ? "· plano"
+                    : "· monitorar"}
+                </span>
+              </span>
+            ))}
+          </div>
+          <p className="text-xs text-muted-foreground">
+            Contagem dos perigos dos GES com 3 ou mais respostas (P provisório, a confirmar em
+            campo). É a mesma classificação da seção 05 do PDF.
+          </p>
+          <IndicadoresComplementares data={data} />
+        </CardContent>
+      </Card>
+      <MatrizCriterios />
+    </div>
+  );
+}
+
+function Resumo({ rotulo, valor, dica }: { rotulo: string; valor: React.ReactNode; dica: string }) {
+  return (
+    <div className="rounded-xl border bg-card p-4">
+      <div className="text-sm text-muted-foreground leading-tight min-h-[2.5em]">{rotulo}</div>
+      <div className="mt-2 text-2xl font-semibold tabular-nums">{valor}</div>
+      <div className="mt-0.5 text-xs text-muted-foreground">{dica}</div>
+    </div>
+  );
+}
+
+/** Matriz 5 × 5 e faixas — mesmos valores da seção 04 do PDF. */
+export function MatrizCriterios() {
+  return (
+    <Card>
+      <CardContent className="pt-6 space-y-3">
+        <h2 className="text-lg font-semibold tracking-tight">Critérios de avaliação</h2>
+        <Table scrollLabel="Matriz P × S">
+          <TableHeader>
+            <TableRow>
+              <TableHead>P \ S</TableHead>
+              {[1, 2, 3, 4, 5].map((s) => (
+                <TableHead key={s} className="text-center">
+                  S{s}
+                </TableHead>
+              ))}
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {[5, 4, 3, 2, 1].map((p) => (
+              <TableRow key={p}>
+                <TableCell className="font-medium whitespace-nowrap">
+                  P{p} — {P_ROTULO[p]}
+                </TableCell>
+                {[1, 2, 3, 4, 5].map((s) => (
+                  <TableCell key={s} className="text-center p-1">
+                    <span
+                      className={`inline-block w-full rounded border py-1 font-semibold tabular-nums ${NIVEL_CLASSE[nivelDoRisco(p * s)]}`}
+                    >
+                      {p * s}
+                    </span>
+                  </TableCell>
+                ))}
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+        <p className="text-xs text-muted-foreground">
+          Trivial 1–3 e Tolerável 4–8: monitorar · Moderado 9–12: {PRAZO.Moderado.toLowerCase()} ·
+          Substancial 13–15: {PRAZO.Substancial.toLowerCase()} · Intolerável 16–25:{" "}
+          {PRAZO.Intolerável.toLowerCase()}. P (criticidade): 0–20% P1 · 21–40% P2 · 41–60% P3 ·
+          61–80% P4 · 81–100% P5. S: 3 = estresse ocupacional; 4 = transtornos psicológicos / DORT;
+          5 = adoecimento ou lesão grave.
+        </p>
+      </CardContent>
+    </Card>
+  );
+}
+
+// -------------------------------------------------------------- Respostas
+
+/** Seção 03 do PDF: resultado por GES (sigilo < 3 e ofensivos com relato). */
+export function AepResultadoGes({
+  data,
+  efetivoPorGes,
+}: {
+  data: AepDataset;
+  efetivoPorGes?: Record<string, number>;
+}) {
+  const { colunas, linhas } = tabelaResultadoQuestionario(data, efetivoPorGes);
+  return (
+    <Card>
+      <CardContent className="pt-6 space-y-3">
+        <h2 className="text-lg font-semibold tracking-tight">Resultado do questionário por GES</h2>
+        <Table scrollLabel="Resultado do questionário por GES">
+          <TableHeader>
+            <TableRow>
+              <TableHead>GES / Setores</TableHead>
+              <TableHead>Funções</TableHead>
+              <TableHead className="text-center">Efetivo total</TableHead>
+              <TableHead className="text-center">Resp.</TableHead>
+              {colunas.map(([id, t]) => (
+                <TableHead key={id} className="text-center">
+                  {t}
+                </TableHead>
+              ))}
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {linhas.map((l) => (
+              <TableRow key={l.label} className={l.sigilo ? "bg-muted/30" : undefined}>
+                <TableCell className="font-medium min-w-[180px]">
+                  <Multilinha texto={l.rotulo} />
+                </TableCell>
+                <TableCell className="text-xs text-muted-foreground min-w-[160px]">
+                  <Multilinha texto={l.funcoes} />
+                </TableCell>
+                <TableCell className="text-center text-xs">{l.efetivo}</TableCell>
+                <TableCell className="text-center tabular-nums">{l.respostas}</TableCell>
+                {l.valores.map((v, i) => (
+                  <TableCell
+                    key={i}
+                    className={`text-center tabular-nums ${v === "sigilo" || v === "n/a" ? "text-xs text-muted-foreground" : ""}`}
+                  >
+                    {v}
+                  </TableCell>
+                ))}
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+        <p className="text-xs text-muted-foreground">{notaTabelaResultado(data)}</p>
+        <IndicadoresComplementares data={data} />
+      </CardContent>
+    </Card>
+  );
+}
+
+// --------------------------------------------------------- Inventário PGR
+
+/** Seção 05 do PDF: um GES por linha (nunca agrupado), P × S, nível e agravos. */
+export function AepInventario({
+  inv,
+  efetivoPorGes,
+}: {
+  inv: InventarioCalculado;
+  efetivoPorGes?: Record<string, number>;
+}) {
+  const linhas = linhasInventario(inv, efetivoPorGes);
+  return (
+    <Card>
+      <CardContent className="pt-6 space-y-3">
+        <h2 className="text-lg font-semibold tracking-tight">
+          Inventário de riscos psicossociais por GES
+        </h2>
+        <p className="text-xs text-muted-foreground">
+          Conteúdo mínimo da NR-01, 1.5.7.3.2. Processo, medidas existentes e exposição são
+          confirmados em campo pelo responsável técnico; P é provisório até essa confirmação.
+        </p>
+        <Table scrollLabel="Inventário de riscos por GES">
+          <TableHeader>
+            <TableRow>
+              <TableHead>GES / Setor</TableHead>
+              <TableHead>Perigo (Guia MTE) e fonte / indício</TableHead>
+              <TableHead>Possíveis agravos</TableHead>
+              <TableHead>Expostos</TableHead>
+              <TableHead className="text-center">P × S / Nível</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {linhas.map((l, i) => (
+              <TableRow
+                key={i}
+                className={`align-top ${l.primeira && i > 0 ? "border-t-2" : ""} ${l.tipo === "sigilo" ? "bg-muted/30" : ""}`}
+              >
+                <TableCell className="font-medium min-w-[160px]">
+                  <Multilinha texto={l.ges} />
+                </TableCell>
+                <TableCell className="min-w-[260px]">
+                  <div className="font-medium">{l.perigo}</div>
+                  <Multilinha texto={l.fonte} className="text-xs text-muted-foreground" />
+                </TableCell>
+                <TableCell className="text-sm min-w-[140px]">{l.agravos}</TableCell>
+                <TableCell className="text-xs text-muted-foreground whitespace-nowrap">
+                  {l.expostos}
+                </TableCell>
+                <TableCell className="text-center min-w-[150px]">
+                  <span
+                    className={`inline-block rounded border px-2 py-1 text-xs font-semibold ${l.nivel ? NIVEL_CLASSE[l.nivel] : "bg-muted text-muted-foreground border-border"}`}
+                  >
+                    <Multilinha texto={l.pxs} />
+                  </span>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+        <p className="text-xs italic text-muted-foreground">{NOTA_DORT_NR17}</p>
+      </CardContent>
+    </Card>
+  );
+}
+
+// ---------------------------------------------------------- Plano de Ação
+
+/** Seção 06 do PDF: só R ≥ 9 e relatos sigilosos; avisos de campo abaixo. */
+export function AepPlano({ data, inv }: { data: AepDataset; inv: InventarioCalculado }) {
+  const linhas = linhasPlano(inv);
+  const avisos = avisosPlano(data, inv);
+  return (
+    <div className="space-y-4">
+      <p className="text-xs text-muted-foreground">{NOTA_PLANO}</p>
+      {linhas.length === 0 ? (
+        <Card>
+          <CardContent className="py-8 text-center text-sm text-muted-foreground">
+            {SEM_ACAO_OBRIGATORIA}
+          </CardContent>
+        </Card>
+      ) : (
+        <Card>
+          <CardContent className="pt-6">
+            <Table scrollLabel="Plano de ação">
+              <TableHeader>
+                <TableRow>
+                  <TableHead>GES</TableHead>
+                  <TableHead>Perigo</TableHead>
+                  <TableHead>Medidas sugeridas</TableHead>
+                  <TableHead>Prazo máximo</TableHead>
+                  <TableHead className="text-center">Nível</TableHead>
+                  <TableHead>Responsável</TableHead>
+                  <TableHead>Acompanhamento</TableHead>
+                  <TableHead>Aferição de eficácia</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {linhas.map((l, i) => (
+                  <TableRow key={i} className="align-top">
+                    <TableCell className="font-medium min-w-[140px]">
+                      <Multilinha texto={l.ges} />
+                    </TableCell>
+                    <TableCell className="min-w-[160px]">{l.perigo}</TableCell>
+                    <TableCell className="min-w-[220px]">
+                      <ul className="list-disc pl-4 space-y-1 text-sm">
+                        {l.medidas.map((m) => (
+                          <li key={m}>{m}</li>
+                        ))}
+                      </ul>
+                    </TableCell>
+                    <TableCell className="text-sm whitespace-nowrap">{l.prazo}</TableCell>
+                    <TableCell className="text-center">
+                      <span
+                        className={`inline-block rounded border px-2 py-1 text-xs font-semibold ${l.nivel ? NIVEL_CLASSE[l.nivel] : "bg-muted text-foreground border-border"}`}
+                      >
+                        <Multilinha texto={l.nivelTexto} />
+                      </span>
+                    </TableCell>
+                    {[0, 1, 2].map((k) => (
+                      <TableCell key={k} className="text-xs italic text-muted-foreground">
+                        A definir com a empresa
+                      </TableCell>
+                    ))}
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </CardContent>
+        </Card>
+      )}
+      {avisos.map((a) => (
+        <div
+          key={a}
+          className="flex gap-2 rounded-lg border border-amber-200 bg-amber-50/60 px-4 py-3 text-xs text-amber-900"
+        >
+          <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
+          <span>{a}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Quando o recorte não permite montar a AEP, a tela diz por quê (o PDF também não sairia). */
+export function AepIndisponivel({ motivo }: { motivo: string }) {
+  return (
+    <Card>
+      <CardContent className="py-8 flex gap-3 text-sm text-muted-foreground">
+        <Info className="h-5 w-5 shrink-0 text-primary" />
+        <span>{motivo}</span>
+      </CardContent>
+    </Card>
+  );
+}
