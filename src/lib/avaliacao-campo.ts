@@ -12,6 +12,16 @@ export type PerigoCampo = {
   exposicao: string;
 };
 
+/** Mínimo de caracteres da justificativa (evita "ok", "ajustado"). */
+export const MIN_JUSTIFICATIVA = 10;
+
+export type AjustePCampo = {
+  p: number;
+  justificativa: string;
+};
+
+export type AjustesPSetor = Partial<Record<Perigo, AjustePCampo>>;
+
 export type AvaliacaoCampoSetor = {
   gesChave: string;
   processo: string;
@@ -19,12 +29,85 @@ export type AvaliacaoCampoSetor = {
   medidas: string;
   exposicao: string;
   perigos: PerigoCampo[];
+  /** P confirmado em campo, por perigo do questionário. */
+  ajustesP?: AjustesPSetor;
 };
 
 export type AvaliacoesCampo = Record<string, AvaliacaoCampoSetor>;
 
 export function avaliacaoVazia(gesChave: string): AvaliacaoCampoSetor {
-  return { gesChave, processo: "", expostos: null, medidas: "", exposicao: "", perigos: [] };
+  return {
+    gesChave,
+    processo: "",
+    expostos: null,
+    medidas: "",
+    exposicao: "",
+    perigos: [],
+    ajustesP: {},
+  };
+}
+
+export function ajustePValido(ajuste: AjustePCampo | undefined): ajuste is AjustePCampo {
+  return Boolean(
+    ajuste &&
+      Number.isInteger(ajuste.p) &&
+      ajuste.p >= 1 &&
+      ajuste.p <= 5 &&
+      ajuste.justificativa.trim().length >= MIN_JUSTIFICATIVA,
+  );
+}
+
+/** Lê o JSON do banco e descarta ajuste sem P válido ou sem justificativa. */
+export function lerAjustesP(valor: unknown): AjustesPSetor {
+  if (!valor || typeof valor !== "object" || Array.isArray(valor)) return {};
+  const out: AjustesPSetor = {};
+  for (const [perigo, bruto] of Object.entries(valor as Record<string, unknown>)) {
+    if (!PERIGOS_CAMPO.includes(perigo as Perigo) || !bruto || typeof bruto !== "object") continue;
+    const item = bruto as Partial<AjustePCampo>;
+    const ajuste = { p: Number(item.p), justificativa: String(item.justificativa ?? "").trim() };
+    if (ajustePValido(ajuste)) out[perigo as Perigo] = ajuste;
+  }
+  return out;
+}
+
+/** Mapas que `calcularInventario` e os PDFs já entendem. */
+export function ajustesDasAvaliacoes(avaliacoes: AvaliacoesCampo): {
+  ajustes: Record<string, Partial<Record<Perigo, number>>>;
+  justificativas: Record<string, Partial<Record<Perigo, string>>>;
+} {
+  const ajustes: Record<string, Partial<Record<Perigo, number>>> = {};
+  const justificativas: Record<string, Partial<Record<Perigo, string>>> = {};
+  for (const setor of Object.values(avaliacoes)) {
+    for (const [perigo, ajuste] of Object.entries(lerAjustesP(setor.ajustesP))) {
+      if (!ajuste) continue;
+      (ajustes[setor.gesChave] ??= {})[perigo as Perigo] = ajuste.p;
+      (justificativas[setor.gesChave] ??= {})[perigo as Perigo] = ajuste.justificativa;
+    }
+  }
+  return { ajustes, justificativas };
+}
+
+export function chaveRascunhoCampo(empresaId: string, campanhaId: string | null): string {
+  return `psicosafety:aep-campo:${empresaId}:${campanhaId ?? "todas"}`;
+}
+
+/**
+ * Rascunho antigo pode não ter `ajustesP`. Nesse caso o formulário mantém
+ * os ajustes já salvos, para o próximo salvamento não apagá-los.
+ */
+export function mesclarAvaliacaoCampo(
+  salva: AvaliacaoCampoSetor | undefined,
+  rascunho: AvaliacaoCampoSetor | undefined,
+  gesChave: string,
+): AvaliacaoCampoSetor {
+  const base = salva ?? avaliacaoVazia(gesChave);
+  if (!rascunho) return { ...base, gesChave, ajustesP: base.ajustesP ?? {} };
+  return {
+    ...base,
+    ...rascunho,
+    gesChave,
+    ajustesP: rascunho.ajustesP ?? base.ajustesP ?? {},
+  };
 }
 
 /** Há algum dado de campo salvo para o setor. */
@@ -35,7 +118,8 @@ export function setorTemAvaliacaoCampo(a: AvaliacaoCampoSetor | undefined): bool
       a.expostos != null ||
       a.medidas.trim() ||
       a.exposicao.trim() ||
-      a.perigos.length > 0,
+      a.perigos.length > 0 ||
+      Object.keys(lerAjustesP(a.ajustesP)).length > 0,
   );
 }
 
