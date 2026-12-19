@@ -43,6 +43,9 @@ create unique index if not exists aep_avaliacao_campo_unica
 create index if not exists aep_avaliacao_campo_empresa
   on public.aep_avaliacao_campo (empresa_id);
 
+grant select, insert, update on public.aep_avaliacao_campo to authenticated;
+grant all on public.aep_avaliacao_campo to service_role;
+
 alter table public.aep_avaliacao_campo enable row level security;
 
 drop policy if exists "Tecnico le avaliacao de campo" on public.aep_avaliacao_campo;
