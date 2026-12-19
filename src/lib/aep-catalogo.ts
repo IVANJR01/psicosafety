@@ -246,6 +246,9 @@ export const CATALOGO_20: readonly ItemCatalogo[] = [
  * depender de qual item puxou a nota. A S continua vindo do item (escala
  * psicológica); DORT é avaliado na parte ergonômica da NR-17.
  */
+/** Agravos de "Eventos violentos ou traumáticos" (Guia: "Transtorno mental"). */
+export const AGRAVO_EVENTOS_VIOLENTOS = "Lesões físicas traumáticas; Transtorno mental";
+
 export const AGRAVOS: Record<Perigo, string> = {
   "Excesso de demandas no trabalho (sobrecarga)": "Transtorno mental; DORT",
   "Baixa clareza de papel/função": "Transtorno mental",
@@ -257,7 +260,9 @@ export const AGRAVOS: Record<Perigo, string> = {
   "Baixa justiça organizacional": "Transtorno mental",
   "Baixas recompensas e reconhecimento": "Transtorno mental",
   "Assédio de qualquer natureza no trabalho": "Transtorno mental",
-  "Eventos violentos ou traumáticos": "Transtorno mental",
+  // Única exceção ao texto literal do Guia (decisão do responsável técnico):
+  // ameaça e violência física têm risco físico direto além do psíquico.
+  "Eventos violentos ou traumáticos": AGRAVO_EVENTOS_VIOLENTOS,
 };
 
 /** Itens que medem sintoma, satisfação global ou medida de proteção: fora do risco. */
