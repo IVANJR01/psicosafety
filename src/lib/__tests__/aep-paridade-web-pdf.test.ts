@@ -110,7 +110,7 @@ async function pdf(
   return {
     texto: textos.join(" ").replace(/\s+/g, " "),
     sec03: achar("GES / Setores"),
-    sec05: tabelas.filter((t) => t.head.includes("P × S / Nível")),
+    sec05: tabelas.filter((t) => t.head.includes("Nível") && t.head.includes("P")),
     sec06: tabelas.find((t) => t.head.includes("Medidas sugeridas")),
   };
 }
@@ -156,7 +156,9 @@ describe("tela e PDF mostram as mesmas linhas", async () => {
           l.agravos,
           l.medidas,
           l.exposicao,
-          l.pxs,
+          l.p == null ? "—" : String(l.p),
+          l.s == null ? "—" : String(l.s),
+          l.nivel ?? "—",
         ]),
       ),
       blocos.relatos.map((l) => [
@@ -164,20 +166,29 @@ describe("tela e PDF mostram as mesmas linhas", async () => {
         l.agravos,
         l.medidas,
         l.exposicao,
-        l.pxs,
+        l.p == null ? "—" : String(l.p),
+        l.s == null ? "—" : String(l.s),
+        [l.nivel, l.observacao].filter(Boolean).join("\n") || "—",
       ]),
     ]);
     expect(JSON.stringify(blocos)).not.toContain(ROTULO_DEMAIS_SETORES);
     expect(blocos.setores.some((s) => s.pendente)).toBe(false);
     for (const nome of ["Administrativo", "Limpeza"]) {
       const setor = blocos.setores.find((s) => s.setor.includes(nome))!;
-      expect(setor.perigos.some((l) => /P\d × S\d/.test(l.pxs))).toBe(true);
+      expect(setor.perigos.some((l) => l.p != null && l.s != null && l.nivel)).toBe(true);
     }
-    // Com nota: P × S = R, nível real, P provisório e agravo do Guia MTE.
+    // Com nota: P e S separados, nível só com o nome, sem a marca repetida de provisório.
     for (const l of blocos.setores.flatMap((s) => s.perigos)) {
-      expect(l.pxs).toMatch(/^P\d × S\d = \d+\n[A-ZÁÉÍÓÚÂÊÔÃÕÇ]+\n\(P provisório\)$/);
+      expect(l.p).toBeGreaterThanOrEqual(1);
+      expect(l.s).toBeGreaterThanOrEqual(1);
+      expect(["Trivial", "Tolerável", "Moderado", "Substancial", "Intolerável"]).toContain(l.nivel);
+      expect(l.ajustado).toBe(false);
+      expect(JSON.stringify(l)).not.toContain("P provisório");
       expect(l.agravos).toMatch(/^Transtorno mental/);
     }
+    expect(p.texto).toContain(
+      "O P do questionário é provisório até confirmação em campo (NR-01, 1.5.4.4.5.3).",
+    );
   });
 
   it("seção 06 (Plano de Ação): só R ≥ 9 e relato sigiloso, mesmas linhas", () => {

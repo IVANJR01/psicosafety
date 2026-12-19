@@ -166,7 +166,9 @@ describe("seção 05: os 9 itens da NR-01 em colunas próprias", () => {
       "Agravos",
       "Medidas existentes",
       "Exposição",
-      "P × S / Nível",
+      "P",
+      "S",
+      "Nível",
     ]);
     expect(JSON.stringify([setores[0].head, inventario.head])).not.toMatch(/\([a-i]\)/);
   });
@@ -183,7 +185,12 @@ describe("seção 05: os 9 itens da NR-01 em colunas próprias", () => {
     const idx = setores.indexOf(limpeza);
     const riscos = tabelas.filter((t) => t.head.includes("Perigo e fonte"));
     expect(riscos[idx].body[0][0]).not.toMatch(/Pendente de avaliação em campo/);
-    expect(riscos[idx].body.some((l) => /P\d × S\d/.test(l[4]))).toBe(true);
+    expect(riscos[idx].body.some((l) => /^[1-5]$/.test(l[4]) && /^[1-5]$/.test(l[5]))).toBe(true);
+    expect(riscos[idx].body.some((l) => /^(Trivial|Tolerável|Moderado|Substancial|Intolerável)$/.test(l[6]))).toBe(true);
+    expect(texto).toContain(
+      "O P do questionário é provisório até confirmação em campo (NR-01, 1.5.4.4.5.3).",
+    );
+    expect(texto).not.toContain("(P provisório)");
     expect(texto).not.toContain("Pendente de avaliação em campo (sigilo — n < 3)");
 
     const rotulo = ds.gesInventario.find((g) => /Limpeza/.test(g.label))!.label;
@@ -223,7 +230,9 @@ describe("seção 05: os 9 itens da NR-01 em colunas próprias", () => {
     )!;
     expect(salva[0]).toContain("Ritmo observado na visita de 10/12");
     expect(salva[2]).toBe("Pausa a cada 2 horas");
-    expect(salva[4]).toMatch(/P\d × S\d = \d+/);
+    expect(salva[4]).toMatch(/^[1-5]$/);
+    expect(salva[5]).toMatch(/^[1-5]$/);
+    expect(salva[6]).toMatch(/^(Trivial|Tolerável|Moderado|Substancial|Intolerável)$/);
     expect(texto).toContain("Higienização do piso e dos sanitários");
     expect(texto).not.toMatch(/Limpeza[\s\S]{0,80}Pendente de avaliação em campo/);
   });

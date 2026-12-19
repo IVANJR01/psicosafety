@@ -13,12 +13,14 @@ import type { AepDataset } from "@/lib/exports/aep-data";
 import type { AvaliacoesCampo } from "@/lib/avaliacao-campo";
 import {
   NOTA_DORT_NR17,
+  NOTA_P_PROVISORIO,
   NOTA_PLANO,
   SEM_ACAO_OBRIGATORIA,
   avisosPlano,
   indicadoresComplementares,
   blocosInventario,
   linhasPlano,
+  MARCA_P_AJUSTADO,
   PENDENTE_CAMPO_SIGILO,
   SUBTITULO_INVENTARIO,
   TITULO_VERIFICACAO_SIGILOSA,
@@ -248,6 +250,7 @@ export function AepInventario({
           Inventário de riscos psicossociais por setor
         </h2>
         <p className="text-xs text-muted-foreground">{SUBTITULO_INVENTARIO}</p>
+        <p className="text-xs text-muted-foreground">{NOTA_P_PROVISORIO}</p>
         {blocos.setores.map((setor) => (
           <div key={setor.label} className="rounded-lg border overflow-hidden">
             <div className="grid gap-2 bg-muted/40 px-4 py-3 md:grid-cols-[1.2fr_0.4fr_1.6fr]">
@@ -278,7 +281,9 @@ export function AepInventario({
                     <TableHead>Agravos</TableHead>
                     <TableHead>Medidas existentes</TableHead>
                     <TableHead>Exposição</TableHead>
-                    <TableHead className="text-center">P × S / Nível</TableHead>
+                    <TableHead className="w-28 text-center">P</TableHead>
+                    <TableHead className="w-12 text-center">S</TableHead>
+                    <TableHead className="text-center">Nível</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -291,12 +296,27 @@ export function AepInventario({
                       <TableCell className="text-sm">{p.agravos}</TableCell>
                       <TableCell className="text-sm">{p.medidas}</TableCell>
                       <TableCell className="text-sm">{p.exposicao}</TableCell>
-                      <TableCell className="text-center min-w-[140px]">
-                        <span
-                          className={`inline-block rounded border px-2 py-1 text-xs font-semibold ${p.nivel ? NIVEL_CLASSE[p.nivel] : "bg-muted text-muted-foreground border-border"}`}
-                        >
-                          <Multilinha texto={p.pxs} />
-                        </span>
+                      <TableCell className="text-center align-middle">
+                        <div className="tabular-nums font-medium">{p.p ?? "—"}</div>
+                        {p.ajustado ? (
+                          <div className="whitespace-nowrap text-[10px] leading-tight text-muted-foreground">
+                            {MARCA_P_AJUSTADO}
+                          </div>
+                        ) : null}
+                      </TableCell>
+                      <TableCell className="text-center align-middle tabular-nums font-medium">
+                        {p.s ?? "—"}
+                      </TableCell>
+                      <TableCell className="text-center align-middle">
+                        {p.nivel ? (
+                          <span
+                            className={`inline-block whitespace-nowrap rounded border px-2 py-0.5 text-xs font-semibold ${NIVEL_CLASSE[p.nivel]}`}
+                          >
+                            {p.nivel}
+                          </span>
+                        ) : (
+                          <span className="text-xs text-muted-foreground">—</span>
+                        )}
                       </TableCell>
                     </TableRow>
                   ))}
@@ -312,7 +332,20 @@ export function AepInventario({
               <div key={r.perigo} className="text-sm">
                 <div className="font-semibold">{r.perigo}</div>
                 <div className="text-xs text-muted-foreground">{r.fonte}</div>
-                <div className="text-xs mt-1">{r.pxs.replace(/\n/g, " · ")}</div>
+                <div className="mt-1 flex flex-wrap items-center gap-2 text-xs">
+                  <span className="tabular-nums">P {r.p ?? "—"}</span>
+                  <span className="tabular-nums">S {r.s ?? "—"}</span>
+                  {r.nivel ? (
+                    <span
+                      className={`inline-block whitespace-nowrap rounded border px-2 py-0.5 font-semibold ${NIVEL_CLASSE[r.nivel]}`}
+                    >
+                      {r.nivel}
+                    </span>
+                  ) : null}
+                  {r.observacao ? (
+                    <span className="text-muted-foreground">{r.observacao.replace(/\n/g, " · ")}</span>
+                  ) : null}
+                </div>
               </div>
             ))}
           </div>

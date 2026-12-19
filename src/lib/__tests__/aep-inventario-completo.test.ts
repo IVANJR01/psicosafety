@@ -150,7 +150,7 @@ describe("relato de comportamento ofensivo", () => {
     const linhas = inventario.filter((l) => l[1] === ASSEDIO && /sigilo/.test(l[0]));
     expect(linhas).toHaveLength(1);
     expect(linhas[0].join(" ")).not.toMatch(/Costura|Loja|Limpeza|\d+ (pessoa|resposta)/);
-    expect(linhas[0][5]).toContain("VERIFICAÇÃO SIGILOSA");
+    expect(linhas[0][7]).toContain("VERIFICAÇÃO SIGILOSA");
     // Relato diluído: a matriz fica abaixo de 9 e não entra no plano.
     const nota = calcularInventario(ds).linhasRelato.find((r) => r.perigo === ASSEDIO)?.nota;
     if (!nota || nota.r < 9) expect(plano.some((l) => l[1] === ASSEDIO)).toBe(false);
@@ -205,7 +205,7 @@ describe("domínio sem nenhuma resposta", () => {
     for (const nome of ["Administrativo", "Separação", "Loja", "Limpeza"]) {
       const inv = inventario.filter((l) => l[0].includes(nome));
       expect(inv.length).toBeGreaterThan(0);
-      expect(inv.some((l) => /P\d × S\d/.test(l[5]))).toBe(true);
+      expect(inv.some((l) => /^[1-5]$/.test(l[5]) && /^[1-5]$/.test(l[6]) && l[7])).toBe(true);
       expect(texto).not.toMatch(new RegExp(`Avaliar em campo \\(menos de 3 respostas[^.]*${nome}`));
     }
     expect(inventario.some((l) => l[0].includes("Demais setores agrupados"))).toBe(false);

@@ -3,9 +3,13 @@ import { NIVEL5_FILL, NIVEL5_TEXTO, type Nivel5 } from "./aep-data";
 import {
   CABECALHO_INVENTARIO,
   CABECALHO_SETOR_INVENTARIO,
+  NOTA_P_PROVISORIO,
   PENDENTE_CAMPO_SIGILO,
   SUBTITULO_INVENTARIO,
   TITULO_VERIFICACAO_SIGILOSA,
+  celulaNivel,
+  celulaP,
+  celulaS,
   type InventarioSecao05,
   type PerigoInventario,
 } from "./aep-conteudo";
@@ -32,13 +36,15 @@ function garantirEspaco(doc: jsPDF, y: number, margem: number, minimo: number): 
 }
 
 function linhasPerigo(perigos: PerigoInventario[], pendente: boolean): string[][] {
-  if (pendente) return [[PENDENTE_CAMPO_SIGILO, "—", "—", "—", "—"]];
+  if (pendente) return [[PENDENTE_CAMPO_SIGILO, "—", "—", "—", "—", "—", "—"]];
   return perigos.map((p) => [
     p.fonte ? `${p.perigo}\n${p.fonte}` : p.perigo,
     p.agravos,
     p.medidas,
     p.exposicao,
-    p.pxs,
+    celulaP(p),
+    celulaS(p),
+    celulaNivel(p),
   ]);
 }
 
@@ -54,21 +60,34 @@ function tabelaRiscos(
     startY,
     head: [[...CABECALHO_INVENTARIO]],
     body,
-    headStyles: { fillColor: ACCENT, textColor: 255, fontSize: 8, valign: "middle" },
+    headStyles: { fillColor: ACCENT, textColor: 255, fontSize: 8, valign: "middle", halign: "center" },
     styles: { fontSize: 8, cellPadding: 4, valign: "top", overflow: "linebreak" },
     columnStyles: {
-      0: { cellWidth: largura * 0.34 },
-      1: { cellWidth: largura * 0.16 },
-      2: { cellWidth: largura * 0.18 },
-      3: { cellWidth: largura * 0.14 },
-      4: { cellWidth: largura * 0.18 },
+      0: { cellWidth: largura * 0.27, halign: "left" },
+      1: { cellWidth: largura * 0.15, halign: "left" },
+      2: { cellWidth: largura * 0.15, halign: "left" },
+      3: { cellWidth: largura * 0.12, halign: "left" },
+      4: { cellWidth: largura * 0.11, halign: "center", valign: "middle" },
+      5: { cellWidth: largura * 0.06, halign: "center", valign: "middle" },
+      6: { cellWidth: largura * 0.14, halign: "center", valign: "middle" },
     },
     didParseCell: (h: {
       section: string;
       column: { index: number };
-      cell: { raw: unknown; styles: { fillColor?: unknown; textColor?: unknown; fontStyle?: string } };
+      cell: {
+        raw: unknown;
+        styles: { fillColor?: unknown; textColor?: unknown; fontStyle?: string; fontSize?: number };
+      };
     }) => {
-      if (h.section !== "body" || h.column.index !== 4) return;
+      if (h.section === "head" && h.column.index < 4) {
+        (h.cell.styles as { halign?: string }).halign = "left";
+        return;
+      }
+      if (h.section !== "body") return;
+      if (h.column.index === 4 && String(h.cell.raw ?? "").includes("ajustado em campo")) {
+        h.cell.styles.fontSize = 7;
+      }
+      if (h.column.index !== 6) return;
       const n5 = corNivel(h.cell.raw);
       if (!n5) return;
       h.cell.styles.fillColor = NIVEL5_FILL[n5];
@@ -130,7 +149,14 @@ export function desenharInventarioSecao05(
   doc.setFontSize(8);
   doc.setTextColor(90, 90, 90);
   doc.text(SUBTITULO_INVENTARIO, margin, y);
-  y += 12;
+  y += 11;
+  const nota = doc.splitTextToSize(
+    NOTA_P_PROVISORIO,
+    doc.internal.pageSize.getWidth() - margin * 2,
+  ) as string[];
+  doc.setFontSize(7.5);
+  doc.text(nota, margin, y);
+  y += nota.length * 10 + 4;
 
   const largura = doc.internal.pageSize.getWidth() - margin * 2;
   for (const setor of inventario.setores) {

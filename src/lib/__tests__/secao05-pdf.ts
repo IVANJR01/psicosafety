@@ -1,4 +1,4 @@
-/** Junta os blocos da seção 05 num formato [setor, perigo, fonte, agravos, medidas, pxs]. */
+/** Junta os blocos da seção 05 num formato [setor, perigo, fonte, agravos, medidas, p, s, nível]. */
 
 export function visaoSecao05(
   tabelas: Array<{ head: string | string[]; body: string[][] }>,
@@ -12,14 +12,14 @@ export function visaoSecao05(
     const [setor] = s.body[0] ?? [""];
     const risco = riscos[i++];
     for (const linha of risco?.body ?? []) {
-      const [bruto, agravos, medidas, , pxs] = linha;
+      const [bruto, agravos, medidas, , p, sCol, nivel] = linha;
       const [perigo, ...fonte] = String(bruto).split("\n");
-      linhas.push([setor, perigo, fonte.join("\n"), agravos, medidas, pxs]);
+      linhas.push([setor, perigo, fonte.join("\n"), agravos, medidas, p, sCol, nivel]);
     }
   }
   for (; i < riscos.length; i++) {
     for (const linha of riscos[i].body) {
-      const [bruto, agravos, medidas, , pxs] = linha;
+      const [bruto, agravos, medidas, , p, sCol, nivel] = linha;
       const [perigo, ...fonte] = String(bruto).split("\n");
       linhas.push([
         "Verificação sigilosa — Comportamentos ofensivos (empresa toda)",
@@ -27,7 +27,9 @@ export function visaoSecao05(
         fonte.join("\n"),
         agravos,
         medidas,
-        pxs,
+        p,
+        sCol,
+        nivel,
       ]);
     }
   }
