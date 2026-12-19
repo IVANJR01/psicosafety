@@ -10,7 +10,13 @@ import {
   relatosOfensivos,
   resultadosDosItens,
 } from "@/lib/aep-calculo";
-import { AGRAVOS, CATALOGO_20, enquadrarItem, type Perigo } from "@/lib/aep-catalogo";
+import {
+  AGRAVOS,
+  AGRAVO_EVENTOS_VIOLENTOS,
+  CATALOGO_20,
+  enquadrarItem,
+  type Perigo,
+} from "@/lib/aep-catalogo";
 import type { Resposta } from "@/lib/storage";
 
 /* Melhorias do núcleo P × S e do PDF da AEP. DADOS FICTÍCIOS. */
@@ -308,12 +314,25 @@ describe("plano de ação opcional", () => {
 });
 
 describe("catálogo coerente com o Guia MTE", () => {
-  it("agravos = coluna de consequências do Guia (MTE_MAPA), palavra por palavra", () => {
+  it("agravos = coluna de consequências do Guia (MTE_MAPA), palavra por palavra, salvo eventos violentos", () => {
     for (const [perigo, agravo] of Object.entries(AGRAVOS)) {
       const mte = MTE_MAPA.find((m) => m.perigo === perigo);
       expect(mte, perigo).toBeDefined();
-      expect(agravo).toBe(mte!.consequencia);
+      if (perigo === "Eventos violentos ou traumáticos") {
+        // Acréscimo aprovado: lesão física além do texto do Guia, que continua literal.
+        expect(mte!.consequencia).toBe("Transtorno mental");
+        expect(agravo).toBe("Lesões físicas traumáticas; Transtorno mental");
+      } else {
+        expect(agravo).toBe(mte!.consequencia);
+      }
     }
+  });
+
+  it("of3 mostra lesões físicas no inventário, sem mudar S", () => {
+    const of3 = CATALOGO_20.find((i) => i.codigo === "of3")!;
+    expect(of3.perigo).toBe("Eventos violentos ou traumáticos");
+    expect(of3.s).toBe(5);
+    expect(AGRAVOS[of3.perigo]).toBe(AGRAVO_EVENTOS_VIOLENTOS);
   });
 
   it("match exato por texto preserva código, domínio e sentido da pergunta aplicada", () => {
