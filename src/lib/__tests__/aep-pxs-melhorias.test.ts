@@ -163,18 +163,16 @@ describe("P com tolerância de ponto flutuante", () => {
   });
 });
 
-describe("item com menos de 3 respostas válidas não tem nota", () => {
-  it("2 respostas no item: fica fora; 3: entra", () => {
+describe("item com resposta válida tem nota", () => {
+  it("2 respostas no item entram na média; resposta fora da escala não conta", () => {
     const dois = [
       { answers: { d1: 5 } },
       { answers: { d1: 5 } },
       { answers: {} },
       { answers: { d1: 0 } }, // fora da escala, não conta
     ];
-    expect(resultadosDosItens(dois, dims).map((r) => r.item.codigo)).not.toContain("d1");
-    const tres = [...dois, { answers: { d1: 5 } }];
-    const d1 = resultadosDosItens(tres, dims).find((r) => r.item.codigo === "d1")!;
-    expect(d1.n).toBe(3);
+    const d1 = resultadosDosItens(dois, dims).find((r) => r.item.codigo === "d1")!;
+    expect(d1.n).toBe(2);
     expect(d1.criticidade).toBe(100);
   });
 });
@@ -207,11 +205,11 @@ describe("relato: assédio separado de eventos violentos", () => {
     ]);
     expect(ds.relatosOfensivos).toEqual([VIOLENCIA]);
     const { inventario, plano } = await gerar(ds);
-    for (const tabela of [inventario, plano!]) {
-      const relato = tabela.filter((l) => /Todos os setores/.test(l[0]));
-      expect(relato.map((l) => l[1])).toEqual([VIOLENCIA]);
-      expect(tabela.some((l) => l[1] === ASSEDIO)).toBe(false);
-    }
+    const relato = inventario.filter((l) => /Todos os setores/.test(l[0]));
+    expect(relato.map((l) => l[1])).toEqual([VIOLENCIA]);
+    expect(inventario.some((l) => l[1] === ASSEDIO)).toBe(false);
+    // Relato diluído abaixo de R 9 fica só na verificação sigilosa.
+    expect((plano ?? []).some((l) => l[1] === VIOLENCIA || l[1] === ASSEDIO)).toBe(false);
   });
 });
 
@@ -257,17 +255,17 @@ describe("sigilo de comportamentos ofensivos por GES", () => {
     expect(pequeno.relatosOfensivos).toEqual([ASSEDIO]);
     const { inventario } = await gerar(pequeno);
     const l = inventario.find((x) => /Todos os setores/.test(x[0]))!;
-    expect(l[2]).not.toMatch(/Nota geral|0%/);
-    expect(l[5]).not.toMatch(/P\d × S\d/);
+    expect(l[2]).toMatch(/Nota geral do questionário: \d+(,\d)?%\. Houve relato\./);
+    expect(l[0]).not.toMatch(/Costura|Loja/);
     expect(l[5]).toContain("VERIFICAÇÃO SIGILOSA");
   });
 
-  it("sem relato, os percentuais de ofensivos por GES continuam no PDF", async () => {
+  it("o percentual de ofensivos por GES não é impresso, com ou sem relato", async () => {
     const semRelato = montar([...grupo("Costura", 6), ...grupo("Loja", 4)]);
     expect(semRelato.relatoOfensivo).toBe(false);
     const { estatistica, estatisticaHead } = await gerar(semRelato);
     const col = estatisticaHead.indexOf("Ofensivos");
-    expect(estatistica.every((l) => /%$/.test(l[col]))).toBe(true);
+    expect(estatistica.every((l) => l[col] === "sigilo")).toBe(true);
   });
 });
 

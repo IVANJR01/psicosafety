@@ -818,9 +818,9 @@ export const MIN_RESPOSTAS_REPRESENTATIVAS = 3;
 export const ROTULO_DEMAIS_SETORES = "Demais setores agrupados";
 
 /**
- * GES com menos de 3 respondentes: o resultado do grupo é atribuível à
- * pessoa. O relatório não imprime percentual, P, S, faixa nem ranking desses
- * GES e direciona para avaliação qualitativa em campo.
+ * Amostra pequena. Não bloqueia mais a nota do GES: a NR-01 avalia o grupo
+ * mesmo com um trabalhador (1.5.4.3.1, "c"). Continua valendo para função,
+ * onde um nome com 1 ou 2 respostas identificaria a pessoa.
  */
 export function gesAvaliacaoQualitativa(nRespostas: number): boolean {
   return nRespostas < MIN_RESPOSTAS_REPRESENTATIVAS;
@@ -1292,7 +1292,7 @@ export type GesInventario = {
   ges: string | null;
   n: number;
   funcoes: FuncaoAgg[];
-  /** `null` quando n < 3: o resultado seria atribuível à pessoa. */
+  /** Perigos do GES. Vazio só quando nenhum item do questionário foi respondido. */
   perigos: LinhaPerigo[] | null;
   /** Para recalcular com o P ajustado em campo. */
   respostas: Resposta[];
@@ -1301,7 +1301,7 @@ export type GesInventario = {
 export type LinhaEstatistica = {
   label: string;
   n: number;
-  /** `null` = grupo isolado com menos de 3 respostas (sem números, por sigilo). */
+  /** Criticidade por domínio. `null` só se a linha não tiver respostas. */
   dominios: Array<{ dominio: string; titulo: string; criticidade: number }> | null;
 };
 
@@ -1360,13 +1360,12 @@ export type AepDataset = {
    */
   relatosOfensivos: Perigo[];
   /**
-   * Inventário (seção 05): uma entrada por GES, NUNCA agrupada. GES com menos
-   * de 3 respostas fica com `perigos: null` (avaliar em campo, sem nota).
+   * Inventário (seção 05): uma entrada por GES, NUNCA agrupada, inclusive
+   * com 1 ou 2 respostas.
    */
   gesInventario: GesInventario[];
   /**
-   * Tabela estatística do questionário (seção 03). Aqui, e só aqui, os GES
-   * com menos de 3 respostas são somados em "Demais setores agrupados".
+   * Tabela estatística do questionário (seção 03): um GES por linha.
    */
   estatisticaQuestionario: LinhaEstatistica[];
   /** Perguntas da versão aplicada que não entram no risco. */
@@ -1375,11 +1374,7 @@ export type AepDataset = {
   fundamentacaoSeveridade: FundamentacaoSeveridade[];
   setores: LinhaSetorAep[];
   top10: LinhaFator[];
-  /**
-   * Há GES com menos de 3 respostas sem grupo para somar. Os totais da empresa
-   * (fatores gerais, contagens) já o excluem, e o PDF omite o total de
-   * respondentes para não permitir a reconstrução por diferença.
-   */
+  /** Mantido por compatibilidade. GES pequeno não é mais isolado do total. */
   temGesIsolado?: boolean;
   setorMaisCritico?: LinhaSetorAep;
   contagemNiveis: Record<NivelRisco, number>;
@@ -1624,11 +1619,8 @@ export function buildAepDataset(opts: {
     b.setoresNomes.add(setor);
     b.items.push(r);
   });
-  // GES com menos de 3 respostas têm resultado atribuível à pessoa. Em vez de
-  // omiti-los, somam-se num grupo "Demais setores agrupados" quando são 2 ou
-  // mais e juntos têm 3 ou mais respostas (decisão do responsável técnico,
-  // dez/2026; Guia MTE, p. 10: manter o anonimato). Um único GES pequeno, ou
-  // pequenos que somados não chegam a 3, seguem em avaliação qualitativa.
+  // Cada GES fica na própria linha, inclusive com 1 ou 2 respostas
+  // (NR-01, 1.5.4.3.1, "c").
   type Descritor = { b: Bucket; setorJoin: string; label: string };
   const descritores: Descritor[] = [...buckets.values()].map((b) => {
     const gesFmt = formatGes(b.ges);
@@ -1641,31 +1633,10 @@ export function buildAepDataset(opts: {
       .join(" / ");
     return { b, setorJoin, label: formatSetorLabel(setorJoin, b.ges) };
   });
-  const pequenosPorEmpresa = new Map<string, Descritor[]>();
-  descritores
-    .filter((d) => gesAvaliacaoQualitativa(d.b.items.length))
-    .forEach((d) => {
-      const k = d.b.codigoEmpresa.toLowerCase();
-      pequenosPorEmpresa.set(k, [...(pequenosPorEmpresa.get(k) ?? []), d]);
-    });
   const agrupaveis = new Set<Descritor>();
   const gruposDemais: Descritor[][] = [];
-  pequenosPorEmpresa.forEach((lista) => {
-    const total = lista.reduce((n, d) => n + d.b.items.length, 0);
-    if (lista.length >= 2 && !gesAvaliacaoQualitativa(total)) {
-      lista.forEach((d) => agrupaveis.add(d));
-      gruposDemais.push(lista);
-    }
-  });
-
-  // GES pequeno que não teve com quem somar: o resultado dele não pode
-  // entrar nos totais da empresa, senão o total menos os GES publicados
-  // revela o grupo por subtração (Guia MTE, p. 10; Manual GRO/PGR, 17.1.1).
-  const isoladas = descritores.filter(
-    (d) => gesAvaliacaoQualitativa(d.b.items.length) && !agrupaveis.has(d),
-  );
-  const foraDoConsolidado = new Set<Resposta>(isoladas.flatMap((d) => d.b.items));
-  const respostasConsolidado = respostas.filter((r) => !foraDoConsolidado.has(r));
+  const isoladas: Descritor[] = [];
+  const respostasConsolidado = respostas;
   const fatoresGerais = calcularFatoresGerais(respostasConsolidado);
 
   const setores: LinhaSetorAep[] = [];
@@ -1774,8 +1745,7 @@ export function buildAepDataset(opts: {
   });
 
   // Top 10 fatores (combina geral + por setor para obter mais críticos)
-  // Grupos com menos de 3 respostas não entram em ranking nem contagem.
-  const setoresPublicaveis = setores.filter((s) => !gesAvaliacaoQualitativa(s.n));
+  const setoresPublicaveis = setores;
   const todos: LinhaFator[] = [
     ...fatoresGerais,
     ...setoresPublicaveis.flatMap((s) =>
@@ -1906,11 +1876,8 @@ export function buildAepDataset(opts: {
       ges: d.b.ges,
       n: d.b.items.length,
       funcoes: funcoesDe(d.b.items),
-      perigos: gesAvaliacaoQualitativa(d.b.items.length)
-        ? null
-        : relatos.length
-          ? semPerigosOfensivos(perigosDoGrupo(d.b.items, dims))
-          : perigosDoGrupo(d.b.items, dims),
+      // Ofensivos não saem por GES: o percentual ou a linha do setor apontaria a origem.
+      perigos: semPerigosOfensivos(perigosDoGrupo(d.b.items, dims)),
       respostas: d.b.items,
     }));
   const estatisticaQuestionario: LinhaEstatistica[] = [
@@ -1920,9 +1887,7 @@ export function buildAepDataset(opts: {
       .map((d) => ({
         label: d.label,
         n: d.b.items.length,
-        dominios: gesAvaliacaoQualitativa(d.b.items.length)
-          ? null
-          : dominiosDoGrupo(d.b.items, dims),
+        dominios: dominiosDoGrupo(d.b.items, dims),
       })),
     ...gruposDemais.map((lista) => {
       const items = lista.flatMap((d) => d.b.items);

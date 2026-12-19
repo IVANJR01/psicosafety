@@ -11,6 +11,7 @@ import {
   mteParaDimensao,
   textoClassificacaoProvisoria,
 } from "@/lib/exports/aep-data";
+import { calcularInventario } from "@/lib/exports/aep-conteudo";
 import type { Resposta } from "@/lib/storage";
 
 /* Inventário com todos os fatores e relato de assédio que a média esconde. DADOS FICTÍCIOS. */
@@ -101,7 +102,7 @@ async function gerar(ds: ReturnType<typeof montar>, arquivo?: string) {
     texto: textos.join(" ").replace(/\s+/g, " "),
     inventario: visaoInventario(tabelas.find((t) => t.head.includes("(i) P × S"))!.body),
     inventarioBruto: tabelas.find((t) => t.head.includes("(i) P × S"))!.body,
-    plano: tabelas.find((t) => t.head.includes("Medidas sugeridas"))!.body,
+    plano: tabelas.find((t) => t.head.includes("Medidas sugeridas"))?.body ?? [],
   };
 }
 
@@ -156,20 +157,14 @@ describe("relato de comportamento ofensivo", () => {
     ]);
     expect(ds.relatoOfensivo).toBe(true);
     const { inventario, plano } = await gerar(ds);
-    for (const tabela of [inventario, plano]) {
-      // A linha do RELATO é uma só e não diz de onde veio.
-      const linhas = tabela.filter((l) => l[1] === ASSEDIO && /sigilo/.test(l[0]));
-      expect(linhas).toHaveLength(1);
-      expect(linhas[0].join(" ")).not.toMatch(/Costura|Loja|Limpeza|\d+ (pessoa|resposta)/);
-    }
-    expect(plano[0][1]).toBe(ASSEDIO); // primeira do plano
-    // O relato veio de um GES com menos de 3 respostas (Loja). A nota geral só
-    // conta GES com 3+ respostas e daria 0% ao lado de "houve relato": o
-    // contraste apontaria o GES pequeno. Por isso sai sem nota e sem P × S.
-    const inv = inventario.find((l) => l[1] === ASSEDIO && /sigilo/.test(l[0]))!;
-    expect(inv[2]).not.toMatch(/Nota geral|\d+%/);
-    expect(inv[5]).not.toMatch(/P\d × S\d/);
-    expect(inv[5]).toContain("VERIFICAÇÃO SIGILOSA");
+    const linhas = inventario.filter((l) => l[1] === ASSEDIO && /sigilo/.test(l[0]));
+    expect(linhas).toHaveLength(1);
+    expect(linhas[0].join(" ")).not.toMatch(/Costura|Loja|Limpeza|\d+ (pessoa|resposta)/);
+    expect(linhas[0][5]).toContain("VERIFICAÇÃO SIGILOSA");
+    // Relato diluído: a matriz fica abaixo de 9 e não entra no plano.
+    const nota = calcularInventario(ds).linhasRelato.find((r) => r.perigo === ASSEDIO)?.nota;
+    if (!nota || nota.r < 9) expect(plano.some((l) => l[1] === ASSEDIO)).toBe(false);
+    else expect(plano.some((l) => l[1] === ASSEDIO && /sigilo/.test(l[0]))).toBe(true);
   });
 
   it("sem nenhum relato, ou com menos de 3 respondentes, não gera verificação", () => {
@@ -215,16 +210,13 @@ describe("domínio sem nenhuma resposta", () => {
     expect(plano.flat().join(" ")).not.toContain("Verificar autonomia e organização da atividade");
   });
 
-  it("setores pequenos têm uma linha cada no inventário, sem nota, e são listados para avaliação em campo", async () => {
-    const { inventario, plano, texto } = await gerar(ds);
+  it("setores pequenos têm nota e P × S no inventário, cada um na própria linha", async () => {
+    const { inventario, texto } = await gerar(ds);
     for (const nome of ["Administrativo", "Separação", "Loja", "Limpeza"]) {
       const inv = inventario.filter((l) => l[0].includes(nome));
-      expect(inv).toHaveLength(1);
-      expect(inv[0][5]).toBe("Avaliar em campo (sigilo)");
-      expect(inv[0].join(" ")).not.toMatch(/P\d × S\d|\d+%/);
-      // Sem nota, não há R ≥ 9: fica fora da tabela do plano, listado para avaliação em campo.
-      expect(plano.filter((l) => l[0].includes(nome))).toHaveLength(0);
-      expect(texto).toMatch(new RegExp(`Avaliar em campo \\(menos de 3 respostas[^.]*${nome}`));
+      expect(inv.length).toBeGreaterThan(0);
+      expect(inv.some((l) => /P\d × S\d/.test(l[5]))).toBe(true);
+      expect(texto).not.toMatch(new RegExp(`Avaliar em campo \\(menos de 3 respostas[^.]*${nome}`));
     }
     expect(inventario.some((l) => l[0].includes("Demais setores agrupados"))).toBe(false);
   });

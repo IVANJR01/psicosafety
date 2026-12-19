@@ -59,24 +59,22 @@ function IndicadoresComplementares({ data }: { data: AepDataset }) {
 export function AepVisaoGeral({ data, inv }: { data: AepDataset; inv: InventarioCalculado }) {
   const perigos = inv.gesInventario.flatMap((g) => g.perigos ?? []);
   const porNivel = (n: Nivel) => perigos.filter((l) => l.nivel === n).length;
-  const gesComNota = inv.gesInventario.filter((g) => g.perigos).length;
-  const gesSigilo = inv.gesInventario.length - gesComNota;
+  const gesComNota = inv.gesInventario.filter((g) => (g.perigos?.length ?? 0) > 0).length;
   const noPlano = linhasPlano(inv).length;
   const niveis: Nivel[] = ["Intolerável", "Substancial", "Moderado", "Tolerável", "Trivial"];
   return (
     <div className="space-y-6">
       <div className="grid gap-3 grid-cols-2 md:grid-cols-4">
-        <Resumo rotulo="GES com nota" valor={gesComNota} dica="3 ou mais respostas" />
+        <Resumo rotulo="GES com nota" valor={gesComNota} dica="todos os GES com respostas" />
         <Resumo
-          rotulo="GES em sigilo"
-          valor={gesSigilo}
-          dica="menos de 3 respostas: avaliar em campo"
+          rotulo="Linhas no plano"
+          valor={noPlano}
+          dica="Apenas riscos R ≥ 9 (Moderado, Substancial ou Intolerável)"
         />
-        <Resumo rotulo="Linhas no plano" valor={noPlano} dica="R ≥ 9 e relatos sigilosos" />
         <Resumo
           rotulo="Relato de comportamento ofensivo"
           valor={data.relatoOfensivo ? "Sim" : "Não"}
-          dica={data.relatoOfensivo ? "verificação sigilosa no plano" : "nenhum relato"}
+          dica={data.relatoOfensivo ? "verificação sigilosa na seção 05" : "nenhum relato"}
         />
       </div>
       <Card>
@@ -169,7 +167,7 @@ export function MatrizCriterios() {
 
 // -------------------------------------------------------------- Respostas
 
-/** Seção 03 do PDF: resultado por GES (sigilo < 3 e ofensivos com relato). */
+/** Seção 03 do PDF: resultado por GES, com ofensivos em sigilo. */
 export function AepResultadoGes({
   data,
   efetivoPorGes,

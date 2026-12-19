@@ -112,12 +112,13 @@ export type LinhaPerigo = {
 type RespostaMin = { answers: Record<string, unknown> };
 
 /**
- * Mínimo de respostas válidas para um item ter nota. Abaixo disso a média do
- * item é a resposta de 1 ou 2 pessoas (pergunta opcional ou deixada em branco).
+ * Respondentes mínimos para reconhecer relato de comportamento ofensivo.
+ * A nota do item em si usa qualquer resposta válida: a NR-01 avalia o GES
+ * mesmo com um trabalhador (1.5.4.3.1, "c").
  */
 export const MIN_RESPOSTAS_ITEM = 3;
 
-/** Itens respondidos do grupo, com média e criticidade (só com 3+ respostas válidas). */
+/** Itens respondidos do grupo, com média e criticidade. */
 export function resultadosDosItens(respostas: RespostaMin[], dims: Dimension[]): ResultadoItem[] {
   const out: ResultadoItem[] = [];
   for (const d of dims) {
@@ -127,7 +128,7 @@ export function resultadosDosItens(respostas: RespostaMin[], dims: Dimension[]):
       const valores = respostas
         .map((r) => Number(r.answers?.[q.id]))
         .filter((v) => Number.isFinite(v) && v >= 1 && v <= 5);
-      if (valores.length < MIN_RESPOSTAS_ITEM) continue;
+      if (valores.length < 1) continue;
       const media = valores.reduce((a, b) => a + b, 0) / valores.length;
       out.push({ item, media, n: valores.length, criticidade: criticidade(media, item.sentido) });
     }

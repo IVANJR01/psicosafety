@@ -117,7 +117,7 @@ function ClassificacaoEmpresa() {
       {(setoresColetivos.length > 0 || resumo?.temSetorSigilo) && (
         <Card>
           <CardContent className="pt-6">
-            <h2 className="font-semibold mb-3">Por GES / Setores (&ge; 3 respostas)</h2>
+            <h2 className="font-semibold mb-3">Por GES / Setores</h2>
             <div className="space-y-6">
               {setoresColetivos.map((s) => (
                 <div key={s.setor}>
@@ -139,14 +139,17 @@ function ClassificacaoEmpresa() {
                         {s.porDim.map((d) => {
                           const crit = criticidadeFromScorePct(d.score);
                           const aggRef = aggGeral.find((a) => a.dimId === d.dimId);
+                          const sigilo = d.dimId === "ofensivos";
                           return (
                             <TableRow key={d.dimId}>
                               <TableCell className="font-medium">{d.dimTitle}</TableCell>
                               <TableCell className="text-right font-mono">
-                                {d.n > 0 ? `${d.score}%` : "—"}
+                                {sigilo ? "sigilo" : d.n > 0 ? `${d.score}%` : "—"}
                               </TableCell>
                               <TableCell>
-                                {d.n > 0 ? (
+                                {sigilo ? (
+                                  <span className="text-xs text-muted-foreground">sigilo</span>
+                                ) : d.n > 0 ? (
                                   <span
                                     className="px-2 py-0.5 rounded-full text-xs font-bold"
                                     style={{ background: crit.color, color: crit.texto }}
@@ -158,11 +161,13 @@ function ClassificacaoEmpresa() {
                                 )}
                               </TableCell>
                               <TableCell className="text-xs text-muted-foreground">
-                                {d.n === 0
-                                  ? "Sem dados"
-                                  : aggRef?.sevReferencia === null
-                                    ? aggRef.semClassificacaoRotulo
-                                    : "Pendente de avaliação em campo"}
+                                {sigilo
+                                  ? "sigilo"
+                                  : d.n === 0
+                                    ? "Sem dados"
+                                    : aggRef?.sevReferencia === null
+                                      ? aggRef.semClassificacaoRotulo
+                                      : "Pendente de avaliação em campo"}
                               </TableCell>
                             </TableRow>
                           );

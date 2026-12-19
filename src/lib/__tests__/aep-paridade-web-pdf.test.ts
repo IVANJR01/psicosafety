@@ -7,7 +7,6 @@ import { gerarRelatorioAEPpdf } from "@/lib/exports/aep-pdf";
 import { gerarInventarioPgrPdf } from "@/lib/exports/pgr-inventario-pdf";
 import { buildAepDataset, gesMapKey, ROTULO_DEMAIS_SETORES } from "@/lib/exports/aep-data";
 import {
-  AVALIAR_EM_CAMPO_SIGILO,
   celulasInventario,
   celulasPlano,
   avisosPlano,
@@ -158,12 +157,10 @@ describe("tela e PDF mostram as mesmas linhas", async () => {
     );
     // Nunca agrupa GES pequenos numa linha de risco.
     expect(linhas.some((l) => l.ges.includes(ROTULO_DEMAIS_SETORES))).toBe(false);
-    const sigilo = linhas.filter((l) => l.tipo === "sigilo");
-    expect(sigilo.map((l) => l.ges.replace(/\s+/g, " "))).toEqual([
-      "GES 04 — Administrativo Menos de 3 respostas",
-      "GES 05 — Limpeza Menos de 3 respostas",
-    ]);
-    expect(sigilo.every((l) => l.pxs === AVALIAR_EM_CAMPO_SIGILO)).toBe(true);
+    expect(linhas.some((l) => l.tipo === "sigilo")).toBe(false);
+    for (const nome of ["Administrativo", "Limpeza"]) {
+      expect(linhas.some((l) => l.ges.includes(nome) && /P\d × S\d/.test(l.pxs))).toBe(true);
+    }
     // Com nota: P × S = R, nível real, P provisório e agravo do Guia MTE.
     for (const l of linhas.filter((x) => x.tipo === "perigo")) {
       expect(l.pxs).toMatch(/^P\d × S\d = \d+\n[A-ZÁÉÍÓÚÂÊÔÃÕÇ]+\n\(P provisório\)$/);
@@ -189,7 +186,10 @@ describe("tela e PDF mostram as mesmas linhas", async () => {
       if (l.relato) expect(l.ges).toBe("Todos os setores (sigilo)");
       else expect(["Moderado", "Substancial", "Intolerável"]).toContain(l.nivel);
     }
-    expect(linhas.some((l) => l.relato)).toBe(true);
+    for (const { perigo, nota } of inv.linhasRelato) {
+      const noPlano = linhas.some((l) => l.relato && l.perigo === perigo);
+      expect(noPlano).toBe(nota != null && nota.r >= 9);
+    }
     // Nada de Trivial/Tolerável nem de Saúde no plano.
     expect(JSON.stringify(linhas)).not.toMatch(/Trivial|Tolerável|Saúde/);
   });
@@ -197,9 +197,7 @@ describe("tela e PDF mostram as mesmas linhas", async () => {
   it("avisos de campo abaixo do plano e indicadores fora do risco, iguais no PDF", () => {
     const norm = (t: string) => t.replace(/\s+/g, " ");
     for (const a of avisosPlano(ds, inv)) expect(p.texto).toContain(norm(a));
-    expect(avisosPlano(ds, inv).join(" ")).toMatch(
-      /GES\s04\s—\s+Administrativo;\sGES\s05\s—\s+Limpeza/,
-    );
+    expect(avisosPlano(ds, inv).join(" ")).not.toMatch(/menos de 3 respostas/);
     // Saúde/insatisfação/canal nunca viram coluna de risco (o texto da faixa
     // de indicadores no PDF é coberto em aep-transparencia.test.ts).
     for (const i of indicadoresComplementares(ds)) expect(p.texto).toContain(norm(i));

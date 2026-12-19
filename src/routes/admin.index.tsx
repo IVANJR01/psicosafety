@@ -58,7 +58,7 @@ import {
 import { type Resposta } from "@/lib/storage";
 import { type Dimension } from "@/lib/copsoq";
 import { DOMINIO_TITULO, enquadrarItem } from "@/lib/aep-catalogo";
-import { dominiosDoGrupo, relatosOfensivos } from "@/lib/aep-calculo";
+import { dominiosDoGrupo } from "@/lib/aep-calculo";
 import { indicadoresDeRespostas } from "@/lib/exports/aep-conteudo";
 import { AvisoVersaoQuestionario, useRespostasPorVersao } from "@/components/VersaoQuestionario";
 import { triagemDaDimensao, criticidadeFromScorePct } from "@/lib/empresa-stats";
@@ -132,7 +132,6 @@ function Dashboard() {
       if (r.setor) counts.set(r.setor, (counts.get(r.setor) ?? 0) + 1);
     });
     return [...counts.entries()]
-      .filter(([, n]) => podeVerQualitativoSst || !gesAvaliacaoQualitativa(n))
       .map(([s]) => s)
       .sort(ordemPtBr);
   }, [modoAgregado, resumosSel, respostas, empresaSel, podeVerQualitativoSst]);
@@ -184,10 +183,8 @@ function Dashboard() {
       .filter(([id]) => doInstrumento.has(id))
       .map(([id, titulo]) => ({ id, titulo }));
   }, [dimensoes]);
-  const sigiloOfensivos = useMemo(
-    () => !modoAgregado && relatosOfensivos(filtradas, dimensoes).length > 0,
-    [modoAgregado, filtradas, dimensoes],
-  );
+  // Percentual de ofensivos por grupo identifica a origem do relato.
+  const sigiloOfensivos = true;
   const colunasTabela = modoAgregado
     ? dimensoes.map((d) => ({ id: d.id, titulo: d.title.split(" ")[0] }))
     : colunasRisco;
@@ -218,14 +215,6 @@ function Dashboard() {
     const porDominio = dominiosDoGrupo(filtradas, dimensoes);
     return colunasRisco.map(({ id, titulo }) => {
       const nome = titulo.split(" ")[0];
-      if (id === "ofensivos" && sigiloOfensivos)
-        return {
-          name: nome,
-          score: null,
-          label: "Sigilo (relato)",
-          faixa: "Sigilo",
-          fill: "#9ca3af",
-        };
       const d = porDominio.find((x) => x.dominio === id);
       if (!d)
         return {
@@ -245,7 +234,7 @@ function Dashboard() {
         fill: c.color,
       };
     });
-  }, [modoAgregado, resumosSel, filtradas, dimensoes, colunasRisco, sigiloOfensivos]);
+  }, [modoAgregado, resumosSel, filtradas, dimensoes, colunasRisco]);
 
   // Domínio não medido (score null) fica fora do "maior percentual" e da média.
   const dimMedidas = dimChart.filter((d): d is typeof d & { score: number } => d.score !== null);
@@ -264,9 +253,16 @@ function Dashboard() {
             ? res.setoresColetivos
             : res.setoresColetivos.filter((s) => s.setor === setorSel);
         for (const s of setoresFiltrados) {
-          const porDim = s.porDim.map((d) => ({ id: d.dimId, score: d.score }));
-          const media = porDim.length
-            ? Math.round(porDim.reduce((a, b) => a + b.score, 0) / porDim.length)
+          const porDim = s.porDim.map((d) =>
+            d.dimId === "ofensivos"
+              ? { id: d.dimId, score: null, sigilo: true }
+              : { id: d.dimId, score: d.score },
+          );
+          const medidos = porDim
+            .map((p) => p.score)
+            .filter((v): v is number => typeof v === "number");
+          const media = medidos.length
+            ? Math.round(medidos.reduce((a, b) => a + b, 0) / medidos.length)
             : 0;
           out.push({
             chave: resumosSel.length > 1 ? `${res.empresa.nome} — ${s.setor}` : s.setor,
@@ -282,9 +278,10 @@ function Dashboard() {
       filtradas,
       dimensoes,
       colunasRisco,
-      sigiloOfensivos,
+      true,
       (r) => r.setor || "(sem setor)",
       ROTULO_DEMAIS_SETORES,
+      false,
     );
   }, [modoAgregado, resumosSel, setorSel, filtradas, dimensoes, colunasRisco, sigiloOfensivos]);
 
@@ -714,7 +711,7 @@ function Dashboard() {
                 <p className="text-sm text-muted-foreground py-12 text-center">
                   Sem respostas para o filtro selecionado.
                 </p>
-              ) : (setorSel !== ALL || funcaoSel !== ALL) &&
+              ) : funcaoSel !== ALL &&
                 !modoAgregado &&
                 gesAvaliacaoQualitativa(filtradas.length) ? (
                 <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded p-4 text-center">
@@ -783,7 +780,8 @@ function Dashboard() {
               titulo="Triagem por GES / Setores"
               dados={porSetor}
               colunas={colunasTabela}
-              ocultarNomesSigilo={!podeVerQualitativoSst}
+              ocultarNomesSigilo={false}
+              protegerAmostraPequena={false}
             />
             <BreakdownCard
               titulo="Triagem por Função"
@@ -824,6 +822,7 @@ function agregarPor(
   sigiloOfensivos: boolean,
   pickKey: (r: Resposta) => string,
   rotuloAgrupados: string,
+  agruparPequenos = true,
 ): LinhaAgregada[] {
   const buckets = new Map<string, Resposta[]>();
   respostas.forEach((r) => {
@@ -832,8 +831,11 @@ function agregarPor(
     buckets.get(k)!.push(r);
   });
   const linhas: LinhaAgregada[] = [];
-  // Grupos com menos de 3 respostas são somados em "Demais … agrupados".
-  agruparGruposPequenos(buckets, rotuloAgrupados).forEach(({ chave, itens: arr }) => {
+  // Setores ficam cada um na própria linha. Funções pequenas continuam agrupadas.
+  const grupos = agruparPequenos
+    ? agruparGruposPequenos(buckets, rotuloAgrupados)
+    : [...buckets.entries()].map(([chave, itens]) => ({ chave, itens, agrupados: undefined }));
+  grupos.forEach(({ chave, itens: arr }) => {
     // Mesmo motor do PDF (seção 03): criticidade por domínio do catálogo.
     const doms = dominiosDoGrupo(arr, dimensoes);
     const porDim = colunas.map(({ id }) => {
@@ -859,14 +861,20 @@ function BreakdownCard({
   dados,
   colunas,
   ocultarNomesSigilo,
+  protegerAmostraPequena = true,
 }: {
   titulo: string;
   dados: LinhaAgregada[];
   colunas: { id: string; titulo: string }[];
   ocultarNomesSigilo: boolean;
+  protegerAmostraPequena?: boolean;
 }) {
-  const coletivos = dados.filter((r) => !gesAvaliacaoQualitativa(r.n));
-  const sigilosos = dados.filter((r) => gesAvaliacaoQualitativa(r.n));
+  const coletivos = protegerAmostraPequena
+    ? dados.filter((r) => !gesAvaliacaoQualitativa(r.n))
+    : dados;
+  const sigilosos = protegerAmostraPequena
+    ? dados.filter((r) => gesAvaliacaoQualitativa(r.n))
+    : [];
   return (
     <Card>
       <CardContent className="pt-6">

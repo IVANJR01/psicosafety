@@ -179,11 +179,10 @@ describe("seção 05: os 9 itens da NR-01 em colunas próprias", () => {
     expect(costura[5]).toBe('[Informar controles ou "Nenhuma"]');
     expect(costura[6]).toBe("[Confirmar em campo]");
     expect(costura[7]).toMatch(/P\d × S\d = \d+/);
-    // GES com menos de 3 respostas: sem nota e sem contagem.
+    // GES com 2 respostas também tem P × S; expostos continua sendo o efetivo.
     const limpeza = inventario.body.find((l) => /Limpeza/.test(l[0]))!;
     expect(limpeza[4]).toBe("total: [X]");
-    expect(limpeza.join(" ")).not.toMatch(/P\d × S\d|\d+%|\b2 (respostas|pessoas)/);
-    expect(limpeza[7]).toBe("Avaliar em campo (sigilo)");
+    expect(limpeza[7]).toMatch(/P\d × S\d = \d+/);
 
     const rotulo = ds.gesInventario.find((g) => /Limpeza/.test(g.label))!.label;
     const com = await gerar(ds, { efetivoPorGes: { [rotulo]: 7 } });

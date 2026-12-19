@@ -63,8 +63,8 @@ function PgrPage() {
             <li className="flex gap-3">
               <ShieldCheck className="h-5 w-5 text-primary mt-0.5" />
               <div>
-                <strong>Heatmap por GES / Setores (triagem)</strong> com proteção de sigilo para
-                grupos menores que 3 respostas.
+                <strong>Heatmap por GES / Setores (triagem)</strong>, inclusive grupos com 1 ou 2
+                respostas. Comportamentos ofensivos seguem sem percentual por setor.
               </div>
             </li>
             <li className="flex gap-3">

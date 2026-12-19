@@ -195,9 +195,11 @@ describe("PDF do AEP conforme o Guia MTE", () => {
     expect(t).toContain("20 anos (NR-01, 1.5.7.3.3)");
     expect(t).toContain("1.5.7.3.2");
     expect(t).not.toMatch(/SUMÁRIO|INTRODUÇÃO|Anexo I|Manual MTE 2026|Nº Trab\./);
-    // Capa sem período nem versão; GES < 3 sem nota.
+    // Capa sem período nem versão; GES pequeno também tem nota.
     expect(t.slice(0, t.indexOf("01 IDENTIFICAÇÃO"))).not.toMatch(/Coleta|Questionário:/);
-    expect(t).toContain("Avaliar em campo (sigilo)");
+    expect(t).toContain("1.5.4.3.1");
+    expect(t).not.toContain("Avaliar em campo (sigilo)");
+    expect(t).not.toMatch(/menos de 3 respostas/);
     // Matriz em ordem crescente de S em cada linha; legenda de S separada.
     expect(t).toContain("P3 — Possível 3 6 9 12 15");
     expect(t).toContain("P2 — Pouco provável 2 4 6 8 10");
@@ -234,7 +236,7 @@ describe("GES com menos de 3 respostas: grupo 'Demais setores agrupados'", () =>
     });
   };
 
-  it("soma os GES pequenos num grupo com resultado e P × S provisório", () => {
+  it("cada GES pequeno fica na própria linha, com resultado e P × S", () => {
     const ds = montar([
       ["Administrativo", 2],
       ["Costura", 18],
@@ -242,26 +244,22 @@ describe("GES com menos de 3 respostas: grupo 'Demais setores agrupados'", () =>
       ["Loja", 1],
       ["Limpeza", 2],
     ]);
-    expect(ds.setores.map((s) => s.n)).toEqual([18, 7]);
-    const demais = ds.setores[1];
-    expect(demais.label.startsWith(ROTULO_DEMAIS_SETORES)).toBe(true);
-    expect(demais.agrupados?.map((a) => a.setor)).toEqual([
-      "Administrativo",
-      "Separação",
-      "Loja",
-      "Limpeza",
-    ]);
-    expect(classificacaoProvisoria(demais.fatorPrincipal!)).not.toBeNull();
-    // A guarda de agrupamento por GES aceita o grupo (confere os GES que o compõem).
+    expect(ds.setores.map((s) => s.n).sort((a, b) => b - a)).toEqual([18, 2, 2, 2, 1]);
+    expect(ds.setores.some((s) => s.agrupados)).toBe(false);
+    expect(ds.setores.some((s) => s.label.startsWith(ROTULO_DEMAIS_SETORES))).toBe(false);
+    for (const s of ds.setores) expect(classificacaoProvisoria(s.fatorPrincipal!)).not.toBeNull();
+    expect(ds.gesInventario.every((g) => (g.perigos?.length ?? 0) > 0)).toBe(true);
     expect(() => assertAgrupamentoGesAplicado(ds)).not.toThrow();
   });
 
-  it("um único GES pequeno não é agrupado: segue em avaliação qualitativa", () => {
+  it("um único GES pequeno também tem nota própria", () => {
     const ds = montar([
       ["Costura", 18],
       ["Loja", 2],
     ]);
-    expect(ds.setores.find((s) => s.setor === "Loja")?.n).toBe(2);
+    const loja = ds.setores.find((s) => s.setor === "Loja");
+    expect(loja?.n).toBe(2);
+    expect(classificacaoProvisoria(loja!.fatorPrincipal!)).not.toBeNull();
     expect(ds.setores.some((s) => s.agrupados)).toBe(false);
   });
 

@@ -31,8 +31,9 @@ function RespostasEmpresa() {
     <div className="space-y-4">
       <h1 className="text-2xl md:text-3xl font-bold">Consolidação por GES / Setor</h1>
       <p className="text-sm text-muted-foreground">
-        Resultados coletivos agregados no servidor. Registros individuais, cargos e grupos com menos
-        de 3 respostas nunca trafegam para a visualização gerencial.
+        Resultados coletivos agregados no servidor. Cada GES aparece com o próprio resultado,
+        inclusive com 1 ou 2 respostas. Registros individuais e cargos não são exibidos.
+        Comportamentos ofensivos seguem sem percentual por setor.
       </p>
 
       <AvisoResumoEmpresa
@@ -69,7 +70,7 @@ function RespostasEmpresa() {
                       (resumo.totalRespondentes === 0 && !resumo.temHistoricasSemVersao) ? (
                       "Nenhuma resposta ainda."
                     ) : (
-                      "Nenhum GES atingiu o mínimo de 3 respostas para exibição quantitativa coletiva."
+                      "Nenhum GES com respostas nesta visão."
                     )}
                   </TableCell>
                 </TableRow>
@@ -82,7 +83,7 @@ function RespostasEmpresa() {
                       const pd = s.porDim.find((x) => x.dimId === d.id);
                       return (
                         <TableCell key={d.id} className="text-right font-mono text-xs">
-                          {pd && pd.n > 0 ? `${pd.score}%` : "—"}
+                          {d.id === "ofensivos" ? "sigilo" : pd && pd.n > 0 ? `${pd.score}%` : "—"}
                         </TableCell>
                       );
                     })}
