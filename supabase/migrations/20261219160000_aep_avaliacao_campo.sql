@@ -3,8 +3,7 @@
 --
 -- Guarda o que o responsável técnico observa em campo e que o questionário
 -- não mede: processo/ambiente/atividade, efetivo exposto, medidas existentes,
--- exposição e, quando o setor tem menos de 3 respostas, os perigos avaliados
--- em campo (perigo do Guia MTE, fonte, P e S).
+-- exposição e os perigos observados em campo (perigo do Guia MTE, fonte, P e S).
 --
 -- Não lê, não altera e não apaga respostas do questionário.
 --

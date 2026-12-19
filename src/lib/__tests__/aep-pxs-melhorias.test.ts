@@ -196,7 +196,7 @@ describe("relato: assédio separado de eventos violentos", () => {
     ]);
     expect(ds.relatosOfensivos).toEqual([VIOLENCIA]);
     const { inventario, plano } = await gerar(ds);
-    const relato = inventario.filter((l) => /Todos os setores/.test(l[0]));
+    const relato = inventario.filter((l) => /Verificação sigilosa/.test(l[0]));
     expect(relato.map((l) => l[1])).toEqual([VIOLENCIA]);
     expect(inventario.some((l) => l[1] === ASSEDIO)).toBe(false);
     // Relato diluído abaixo de R 9 fica só na verificação sigilosa.
