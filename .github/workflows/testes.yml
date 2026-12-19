@@ -18,7 +18,21 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+
       - name: Tipos (tsc)
         run: npx tsc --noEmit -p .
-      - name: Testes do cálculo de risco
+
+      - name: Testes do cálculo de risco e segurança
         run: npm test
+
+      - name: Audit (vulnerabilidades altas)
+        run: npm audit --audit-level=high
+        continue-on-error: true
+
+      - name: Build de produção
+        run: npm run build
+        env:
+          # VITE_* são embutidas no build; valores dummy só para o CI compilar.
+          VITE_SUPABASE_URL: https://example.supabase.co
+          VITE_SUPABASE_PUBLISHABLE_KEY: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.dummy
+          VITE_SUPABASE_PROJECT_ID: example
