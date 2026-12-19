@@ -320,6 +320,27 @@ export async function dimensoesDaVersao(versaoId: string): Promise<Dimension[]> 
   return dims;
 }
 
+export type VersaoQuestionario = { id: string; nome: string; codigo: string; vigente: boolean };
+
+let versoesPromise: Promise<VersaoQuestionario[]> | null = null;
+
+/** Versões cadastradas do instrumento (para rotular os grupos de respostas). */
+export function listarVersoes(): Promise<VersaoQuestionario[]> {
+  if (!versoesPromise) {
+    versoesPromise = (async () => {
+      const { data, error } = await supabase
+        .from("questionario_versoes")
+        .select("id,nome,codigo,vigente");
+      if (error) {
+        versoesPromise = null;
+        throw error;
+      }
+      return (data ?? []) as VersaoQuestionario[];
+    })();
+  }
+  return versoesPromise;
+}
+
 /**
  * Carrega a estrutura do questionário de UMA versão do instrumento.
  *

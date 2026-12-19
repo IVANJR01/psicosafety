@@ -5,6 +5,7 @@ import {
   aggregateDimensions,
   distribFaixas,
   riscoDaDimensao,
+  dimRef,
 } from "@/lib/empresa-stats";
 import { faixaPxS, probFromScorePct } from "@/lib/risco-matriz";
 import { formatGes } from "@/lib/exports/aep-data";
@@ -49,7 +50,7 @@ describe("aggregateDimensions — média inclui quem respondeu 'sem risco' (PR #
     ...Array.from({ length: 95 }, () => respostaCom("ofensivos", 1)),
     ...Array.from({ length: 5 }, () => respostaCom("ofensivos", 3)),
   ];
-  const agg = aggregateDimensions(lista).find((a) => a.dim.id === "ofensivos")!;
+  const agg = aggregateDimensions(lista, DIMENSIONS).find((a) => a.dim.id === "ofensivos")!;
 
   it("calcula a média sobre as 100 respostas, não só sobre as 5 com risco", () => {
     expect(agg.n).toBe(100);
@@ -62,7 +63,10 @@ describe("aggregateDimensions — média inclui quem respondeu 'sem risco' (PR #
   });
 
   it("dimensão sem nenhuma resposta fica com n = 0", () => {
-    const vazio = aggregateDimensions([{ setor: "X", answers: {} } as unknown as Resposta]);
+    const vazio = aggregateDimensions(
+      [{ setor: "X", answers: {} } as unknown as Resposta],
+      DIMENSIONS,
+    );
     expect(vazio.every((a) => a.n === 0)).toBe(true);
   });
 });
@@ -71,7 +75,7 @@ describe("aggregateBySetor", () => {
   it("marca n = 0 na dimensão sem respostas do setor (tela mostra 'sem dados', não 0%)", () => {
     const r = respostaCom("ofensivos", 1);
     for (const q of ofensivos.questions) delete r.answers[q.id];
-    const [setor] = aggregateBySetor([r]);
+    const [setor] = aggregateBySetor([r], DIMENSIONS);
     const of = setor.porDim.find((d) => d.dimId === "ofensivos")!;
     expect(of.n).toBe(0);
   });
@@ -101,14 +105,14 @@ describe("matriz P×S", () => {
 
   it("riscoDaDimensao usa a severidade da dimensão (painel e heatmaps, PR #45)", () => {
     // 57%: P3. Todos os domínios têm S4 (transtorno mental → nível 4): 3×4 = 12.
-    expect(riscoDaDimensao("organizacao", 57).label).toBe("MODERADO");
-    expect(riscoDaDimensao("ofensivos", 57).label).toBe("MODERADO");
+    expect(riscoDaDimensao(dimRef("organizacao", DIMENSIONS), 57).label).toBe("MODERADO");
+    expect(riscoDaDimensao(dimRef("ofensivos", DIMENSIONS), 57).label).toBe("MODERADO");
     // 85%: P5 × S4 = 20.
-    expect(riscoDaDimensao("relacoes", 85).label).toBe("INTOLERÁVEL");
+    expect(riscoDaDimensao(dimRef("relacoes", DIMENSIONS), 85).label).toBe("INTOLERÁVEL");
   });
 
   it("distribFaixas só conta dimensões com respostas", () => {
-    const aggs = aggregateDimensions([respostaCom("ofensivos", 1)]);
+    const aggs = aggregateDimensions([respostaCom("ofensivos", 1)], DIMENSIONS);
     const total = distribFaixas(aggs).reduce((s, f) => s + f.value, 0);
     // Saúde e bem-estar é descritivo (sem faixa P×S) e fica fora da contagem.
     expect(total).toBe(aggs.filter((a) => a.n > 0 && a.sev !== null).length);

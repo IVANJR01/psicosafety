@@ -12,6 +12,7 @@ import {
 import { gerarPgrPdf } from "@/lib/pgr-pdf";
 import { toast } from "sonner";
 import { aggregateDimensions } from "@/lib/empresa-stats";
+import { AvisoVersaoQuestionario, useRespostasPorVersao } from "@/components/VersaoQuestionario";
 
 export const Route = createFileRoute("/empresa/pgr")({
   head: () => ({
@@ -22,17 +23,20 @@ export const Route = createFileRoute("/empresa/pgr")({
 
 function PgrPage() {
   const [empresa, setEmpresa] = useState<Empresa | null>(null);
-  const [respostas, setRespostas] = useState<Resposta[]>([]);
+  const [todas, setTodas] = useState<Resposta[]>([]);
 
   useEffect(() => {
     (async () => {
       const e = await getCurrentEmpresa();
       setEmpresa(e);
-      if (e) setRespostas(await listRespostasEmpresa(e.id));
+      if (e) setTodas(await listRespostasEmpresa(e.id));
     })();
   }, []);
 
-  const aggs = aggregateDimensions(respostas);
+  // Só a versão exibida é pontuada, com a estrutura dela.
+  const pv = useRespostasPorVersao(todas);
+  const respostas = pv.respostas;
+  const aggs = aggregateDimensions(respostas, pv.dimensoes);
   const criticos = aggs.filter((a) => a.n > 0 && a.risco.label === "INTOLERÁVEL").length;
 
   return (
@@ -44,6 +48,8 @@ function PgrPage() {
           auditoria.
         </p>
       </div>
+
+      <AvisoVersaoQuestionario pv={pv} />
 
       <Card>
         <CardContent className="pt-6">
@@ -103,7 +109,13 @@ function PgrPage() {
             size="lg"
             onClick={() =>
               empresa &&
-              gerarPgrPdf(empresa, respostas).catch((e) =>
+              gerarPgrPdf(
+                empresa,
+                respostas,
+                pv.dimensoes,
+                pv.nomeVersao(pv.versaoId),
+                pv.contagem,
+              ).catch((e) =>
                 toast.error(
                   `Não foi possível gerar o PDF: ${e instanceof Error ? e.message : String(e)}`,
                 ),
@@ -112,13 +124,17 @@ function PgrPage() {
             disabled={!empresa || respostas.length === 0}
           >
             <FileDown className="h-5 w-5 mr-2" />
-            {respostas.length === 0
-              ? "Sem respostas para gerar o PGR"
-              : "Baixar Relatório PGR (PDF)"}
+            {pv.carregando
+              ? "Carregando a versão do questionário…"
+              : respostas.length === 0
+                ? "Sem respostas para gerar o PGR"
+                : "Baixar Relatório PGR (PDF)"}
           </Button>
-          {respostas.length === 0 && (
+          {respostas.length === 0 && !pv.carregando && (
             <p className="text-xs text-muted-foreground text-center mt-2">
-              Compartilhe o link do questionário com seus colaboradores para começar.
+              {pv.semVersao > 0 && pv.grupos.length === 0
+                ? "Há apenas respostas históricas, sem versão do questionário identificada. Elas não são pontuadas: para classificá-las é preciso recuperar a estrutura do questionário aplicado."
+                : "Compartilhe o link do questionário com seus colaboradores para começar."}
             </p>
           )}
         </CardContent>

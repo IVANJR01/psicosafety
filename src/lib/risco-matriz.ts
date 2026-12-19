@@ -144,9 +144,75 @@ export function dominioDescritivo(dimId: string): boolean {
   return c !== null && DOMINIOS_DESCRITIVOS.has(c);
 }
 
+/** Domínio com a estrutura do questionário aplicado (perguntas e textos). */
+export type DimRef = { id: string; questions: ReadonlyArray<{ id: string; text: string }> };
+
+/**
+ * Itens que sustentam o enquadramento de Interface trabalho-indivíduo em
+ * "Excesso de demandas no trabalho (sobrecarga)": interferência do trabalho
+ * na vida pessoal / invasão do tempo pessoal, identificados pelo TEXTO
+ * aprovado (no questionário padrão, os itens i2 e i3). O i1 ("Quão satisfeito
+ * você está com o seu trabalho…") mede satisfação geral e NÃO sustenta.
+ * Instrumento próprio com outra redação: acrescentar aqui só depois de
+ * conferido pelo responsável técnico.
+ */
+export const ITENS_INTERFACE_SOBRECARGA: ReadonlyArray<{ codigo: string; texto: string }> = [
+  {
+    codigo: "i2",
+    texto: "Você sente que o trabalho consome energia que faria falta para a vida pessoal?",
+  },
+  {
+    codigo: "i3",
+    texto: "Você sente que o trabalho exige tempo que faria falta para a vida pessoal?",
+  },
+];
+
+const normTexto = (t: string) =>
+  (t || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
+
+/**
+ * Itens do domínio que correspondem à interferência do trabalho na vida
+ * pessoal. Decide o TEXTO da pergunta, não o código: questionários próprios e
+ * versões editáveis podem reaproveitar "i2"/"i3" com outro conteúdo.
+ */
+export function itensInterfaceCorrespondentes(dim: Pick<DimRef, "questions">) {
+  const textos = new Set(ITENS_INTERFACE_SOBRECARGA.map((i) => normTexto(i.texto)));
+  return dim.questions.filter((q) => textos.has(normTexto(q.text)));
+}
+
+export type MotivoSemClassificacao = "descritivo" | "nao_mapeado" | "sem_itens_correspondentes";
+
+/** Por que o domínio não tem classificação P×S, ou `null` se tem. */
+export function motivoSemClassificacao(dim: DimRef): MotivoSemClassificacao | null {
+  if (dominioDescritivo(dim.id)) return "descritivo";
+  const c = dimensaoCanonica(dim.id);
+  if (!c || SEVERIDADE_DIM[c] === undefined) return "nao_mapeado";
+  if (c === "interface" && itensInterfaceCorrespondentes(dim).length === 0)
+    return "sem_itens_correspondentes";
+  return null;
+}
+
+/**
+ * Severidade do domínio NO QUESTIONÁRIO APLICADO: a do catálogo, mas `null`
+ * quando o domínio não é enquadrável (descritivo, não mapeado ou Interface
+ * sem itens de interferência na vida pessoal). Regra única de telas, PGR e
+ * AEP — nenhum deles classifica Interface só pelo código ou pelo percentual.
+ */
+export function severidadeEfetiva(dim: DimRef): Nivel | null {
+  return motivoSemClassificacao(dim) ? null : severidadeDaDimensao(dim.id);
+}
+
 /** Texto de domínio sem classificação P×S, conforme o motivo. */
-export function rotuloSemClassificacao(dimId: string): string {
-  return dominioDescritivo(dimId) ? "Indicador descritivo — sem P×S" : "Avaliação técnica pendente";
+export function rotuloSemClassificacao(dim: DimRef): string {
+  const m = motivoSemClassificacao(dim);
+  if (m === "descritivo") return "Indicador descritivo — sem P×S";
+  if (m === "sem_itens_correspondentes") return "Sem itens correspondentes — sem P×S";
+  return "Avaliação técnica pendente";
 }
 
 /** Rótulo de domínio sem classificação P×S (não mapeado). */
@@ -261,7 +327,7 @@ export function linhaApuracao(
   score: number,
   nResp: number,
 ): ApuLinha {
-  const sev = severidadeDaDimensao(dim.id);
+  const sev = severidadeEfetiva(dim);
   const prob = probFromScorePct(score);
   return { dim, score, prob, sev, risco: classifyRisco(prob, sev), n: nResp };
 }
@@ -289,7 +355,7 @@ export function celulasApuracao(l: ApuLinha): {
       pct: `${l.score}%`,
       p: "—",
       s: "—",
-      nivel: rotuloSemClassificacao(l.dim.id),
+      nivel: rotuloSemClassificacao(l.dim),
       semRespostas: false,
       pendente: true,
     };

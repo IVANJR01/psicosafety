@@ -48,8 +48,9 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { listEmpresas, listRespostas, type Resposta } from "@/lib/storage";
-import { DIMENSIONS, dimensionRiskScoreOuNulo } from "@/lib/copsoq";
-import { riscoDaDimensao } from "@/lib/empresa-stats";
+import { dimensionRiskScoreOuNulo, type Dimension } from "@/lib/copsoq";
+import { AvisoVersaoQuestionario, useRespostasPorVersao } from "@/components/VersaoQuestionario";
+import { riscoDaDimensao, dimRef } from "@/lib/empresa-stats";
 import { listarDenuncias } from "@/lib/denuncias";
 import { listCampanhas, statusVigencia } from "@/lib/campanhas";
 import { getCurrentAccountInfo, type AccountUsage } from "@/lib/account";
@@ -117,7 +118,7 @@ function Dashboard() {
     return [...set].sort();
   }, [respostas, empresaSel, setorSel]);
 
-  const filtradas = useMemo(() => {
+  const filtradasTodas = useMemo(() => {
     return respostas.filter((r) => {
       if (empresaSel !== ALL && r.codigoEmpresa !== empresaSel) return false;
       if (setorSel !== ALL && r.setor !== setorSel) return false;
@@ -126,9 +127,15 @@ function Dashboard() {
     });
   }, [respostas, empresaSel, setorSel, funcaoSel]);
 
+  // Versões diferentes do questionário não entram na mesma média: só a versão
+  // exibida é pontuada, com a estrutura dela.
+  const pv = useRespostasPorVersao(filtradasTodas);
+  const filtradas = pv.respostas;
+  const dimensoes = pv.dimensoes;
+
   const dimChart = useMemo(
     () =>
-      DIMENSIONS.map((d) => {
+      dimensoes.map((d) => {
         const scores = filtradas
           .map((r) => dimensionRiskScoreOuNulo(d, r.answers))
           .filter((v): v is number => v !== null);
@@ -137,7 +144,7 @@ function Dashboard() {
           : 0;
         // Cor pela classificação P×S da dimensão (mesma escala da Classificação
         // NR-01 e do PGR), não pelas faixas fixas do percentual.
-        const r = riscoDaDimensao(d.id, avg);
+        const r = riscoDaDimensao(d, avg);
         return {
           name: d.title.split(" ")[0],
           score: avg,
@@ -146,7 +153,7 @@ function Dashboard() {
           fill: r.color,
         };
       }),
-    [filtradas],
+    [filtradas, dimensoes],
   );
 
   const piorDim = [...dimChart].sort((a, b) => b.score - a.score)[0];
@@ -156,12 +163,12 @@ function Dashboard() {
 
   // Breakdown por setor
   const porSetor = useMemo(
-    () => agregarPor(filtradas, (r) => r.setor || "(sem setor)"),
-    [filtradas],
+    () => agregarPor(filtradas, dimensoes, (r) => r.setor || "(sem setor)"),
+    [filtradas, dimensoes],
   );
   const porFuncao = useMemo(
-    () => agregarPor(filtradas, (r) => r.cargo || "(sem função)"),
-    [filtradas],
+    () => agregarPor(filtradas, dimensoes, (r) => r.cargo || "(sem função)"),
+    [filtradas, dimensoes],
   );
 
   // Distribuição por dimensão (donut + barras)
@@ -227,6 +234,8 @@ function Dashboard() {
         title="Visão geral"
         description={`${empresaNome} · riscos psicossociais consolidados a partir das respostas coletadas`}
       />
+
+      <AvisoVersaoQuestionario pv={pv} />
 
       {/* Filtros: os três recortes juntos, numa barra só */}
       <Card>
@@ -536,8 +545,8 @@ function Dashboard() {
       </Card>
 
       <div className="grid gap-6 lg:grid-cols-2">
-        <BreakdownCard titulo="Risco por GES / Setores" dados={porSetor} />
-        <BreakdownCard titulo="Risco por Função" dados={porFuncao} />
+        <BreakdownCard titulo="Risco por GES / Setores" dados={porSetor} dimensoes={dimensoes} />
+        <BreakdownCard titulo="Risco por Função" dados={porFuncao} dimensoes={dimensoes} />
       </div>
     </div>
   );
@@ -588,7 +597,11 @@ type LinhaAgregada = {
   porDim: { id: string; score: number }[];
 };
 
-function agregarPor(respostas: Resposta[], pickKey: (r: Resposta) => string): LinhaAgregada[] {
+function agregarPor(
+  respostas: Resposta[],
+  dimensoes: Dimension[],
+  pickKey: (r: Resposta) => string,
+): LinhaAgregada[] {
   const buckets = new Map<string, Resposta[]>();
   respostas.forEach((r) => {
     const k = pickKey(r);
@@ -597,7 +610,7 @@ function agregarPor(respostas: Resposta[], pickKey: (r: Resposta) => string): Li
   });
   const linhas: LinhaAgregada[] = [];
   buckets.forEach((arr, chave) => {
-    const porDim = DIMENSIONS.map((d) => {
+    const porDim = dimensoes.map((d) => {
       const scores = arr
         .map((r) => dimensionRiskScoreOuNulo(d, r.answers))
         .filter((v): v is number => v !== null);
@@ -614,7 +627,15 @@ function agregarPor(respostas: Resposta[], pickKey: (r: Resposta) => string): Li
   return linhas.sort((a, b) => b.media - a.media);
 }
 
-function BreakdownCard({ titulo, dados }: { titulo: string; dados: LinhaAgregada[] }) {
+function BreakdownCard({
+  titulo,
+  dados,
+  dimensoes,
+}: {
+  titulo: string;
+  dados: LinhaAgregada[];
+  dimensoes: Dimension[];
+}) {
   return (
     <Card>
       <CardContent className="pt-6">
@@ -629,7 +650,7 @@ function BreakdownCard({ titulo, dados }: { titulo: string; dados: LinhaAgregada
                   <TableHead>Grupo</TableHead>
                   <TableHead className="text-center">N</TableHead>
                   <TableHead className="text-center">Média</TableHead>
-                  {DIMENSIONS.map((d) => (
+                  {dimensoes.map((d) => (
                     <TableHead key={d.id} className="text-center text-xs">
                       {d.title.split(" ")[0]}
                     </TableHead>
@@ -647,7 +668,7 @@ function BreakdownCard({ titulo, dados }: { titulo: string; dados: LinhaAgregada
                       {row.media}%
                     </TableCell>
                     {row.porDim.map((p) => {
-                      const r = riscoDaDimensao(p.id, p.score);
+                      const r = riscoDaDimensao(dimRef(p.id, dimensoes), p.score);
                       return (
                         <TableCell key={p.id} className="text-center">
                           <span

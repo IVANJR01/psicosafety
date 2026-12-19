@@ -104,7 +104,7 @@ describe("regra única de seleção de medidas (telas = AEP)", () => {
   it("medidasDoDominio dá a mesma faixa e as mesmas medidas que o plano do AEP", () => {
     for (const d of DIMENSIONS)
       for (let pct = 0; pct <= 100; pct += 5) {
-        const tela = medidasDoDominio(d.id, pct);
+        const tela = medidasDoDominio(d, pct);
         const sev = severidadeDaDimensao(d.id);
         if (sev === null) continue; // Saúde e bem-estar: descritivo, sem P×S
         const aep = classificarRisco(probabilidadeFromPct(pct), sev);
@@ -125,7 +125,7 @@ describe("regra única de seleção de medidas (telas = AEP)", () => {
   });
 
   it("domínio não mapeado: sem medidas, avaliação pendente", () => {
-    const m = medidasDoDominio("xyz", 90);
+    const m = medidasDoDominio({ id: "xyz", questions: [] }, 90);
     expect(m.risco.label).toBe(AVALIACAO_PENDENTE);
     expect(m.acoes).toEqual([]);
   });
@@ -154,7 +154,7 @@ describe("bordas da revisão técnica do PR #52", () => {
     expect(dimensaoCanonica(slug)).toBeNull();
     expect(severidadeDaDimensao(slug)).toBeNull();
     expect(mteParaDim(slug).perigo).toMatch(/perigo a identificar em campo/);
-    expect(medidasDoDominio(slug, 90).acoes).toEqual([]);
+    expect(medidasDoDominio({ id: slug, questions: [] }, 90).acoes).toEqual([]);
   });
 
   it("GES só com domínios não mapeados: sem fator principal, sem faixa", () => {
