@@ -27,12 +27,6 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
-import {
-  Accordion,
-  AccordionContent,
-  AccordionItem,
-  AccordionTrigger,
-} from "@/components/ui/accordion";
 import { Badge } from "@/components/ui/badge";
 import {
   Download,
@@ -67,14 +61,12 @@ import {
   mensagemRecorteDaVersao,
   recorteDaVersao,
 } from "@/lib/versoes-respostas";
-import { NOTA_MEDIDAS_COLETIVAS, medidasDoDominio, severidadeFromScore } from "@/lib/recomendacoes";
+import { severidadeFromScore } from "@/lib/recomendacoes";
 import { toast } from "sonner";
 import {
-  AVALIACAO_PENDENTE,
   NOTA_TRIAGEM_PRELIMINAR,
   criticidadeFromScorePct,
   dominioDescritivo,
-  rotuloSemClassificacao,
   celulasApuracao,
   linhaApuracao,
   type ApuLinha,
@@ -92,7 +84,6 @@ import {
   type GesMap,
   dominiosNaoMedidos,
 } from "@/lib/exports/aep-data";
-import { dimRef } from "@/lib/empresa-stats";
 import { carregarGesCadastradosDoModuloSetores } from "@/lib/exports/aep-ges-client";
 import { gerarRelatorioAEPpdf } from "@/lib/exports/aep-pdf";
 import { AEPErrorDialog, type AEPErrorInfo } from "@/components/admin/AEPErrorDialog";
@@ -103,7 +94,16 @@ import {
   AjusteProbabilidadeDialog,
   type ResultadoAjusteP,
 } from "@/components/admin/AjusteProbabilidadeDialog";
-import type { GesInventario } from "@/lib/exports/aep-data";
+import type { AepDataset, GesInventario } from "@/lib/exports/aep-data";
+import { calcularInventario, type InventarioCalculado } from "@/lib/exports/aep-conteudo";
+import {
+  AepIndisponivel,
+  AepInventario,
+  AepPlano,
+  AepResultadoGes,
+  AepVisaoGeral,
+} from "@/components/admin/AepTelas";
+import type { GesCadastradoRow } from "@/lib/exports/aep-ges-client";
 import { Loader2 } from "lucide-react";
 
 export const Route = createFileRoute("/admin/relatorio")({
@@ -232,6 +232,8 @@ function Relatorio() {
   const podeVerQualitativoSst = dados?.podeVerQualitativoSst ?? false;
 
   const [gesMap, setGesMap] = useState<GesMap>({});
+  // GES cadastrados (setor original + GES): a tela monta a AEP com eles, como o PDF.
+  const [gesRows, setGesRows] = useState<GesCadastradoRow[]>([]);
   const [empresaSel, setEmpresaSel] = useState<string>(ALL);
   const [setorSel, setSetorSel] = useState<string>(ALL);
   const [campanhaSel, setCampanhaSel] = useState<string>(ALL);
@@ -255,7 +257,10 @@ function Relatorio() {
     if (!dados) return;
     if (dados.modo === "tecnico" && dados.empresas.length > 0) {
       carregarGesCadastradosDoModuloSetores(dados.empresas)
-        .then((ges) => setGesMap(ges.gesMap))
+        .then((ges) => {
+          setGesMap(ges.gesMap);
+          setGesRows(ges.rows);
+        })
         .catch(() => {});
     }
     try {
@@ -504,6 +509,69 @@ function Relatorio() {
     empresaSel === ALL
       ? "Todas as empresas"
       : (empresas.find((e) => e.codigo === empresaSel)?.nome ?? empresaSel);
+
+  // ---- AEP na tela: o MESMO dataset e as MESMAS linhas do PDF ----
+  // Apuração, Respostas, Inventário PGR e Plano de Ação (perfil técnico) saem de
+  // buildAepDataset + aep-conteudo, com as respostas da versão selecionada e os
+  // GES cadastrados — exatamente o que a exportação usa. Se o recorte não
+  // permite a AEP (sem empresa, GES faltando), a tela diz o motivo em vez de
+  // mostrar números de outro cálculo.
+  const aepTela = useMemo(():
+    { ok: true; data: AepDataset; inv: InventarioCalculado } | { ok: false; motivo: string } => {
+    if (modoAgregado)
+      return {
+        ok: false,
+        motivo:
+          "Inventário P × S e plano de ação são elaborados pelo responsável técnico de SST, na AEP.",
+      };
+    if (empresaSel === ALL)
+      return {
+        ok: false,
+        motivo:
+          "Selecione uma empresa: o resultado, o inventário e o plano são os mesmos do PDF da AEP, que é sempre de uma empresa.",
+      };
+    if (filtradas.length === 0)
+      return { ok: false, motivo: "Sem respostas da versão selecionada neste recorte." };
+    let rows = gesRows.filter((r) => r.codigoEmpresa === empresaSel);
+    if (hasEscopoSelecionado && campanhaObj) {
+      const rec = montarRecorteReavaliacao(respostas, campanhaObj, gesMap);
+      rows = rows.filter(
+        (g) =>
+          rec.escopoNomes.has(normalizarEscopo(g.setor)) ||
+          (rec.escopoNomes.size === 0 && rec.escopoGes.has(normalizarGes(g.ges))),
+      );
+    }
+    try {
+      const data = buildAepDataset({
+        dimensoes,
+        empresa: (empresas.find((e) => e.codigo === empresaSel) ?? null) as any,
+        empresaNome,
+        setorFiltro: setorSel === ALL ? "Todos" : setorSel,
+        campanhaNome: "",
+        responsavelTecnico: "",
+        respostas: filtradas,
+        gesPorSetor: gesMap,
+        agruparPorGes: true,
+        gesCadastrados: rows,
+      });
+      return { ok: true, data, inv: calcularInventario(data) };
+    } catch (err) {
+      return { ok: false, motivo: err instanceof Error ? err.message : String(err) };
+    }
+  }, [
+    modoAgregado,
+    empresaSel,
+    filtradas,
+    gesRows,
+    hasEscopoSelecionado,
+    campanhaObj,
+    respostas,
+    gesMap,
+    dimensoes,
+    empresas,
+    empresaNome,
+    setorSel,
+  ]);
 
   const contextoReavaliacao = useMemo(() => {
     if (!isReaval || !campanhaObj) return undefined;
@@ -1352,7 +1420,7 @@ function Relatorio() {
 
       <Tabs defaultValue="apuracao" className="space-y-4 print:hidden">
         <TabsList
-          className={`grid grid-cols-2 ${isReaval ? "md:grid-cols-6" : "md:grid-cols-5"} w-full`}
+          className={`grid h-auto grid-cols-2 ${isReaval ? "md:grid-cols-6" : "md:grid-cols-5"} w-full`}
         >
           <TabsTrigger value="apuracao">
             <ShieldCheck className="h-4 w-4 mr-1.5" /> Apuração
@@ -1489,85 +1557,106 @@ function Relatorio() {
         )}
 
         <TabsContent value="apuracao" className="space-y-6">
-          {recorteSigiloInsuficiente ? (
-            <Card className="border-amber-200 bg-amber-50/40">
-              <CardContent className="pt-6 text-sm space-y-1">
-                <p className="font-semibold text-amber-900">
-                  Recorte protegido por sigilo (&lt; 3 respostas)
-                </p>
-                <p className="text-xs text-amber-900/80">
-                  O setor selecionado possui menos de 3 respostas válidas. Os percentuais e escores
-                  quantitativos foram suprimidos para impedir identificação individual; encaminhar
-                  para avaliação qualitativa em campo.
-                </p>
-              </CardContent>
-            </Card>
+          {!modoAgregado ? (
+            aepTela.ok ? (
+              <AepVisaoGeral data={aepTela.data} inv={aepTela.inv} />
+            ) : (
+              <AepIndisponivel motivo={aepTela.motivo} />
+            )
           ) : (
-            <ApuracaoTabela titulo="GERAL" linhas={apuracaoGeral} />
-          )}
-          {apuracaoSetores.length > 0 && (
-            <Card>
-              <CardContent className="pt-6 space-y-6">
-                <h2 className="text-lg font-semibold tracking-tight">Apuração por GES / Setores</h2>
-                {apuracaoSetores.map((s) => {
-                  if (gesAvaliacaoQualitativa(s.n)) {
-                    if (!podeVerQualitativoSst) return null;
-                    return (
-                      <div key={s.setor} className="rounded-lg border p-4 bg-muted/30">
-                        <div className="flex items-baseline justify-between mb-1">
-                          <h3 className="font-bold text-primary uppercase tracking-wide text-sm">
-                            {s.setor}
-                          </h3>
-                          <span className="text-xs text-muted-foreground">
-                            &lt; 3 respostas (sigilo)
-                          </span>
+            <>
+              {recorteSigiloInsuficiente ? (
+                <Card className="border-amber-200 bg-amber-50/40">
+                  <CardContent className="pt-6 text-sm space-y-1">
+                    <p className="font-semibold text-amber-900">
+                      Recorte protegido por sigilo (&lt; 3 respostas)
+                    </p>
+                    <p className="text-xs text-amber-900/80">
+                      O setor selecionado possui menos de 3 respostas válidas. Os percentuais e
+                      escores quantitativos foram suprimidos para impedir identificação individual;
+                      encaminhar para avaliação qualitativa em campo.
+                    </p>
+                  </CardContent>
+                </Card>
+              ) : (
+                <ApuracaoTabela titulo="GERAL" linhas={apuracaoGeral} />
+              )}
+              {apuracaoSetores.length > 0 && (
+                <Card>
+                  <CardContent className="pt-6 space-y-6">
+                    <h2 className="text-lg font-semibold tracking-tight">
+                      Apuração por GES / Setores
+                    </h2>
+                    {apuracaoSetores.map((s) => {
+                      if (gesAvaliacaoQualitativa(s.n)) {
+                        if (!podeVerQualitativoSst) return null;
+                        return (
+                          <div key={s.setor} className="rounded-lg border p-4 bg-muted/30">
+                            <div className="flex items-baseline justify-between mb-1">
+                              <h3 className="font-bold text-primary uppercase tracking-wide text-sm">
+                                {s.setor}
+                              </h3>
+                              <span className="text-xs text-muted-foreground">
+                                &lt; 3 respostas (sigilo)
+                              </span>
+                            </div>
+                            <p className="text-xs text-muted-foreground">
+                              Amostra com menos de 3 respostas válidas. Resultados quantitativos
+                              suprimidos para preservar o sigilo individual; avaliar
+                              qualitativamente em campo (observação da atividade e escuta
+                              protegida).
+                            </p>
+                          </div>
+                        );
+                      }
+                      const linhasSetor = dimensoes.map((d) => {
+                        const pd = s.porDim.find((x) => x.dimId === d.id);
+                        return linhaApuracao(d, pd?.score ?? 0, pd?.nResp ?? 0);
+                      });
+                      return (
+                        <div key={s.setor}>
+                          <div className="flex items-baseline justify-between mb-2">
+                            <h3 className="font-bold text-primary uppercase tracking-wide text-sm">
+                              {s.setor}
+                            </h3>
+                            <span className="text-xs text-muted-foreground">{s.n} resposta(s)</span>
+                          </div>
+                          <ApuracaoTabelaInner linhas={linhasSetor} />
                         </div>
-                        <p className="text-xs text-muted-foreground">
-                          Amostra com menos de 3 respostas válidas. Resultados quantitativos
-                          suprimidos para preservar o sigilo individual; avaliar qualitativamente em
-                          campo (observação da atividade e escuta protegida).
+                      );
+                    })}
+                    {!podeVerQualitativoSst && temSetorSigilo && (
+                      <div className="rounded-lg border border-amber-200 p-4 bg-amber-50/40">
+                        <p className="text-xs text-amber-900/90">
+                          Existem setores/GES com menos de 3 respostas válidas protegidos por sigilo
+                          (nomes e quantidades omitidos para este perfil; o encaminhamento à
+                          avaliação qualitativa em campo compete ao perfil técnico SST autorizado).
                         </p>
                       </div>
-                    );
-                  }
-                  const linhasSetor = dimensoes.map((d) => {
-                    const pd = s.porDim.find((x) => x.dimId === d.id);
-                    return linhaApuracao(d, pd?.score ?? 0, pd?.nResp ?? 0);
-                  });
-                  return (
-                    <div key={s.setor}>
-                      <div className="flex items-baseline justify-between mb-2">
-                        <h3 className="font-bold text-primary uppercase tracking-wide text-sm">
-                          {s.setor}
-                        </h3>
-                        <span className="text-xs text-muted-foreground">{s.n} resposta(s)</span>
-                      </div>
-                      <ApuracaoTabelaInner linhas={linhasSetor} />
-                    </div>
-                  );
-                })}
-                {!podeVerQualitativoSst && temSetorSigilo && (
-                  <div className="rounded-lg border border-amber-200 p-4 bg-amber-50/40">
-                    <p className="text-xs text-amber-900/90">
-                      Existem setores/GES com menos de 3 respostas válidas protegidos por sigilo
-                      (nomes e quantidades omitidos para este perfil; o encaminhamento à avaliação
-                      qualitativa em campo compete ao perfil técnico SST autorizado).
-                    </p>
-                  </div>
-                )}
-              </CardContent>
-            </Card>
+                    )}
+                  </CardContent>
+                </Card>
+              )}
+            </>
           )}
         </TabsContent>
 
         <TabsContent value="respostas">
-          <RespostasTab
-            setores={apuracaoSetores}
-            historicasCount={pv.respostasSemVersao.length}
-            dimensoes={dimensoes}
-            recorteSigiloInsuficiente={recorteSigiloInsuficiente}
-            podeVerQualitativoSst={podeVerQualitativoSst}
-          />
+          {!modoAgregado ? (
+            aepTela.ok ? (
+              <AepResultadoGes data={aepTela.data} />
+            ) : (
+              <AepIndisponivel motivo={aepTela.motivo} />
+            )
+          ) : (
+            <RespostasTab
+              setores={apuracaoSetores}
+              historicasCount={pv.respostasSemVersao.length}
+              dimensoes={dimensoes}
+              recorteSigiloInsuficiente={recorteSigiloInsuficiente}
+              podeVerQualitativoSst={podeVerQualitativoSst}
+            />
+          )}
         </TabsContent>
 
         <TabsContent value="aep">
@@ -1602,7 +1691,12 @@ function Relatorio() {
           </Card>
         </TabsContent>
 
-        <TabsContent value="pgr">
+        <TabsContent value="pgr" className="space-y-4">
+          {aepTela.ok ? (
+            <AepInventario inv={aepTela.inv} />
+          ) : (
+            <AepIndisponivel motivo={aepTela.motivo} />
+          )}
           <Card>
             <CardContent className="pt-6 space-y-4">
               <h2 className="text-lg font-semibold tracking-tight">Inventário PGR</h2>
@@ -1661,14 +1755,15 @@ function Relatorio() {
           <div className="flex items-center gap-2">
             <ClipboardList className="h-5 w-5 text-primary" />
             <h2 className="text-lg font-semibold tracking-tight">
-              Recomendações preliminares para verificação em campo
+              Plano de ação (riscos com P × S igual ou maior que 9)
             </h2>
           </div>
-          <PlanoTab
-            linhas={apuracaoSetores}
-            dimensoes={dimensoes}
-            podeVerQualitativoSst={podeVerQualitativoSst}
-          />
+          {/* Só R ≥ 9 e relatos sigilosos — as mesmas linhas da seção 06 do PDF. */}
+          {aepTela.ok ? (
+            <AepPlano data={aepTela.data} inv={aepTela.inv} />
+          ) : (
+            <AepIndisponivel motivo={aepTela.motivo} />
+          )}
         </TabsContent>
       </Tabs>
 
@@ -1762,13 +1857,6 @@ function ApuracaoTabelaInner({ linhas }: { linhas: ApuLinha[] }) {
                 POSSÍVEL CONSEQUÊNCIA
                 <div className="text-[10px] font-normal opacity-80">(ref. Guia MTE)</div>
               </Th>
-              <Th className="w-[7%] text-center">
-                P OCUP.<div className="text-[10px] font-normal opacity-80">(campo)</div>
-              </Th>
-              <Th className="w-[6%] text-center">
-                S REF. MET.<div className="text-[10px] font-normal opacity-80">(catálogo)</div>
-              </Th>
-              <Th className="w-[9%] text-center">CLASSIF. P×S</Th>
             </tr>
           </thead>
           <tbody>
@@ -1803,21 +1891,6 @@ function ApuracaoTabelaInner({ linhas }: { linhas: ApuLinha[] }) {
                   <Td className="text-muted-foreground">{meta.agente}</Td>
                   <Td className="font-medium">{meta.perigo}</Td>
                   <Td className="text-muted-foreground">{meta.consequencia}</Td>
-                  <Td className="text-center text-xs text-muted-foreground">
-                    {c.semRespostas || c.pendente ? "—" : "A definir em campo"}
-                  </Td>
-                  <Td className="text-center text-xs text-muted-foreground">
-                    {c.semRespostas || c.pendente ? "—" : `${c.s} (ref. met. — não atribuído)`}
-                  </Td>
-                  <Td className="text-center">
-                    {c.semRespostas ? (
-                      <span className="text-xs text-muted-foreground">—</span>
-                    ) : (
-                      <span className="inline-block px-2 py-1 rounded font-medium text-xs bg-muted text-muted-foreground">
-                        {c.pendente ? c.nivel : "Pendente em campo"}
-                      </span>
-                    )}
-                  </Td>
                 </tr>
               );
             })}
@@ -1964,152 +2037,6 @@ function RespostasTab({
           entram na pontuação quantitativa.
         </p>
       )}
-    </div>
-  );
-}
-
-function PlanoTab({
-  linhas,
-  dimensoes,
-  podeVerQualitativoSst,
-}: {
-  linhas: LinhaSetor[];
-  dimensoes: Dimension[];
-  podeVerQualitativoSst: boolean;
-}) {
-  if (linhas.length === 0) {
-    return (
-      <Card>
-        <CardContent className="py-12 text-center text-sm text-muted-foreground">
-          Sem respostas para gerar recomendações preliminares.
-        </CardContent>
-      </Card>
-    );
-  }
-  const temSigilo = linhas.some((p) => gesAvaliacaoQualitativa(p.n));
-  return (
-    <div className="space-y-4">
-      <p className="text-xs text-muted-foreground">
-        {NOTA_MEDIDAS_COLETIVAS} Recomendações preliminares baseadas na triagem do questionário:
-        prazos formais, prioridades e responsáveis definitivos devem ser definidos no PGR somente
-        após a avaliação ocupacional em campo.
-      </p>
-      {!podeVerQualitativoSst && temSigilo && (
-        <Card className="border-amber-200 bg-amber-50/40">
-          <CardContent className="pt-6 text-xs text-amber-900/90">
-            Existem setores com menos de 3 respostas protegidos por sigilo (nomes omitidos para este
-            perfil; encaminhamento à avaliação qualitativa conduzido pelo perfil técnico SST).
-          </CardContent>
-        </Card>
-      )}
-      {linhas.map((p) => {
-        if (gesAvaliacaoQualitativa(p.n)) {
-          if (!podeVerQualitativoSst) return null;
-          return (
-            <Card key={p.setor} className="border-amber-200 bg-amber-50/40">
-              <CardContent className="pt-6 space-y-1">
-                <div className="flex items-center justify-between flex-wrap gap-2">
-                  <h2 className="text-lg font-semibold">{p.setor}</h2>
-                  <span className="text-xs text-muted-foreground">&lt; 3 respostas (sigilo)</span>
-                </div>
-                <p className="text-xs text-amber-900/80">
-                  Amostra com menos de 3 respostas válidas. Recomendações organizacionais
-                  específicas e classificação quantitativa P×S suprimidas para evitar atribuição de
-                  percepção individual ao setor e preservar o sigilo; realizar avaliação qualitativa
-                  em campo (observação da atividade e escuta protegida).
-                </p>
-              </CardContent>
-            </Card>
-          );
-        }
-        // Recomendações preliminares orientadas pela triagem de criticidade: domínios
-        // descritivos ou não mapeados não geram medida ocupacional automática.
-        const dims = p.porDim
-          .filter((d) => d.nResp > 0)
-          .map((d) => ({
-            ...d,
-            ...medidasDoDominio(dimRef(d.dimId, dimensoes), d.score),
-            crit: criticidadeFromScorePct(d.score),
-          }))
-          .filter((d) => d.risco.label !== "TRIVIAL");
-        return (
-          <Card key={p.setor}>
-            <CardContent className="pt-6">
-              <div className="flex items-center justify-between flex-wrap gap-2">
-                <div>
-                  <h2 className="text-lg font-semibold">{p.setor}</h2>
-                  <p className="text-xs text-muted-foreground">{p.n} resposta(s) considerada(s)</p>
-                </div>
-              </div>
-              {dims.length === 0 ? (
-                <p className="mt-4 text-sm text-muted-foreground">
-                  Nenhum domínio com recomendação preliminar neste setor.
-                </p>
-              ) : (
-                <Accordion type="multiple" className="mt-4">
-                  {dims.map((d) => {
-                    const acoes = d.acoes;
-                    return (
-                      <AccordionItem key={d.dimId} value={d.dimId}>
-                        <AccordionTrigger>
-                          <div className="flex items-center justify-between flex-1 pr-3">
-                            <span className="text-left font-medium">{d.dimTitle}</span>
-                            <div className="flex items-center gap-2 text-xs">
-                              <span className="text-muted-foreground tabular-nums">{d.score}%</span>
-                              <span
-                                className={`px-2 py-0.5 rounded-full font-medium ${
-                                  d.risco.label === AVALIACAO_PENDENTE ? d.risco.soft : d.crit.soft
-                                }`}
-                              >
-                                {d.risco.label === AVALIACAO_PENDENTE
-                                  ? rotuloSemClassificacao(dimRef(d.dimId, dimensoes))
-                                  : `Triagem ${d.crit.label} — P×S pendente em campo`}
-                              </span>
-                            </div>
-                          </div>
-                        </AccordionTrigger>
-                        <AccordionContent>
-                          {acoes.length === 0 ? (
-                            <p className="text-sm text-muted-foreground">
-                              {d.risco.label !== AVALIACAO_PENDENTE
-                                ? "Sem ações específicas. Manter verificação periódica em campo."
-                                : dominioDescritivo(d.dimId)
-                                  ? "Resultado descritivo do questionário, não perigo ocupacional: não gera medida própria. As medidas decorrem dos domínios enquadrados nos fatores do Guia MTE."
-                                  : "Domínio sem correspondência com os fatores de risco do Guia MTE: não gera medida."}
-                            </p>
-                          ) : (
-                            <ul className="space-y-3">
-                              {acoes.map((a, i) => (
-                                <li key={i} className="rounded-md border bg-card p-3">
-                                  <div className="flex items-start justify-between gap-3 flex-wrap">
-                                    <div className="flex items-start gap-2">
-                                      <ClipboardList className="h-4 w-4 mt-0.5 text-primary shrink-0" />
-                                      <div>
-                                        <div className="font-medium text-sm">{a.titulo}</div>
-                                        <p className="text-sm text-muted-foreground mt-0.5">
-                                          {a.detalhe}
-                                        </p>
-                                      </div>
-                                    </div>
-                                    <span className="inline-flex items-center gap-1 text-xs rounded bg-secondary px-2 py-0.5 whitespace-nowrap">
-                                      <AlertTriangle className="h-3 w-3" /> Prazo: definir após
-                                      validação em campo
-                                    </span>
-                                  </div>
-                                </li>
-                              ))}
-                            </ul>
-                          )}
-                        </AccordionContent>
-                      </AccordionItem>
-                    );
-                  })}
-                </Accordion>
-              )}
-            </CardContent>
-          </Card>
-        );
-      })}
     </div>
   );
 }

@@ -8,50 +8,38 @@
 
 import { carregarJsPdf } from "@/lib/pdf-loader";
 import { toast } from "sonner";
-import { getRecomendacoesPorFaixa } from "@/lib/recomendacoes";
 import {
   type AepDataset,
   type Nivel5,
   NIVEL5_TEXTO,
   NIVEL5_FILL,
   assertAgrupamentoGesAplicado,
-  suprimirSubgruposFuncoes,
-  ROTULO_DEMAIS_SETORES,
   dominiosNaoMedidos,
 } from "./aep-data";
-import { AGRAVOS, type Perigo } from "@/lib/aep-catalogo";
-import {
-  perigosDoGrupo,
-  relatosOfensivos,
-  semPerigosOfensivos,
-  DIRETRIZ,
-  PRAZO,
-  P_ROTULO,
-  fmtPct,
-  nivelDoRisco,
-  vaiParaPlano,
-  type Nivel,
-} from "@/lib/aep-calculo";
+import { type Perigo } from "@/lib/aep-catalogo";
+import { DIRETRIZ, PRAZO, P_ROTULO, nivelDoRisco, vaiParaPlano } from "@/lib/aep-calculo";
 
 // ---- Paleta executiva ----
 const PRIMARY: [number, number, number] = [15, 23, 42]; // #0F172A
 const ACCENT: [number, number, number] = [37, 99, 235]; // #2563EB
 const SOFT_BG: [number, number, number] = [243, 244, 246];
 
-/**
- * Medidas de apoio individual (acolhimento, PAE) vão para o fim da lista: o
- * Guia MTE (p. 15) dá preferência às intervenções que modificam a organização
- * do trabalho.
- */
-const MEDIDAS_INDIVIDUAIS = /acolhimento|programa de apoio ao empregado|PAE\b/i;
-export function ordenarMedidasOrganizacionaisPrimeiro<T extends { titulo: string }>(
-  acoes: T[],
-): T[] {
-  return [
-    ...acoes.filter((a) => !MEDIDAS_INDIVIDUAIS.test(a.titulo)),
-    ...acoes.filter((a) => MEDIDAS_INDIVIDUAIS.test(a.titulo)),
-  ];
-}
+import {
+  NOTA_DORT_NR17,
+  NOTA_PLANO,
+  SEM_ACAO_OBRIGATORIA,
+  avisosPlano,
+  calcularInventario,
+  formatLabelGes,
+  indicadoresComplementares,
+  linhasInventario,
+  linhasPlano as linhasPlanoDe,
+  notaTabelaResultado,
+  tabelaResultadoQuestionario,
+} from "./aep-conteudo";
+
+// Mantido aqui por compatibilidade: outros módulos e testes importam do PDF.
+export { ordenarMedidasOrganizacionaisPrimeiro } from "./aep-conteudo";
 
 /** "37791119000130" → "37.791.119/0001-30". Outros formatos ficam como vieram. */
 export function formatarCnpj(v: string | null | undefined): string {
@@ -65,12 +53,6 @@ export function formatarCnae(v: string | null | undefined): string {
   const t = String(v ?? "").trim();
   if (!/^\d{7}$/.test(t)) return t || "—";
   return t.replace(/^(\d{4})(\d)(\d{2})$/, "$1-$2/$3");
-}
-
-/** Efetivo do GES (trabalhadores, não respostas), ou `null` se não informado. */
-function efetivoDoGes(label: string, efetivo?: Record<string, number>): number | null {
-  const v = efetivo?.[label];
-  return typeof v === "number" && Number.isFinite(v) && v > 0 ? v : null;
 }
 
 export type AepPdfOptions = {
@@ -376,54 +358,19 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
 
     // ============== 03. GES E RESULTADO DO QUESTIONÁRIO ==============
     sectionTitle("Caracterização dos GES e Resultado do Questionário", { samePageIfFits: 200 });
-    const domCols = (
-      [
-        ["demandas", "Demandas"],
-        ["organizacao", "Organiz."],
-        ["relacoes", "Relações"],
-        ["interface", "Trab.-vida"],
-        ["ofensivos", "Ofensivos"],
-      ] as const
-    ).filter(([id]) =>
-      data.estatisticaQuestionario.some((l) => l.dominios?.some((d) => d.dominio === id)),
-    );
-    const funcoesDoGes = (label: string): string => {
-      const g = data.gesInventario.find((x) => x.label === label);
-      if (!g || g.n < 3) return "Omitidas por sigilo";
-      const sup = suprimirSubgruposFuncoes(g.funcoes);
-      return sup.linhasExibicao.join("\n") || "—";
-    };
+    // Linhas da seção 03: mesma fonte das telas de Relatórios (aep-conteudo).
+    const resultado = tabelaResultadoQuestionario(data, opts.efetivoPorGes);
+    const domCols = resultado.colunas;
     autoTable(doc, {
       startY: y,
       head: [["GES / Setores", "Funções", "Efetivo total", "Resp.", ...domCols.map(([, t]) => t)]],
-      body: data.estatisticaQuestionario.map((l) => {
-        const agrupado = l.label.startsWith(`${ROTULO_DEMAIS_SETORES}:`);
-        // Efetivo é o nº de trabalhadores do GES (cadastro), não de respostas.
-        const efetivo = agrupado
-          ? "[Preencher]"
-          : String(efetivoDoGes(l.label, opts.efetivoPorGes) ?? "[Preencher]");
-        if (!l.dominios) {
-          return [
-            formatLabelGes(l.label),
-            "Omitidas por sigilo",
-            efetivo,
-            "< 3",
-            ...domCols.map(() => "sigilo"),
-          ];
-        }
-        return [
-          formatLabelGes(l.label),
-          agrupado ? "Omitidas por sigilo" : funcoesDoGes(l.label),
-          efetivo,
-          String(l.n),
-          ...domCols.map(([id]) => {
-            // Com relato, o % de ofensivos por GES mostraria de onde ele veio.
-            if (id === "ofensivos" && data.relatoOfensivo) return "sigilo";
-            const d = l.dominios!.find((x) => x.dominio === id);
-            return d ? fmtPct(d.criticidade) : "n/a";
-          }),
-        ];
-      }),
+      body: resultado.linhas.map((l) => [
+        l.rotulo,
+        l.funcoes,
+        l.efetivo,
+        l.respostas,
+        ...l.valores,
+      ]),
       headStyles: { fillColor: ACCENT, textColor: 255, fontSize: 7.5, halign: "center" },
       styles: { fontSize: 7.5, cellPadding: 3, valign: "middle", overflow: "linebreak" },
       alternateRowStyles: { fillColor: [248, 250, 252] },
@@ -447,28 +394,9 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
       rowPageBreak: "avoid",
     });
     y = (doc as any).lastAutoTable.finalY + 6;
-    paragraph(
-      "Valores = criticidade média do domínio (0% = sem risco percebido; 100% = máximo). " +
-        "n/a = domínio não medido nesta versão. Funções e quantidades com até 3 respostas são omitidas por sigilo." +
-        (data.relatoOfensivo
-          ? " Ofensivos: houve relato no questionário; o percentual por GES não é informado, por sigilo (ver seção 05)."
-          : ""),
-      8,
-    );
+    paragraph(notaTabelaResultado(data), 8);
     {
-      // Descritivos, da empresa toda (consolidado que já exclui os GES pequenos
-      // isolados) e só com 3+ respostas: não entram no risco nem identificam GES.
-      const ind: string[] = [];
-      const saude = data.fatoresGerais.find((f) => f.dim.id === "saude");
-      if (saude && saude.n >= 3) ind.push(`Saúde e bem-estar: criticidade ${saude.scorePct}%`);
-      for (const i of data.indicadoresComplementares ?? []) {
-        if (i.n < 3) continue;
-        ind.push(
-          i.tipo === "satisfacao"
-            ? `Insatisfação geral: ${i.percentual}%`
-            : `Canal seguro favorável: ${i.percentual}%`,
-        );
-      }
+      const ind = indicadoresComplementares(data);
       if (ind.length) {
         paragraph(
           `Indicadores complementares (descritivos, empresa toda; não entram no cálculo de risco): ${ind.join(" · ")}.`,
@@ -559,26 +487,10 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
       );
     }
 
-    // P ajustado em campo (se houver) recalcula R, nível e plano.
-    const dimsAplicadas = data.fatoresGerais.map((f) => f.dim);
-    const gesInventario = data.gesInventario.map((g) => {
-      if (!g.perigos || !opts.ajustesP?.[g.label]) return g;
-      const recalculado = perigosDoGrupo(g.respostas, dimsAplicadas, opts.ajustesP[g.label]);
-      return {
-        ...g,
-        perigos: data.relatoOfensivo ? semPerigosOfensivos(recalculado) : recalculado,
-      };
-    });
+    // P ajustado em campo, sigilo de ofensivos e linhas de relato: aep-conteudo.
+    const inv = calcularInventario(data, opts.ajustesP, opts.justificativasP);
+    const { ajustesFeitos } = inv;
     // Todo P ajustado precisa de justificativa (NR-01, 1.5.7.3.3).
-    const ajustesFeitos = gesInventario.flatMap((g) =>
-      (g.perigos ?? [])
-        .filter((l) => l.ajustado)
-        .map((l) => ({
-          g,
-          l,
-          justificativa: (opts.justificativasP?.[g.label]?.[l.perigo] ?? "").trim(),
-        })),
-    );
     const semJustificativa = ajustesFeitos.filter((a) => !a.justificativa);
     if (semJustificativa.length) {
       throw new Error(
@@ -587,18 +499,6 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
           .join("; ")}`,
       );
     }
-    // Relato de assédio e de eventos violentos: uma linha cada, da empresa
-    // toda, sem setor. A nota geral usa só GES com 3+ respostas (protege os
-    // pequenos por subtração) e só é impressa quando o relato também aparece
-    // nesses GES: senão, "nota 0% e houve relato" apontaria um GES pequeno.
-    const publicaveis = gesInventario.filter((g) => g.perigos).flatMap((g) => g.respostas);
-    const relatosPublicaveis = relatosOfensivos(publicaveis, dimsAplicadas);
-    const linhasRelato = data.relatosOfensivos.map((perigo) => {
-      const nota = relatosPublicaveis.includes(perigo)
-        ? perigosDoGrupo(publicaveis, dimsAplicadas).find((l) => l.perigo === perigo)
-        : undefined;
-      return { perigo, nota };
-    });
 
     // ============== 05. INVENTÁRIO (paisagem) ==============
     doc.addPage("a4", "landscape");
@@ -632,70 +532,21 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
         y,
       );
       y += 24;
-      const invBody: any[] = [];
+      const linhasInv = linhasInventario(inv, opts.efetivoPorGes);
+      const invBody = linhasInv.map((l) => [
+        l.ges,
+        l.processo,
+        `${l.perigo}\n${l.fonte}`,
+        l.agravos,
+        l.expostos,
+        l.medidas,
+        l.exposicao,
+        l.pxs,
+      ]);
       // GES de cada linha: o nome só vai na primeira linha do grupo, e quando o
       // grupo continua na página seguinte ela começaria sem dizer de qual GES é.
-      const gesDaLinha: string[] = [];
+      const gesDaLinha = linhasInv.map((l) => l.gesCurto);
       let paginaInv = 0;
-      const CAMPO_PROCESSO = "[Descrever em campo]";
-      const CAMPO_MEDIDAS = '[Informar controles ou "Nenhuma"]';
-      const CAMPO_EXPOSICAO = "[Confirmar em campo]";
-      // Efetivo do GES (trabalhadores), nunca o nº de respostas.
-      const expostos = (label: string) =>
-        `total: ${efetivoDoGes(label, opts.efetivoPorGes) ?? "[X]"}`;
-      for (const g of gesInventario) {
-        // O nº de respostas fica só na seção 03 (não repetir aqui).
-        const grupo = formatLabelGes(g.label) + (g.perigos ? "" : "\nMenos de 3 respostas");
-        if (!g.perigos) {
-          invBody.push([
-            grupo,
-            CAMPO_PROCESSO,
-            "Perigos a identificar em campo\nSem nota por sigilo (menos de 3 respostas)",
-            "A definir em campo",
-            expostos(g.label),
-            CAMPO_MEDIDAS,
-            CAMPO_EXPOSICAO,
-            "Avaliar em campo (sigilo)",
-          ]);
-          continue;
-        }
-        g.perigos.forEach((l, i) => {
-          gesDaLinha[invBody.length] = formatLabelGes(g.label).split("\n")[0];
-          const fonte = l.itens
-            .map((it) => `${it.item.indicio}: ${fmtPct(it.criticidade)}`)
-            .join("\n");
-          invBody.push([
-            i === 0 ? grupo : "",
-            i === 0 ? CAMPO_PROCESSO : "",
-            `${l.perigo}\nFonte: organização do trabalho — ${fonte}`,
-            l.agravos,
-            i === 0 ? expostos(g.label) : "",
-            CAMPO_MEDIDAS,
-            CAMPO_EXPOSICAO,
-            `P${l.p} × S${l.s} = ${l.r}\n${l.nivel.toUpperCase()}` +
-              (l.ajustado
-                ? `\n(P ajustado em campo; questionário: P${l.pQuestionario}; justificativa abaixo)`
-                : "\n(P provisório)"),
-          ]);
-        });
-      }
-      for (const { perigo, nota } of linhasRelato) {
-        invBody.push([
-          "Todos os setores\n(setor não informado por sigilo)",
-          CAMPO_PROCESSO,
-          `${perigo}\n` +
-            (nota
-              ? `Nota geral do questionário: ${fmtPct(nota.criticidade)}. Houve relato.`
-              : "Houve relato no questionário (setor e nota não informados por sigilo)"),
-          AGRAVOS[perigo],
-          "Todos os trabalhadores",
-          CAMPO_MEDIDAS,
-          CAMPO_EXPOSICAO,
-          (nota
-            ? `P${nota.p} × S${nota.s} = ${nota.r}\n${nota.nivel.toUpperCase()}\n`
-            : "Classificar em campo\n") + "+ VERIFICAÇÃO SIGILOSA do relato",
-        ]);
-      }
       autoTable(doc, {
         startY: y,
         head: [
@@ -749,10 +600,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
         margin: { left: margin, right: margin, top: margin + 20 },
       });
       {
-        const nota = doc.splitTextToSize(
-          "O potencial físico de DORT e as demais áreas da NR-17 (mobiliário, cargas, máquinas/ferramentas e conforto ambiental) devem ser avaliados na parte física da NR-17 no PGR.",
-          lW - margin * 2,
-        );
+        const nota = doc.splitTextToSize(NOTA_DORT_NR17, lW - margin * 2);
         let yNota = (doc as any).lastAutoTable.finalY + 12;
         if (yNota + nota.length * 10 > doc.internal.pageSize.getHeight() - 45) {
           doc.addPage("a4", "landscape");
@@ -803,59 +651,17 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
       doc.addPage("a4", "portrait");
       y = margin + 10;
       sectionTitle("Plano de Ação", { samePageIfFits: 1 });
-      paragraph(
-        "Só entram riscos com P × S igual ou maior que 9 (Moderado, Substancial ou Intolerável). Trivial e Tolerável ficam em monitoramento. " +
-          "Medidas na organização do trabalho vêm antes das individuais (Guia MTE, p. 15). A empresa define responsável, " +
-          "cronograma, forma de acompanhamento e aferição de resultado (NR-01, 1.5.5.2.2).",
-        9,
-      );
+      paragraph(NOTA_PLANO, 9);
       {
-        const ordemNivel: Nivel[] = ["Intolerável", "Substancial", "Moderado"];
-        const linhasPlano: any[] = [];
-        for (const { perigo } of linhasRelato) {
-          linhasPlano.push([
-            "Todos os setores (sigilo)",
-            perigo,
-            perigo === "Eventos violentos ou traumáticos"
-              ? "• Verificar o relato em campo, com sigilo, sem perguntar quem respondeu\n• Rever situações de ameaça ou agressão (atendimento, trabalho isolado) e o acolhimento de quem foi exposto"
-              : "• Divulgar o canal de denúncia e conferir se a equipe confia nele\n• Verificar o relato em campo, com sigilo, sem perguntar quem respondeu",
-            "Imediato (até 30 dias)",
-            "Relato no questionário",
-          ]);
-        }
-        const itensPlano = gesInventario.flatMap((g) =>
-          (g.perigos ?? []).filter((l) => l.plano).map((l) => ({ g, l })),
-        );
-        itensPlano
-          .sort(
-            (a, b) =>
-              ordemNivel.indexOf(a.l.nivel) - ordemNivel.indexOf(b.l.nivel) ||
-              b.l.r - a.l.r ||
-              b.g.n - a.g.n,
-          )
-          .forEach(({ g, l }) => {
-            const dom = l.itens[0]?.item.dominio ?? "";
-            const acoes = ordenarMedidasOrganizacionaisPrimeiro(
-              getRecomendacoesPorFaixa(dom, l.nivel.toUpperCase() as Nivel5),
-            );
-            linhasPlano.push([
-              formatLabelGes(g.label),
-              l.perigo,
-              acoes.length
-                ? acoes
-                    .slice(0, 2)
-                    .map((a) => "• " + a.titulo)
-                    .join("\n")
-                : "• Verificar condições de trabalho e controles em campo",
-              PRAZO[l.nivel],
-              `${l.nivel}\nR = ${l.r}`,
-            ]);
-          });
+        const linhasPlano = linhasPlanoDe(inv).map((l) => [
+          l.ges,
+          l.perigo,
+          l.medidas.map((m) => "• " + m).join("\n"),
+          l.prazo,
+          l.nivelTexto,
+        ]);
         if (linhasPlano.length === 0) {
-          callout(
-            "Nenhum risco com P × S igual ou maior que 9 nesta avaliação: não há ação obrigatória no plano. Manter o monitoramento e reavaliar no ciclo do PGR.",
-            ACCENT,
-          );
+          callout(SEM_ACAO_OBRIGATORIA, ACCENT);
         } else {
           autoTable(doc, {
             startY: y,
@@ -916,22 +722,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
           });
           y = (doc as any).lastAutoTable.finalY + 10;
         }
-        const naoMedidosPlano = dominiosNaoMedidos(data);
-        if (naoMedidosPlano.length) {
-          paragraph(
-            `Lembrete: ${naoMedidosPlano.join(", ")} não foi medido nesta coleta. Verificar esse(s) domínio(s) em campo (observação e conversa com a equipe) e incluir no plano o que for identificado.`,
-            8.5,
-          );
-        }
-        const semNotaGes = gesInventario.filter((g) => !g.perigos);
-        if (semNotaGes.length) {
-          paragraph(
-            `Avaliar em campo (menos de 3 respostas, sem nota por sigilo): ${semNotaGes
-              .map((g) => formatLabelGes(g.label).replace(/\n/g, " "))
-              .join("; ")}. Observar a atividade e ouvir a equipe toda.`,
-            8.5,
-          );
-        }
+        for (const aviso of avisosPlano(data, inv)) paragraph(aviso, 8.5);
       }
     } else {
       // Sem plano: o encerramento volta ao retrato, fora da página do inventário.
@@ -1080,27 +871,4 @@ function slug(s: string) {
     .replace(/[^\w]+/g, "-")
     .replace(/^-+|-+$/g, "")
     .slice(0, 60);
-}
-
-// Formata "GES 08 — ALMOXARIFADO" em duas linhas: o código numa, os setores
-// na outra. Os espaços dos nomes ficam NORMAIS: antes viravam NBSP para "não
-// quebrar palavra", mas um nome longo sem ponto de quebra fazia o autoTable
-// cortar letra a letra ("Preve|ntiva", "Recurs|os"). As larguras das colunas
-// são medidas para caber a palavra mais longa usual (~62 pt em negrito 7,8).
-function formatLabelGes(label: string): string {
-  if (!label) return "—";
-  // Grupo dos GES com menos de 3 respostas: um GES por linha.
-  if (label.startsWith(`${ROTULO_DEMAIS_SETORES}:`)) {
-    const partes = label.slice(ROTULO_DEMAIS_SETORES.length + 1).split(";");
-    return [ROTULO_DEMAIS_SETORES + ":", ...partes.map((p) => p.trim())].join("\n");
-  }
-  const m = label.match(/^(GES\s*\d+)\s*[—\-–]\s*(.+)$/i);
-  if (!m) return label.replace(/\s+/g, " ").trim() || "—";
-  const prefixo = m[1].toUpperCase().replace(/\s+/g, "\u00A0") + "\u00A0—";
-  const setores = m[2]
-    .split(/\s*[/,]\s*/)
-    .map((s) => s.replace(/\s+/g, " ").trim())
-    .filter(Boolean);
-  if (setores.length === 0) return prefixo;
-  return `${prefixo}\n${setores.join(" / ")}`;
 }

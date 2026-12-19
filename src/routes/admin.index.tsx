@@ -56,7 +56,10 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { type Resposta } from "@/lib/storage";
-import { dimensionRiskScoreOuNulo, type Dimension } from "@/lib/copsoq";
+import { type Dimension } from "@/lib/copsoq";
+import { DOMINIO_TITULO, enquadrarItem } from "@/lib/aep-catalogo";
+import { dominiosDoGrupo, relatosOfensivos } from "@/lib/aep-calculo";
+import { indicadoresDeRespostas } from "@/lib/exports/aep-conteudo";
 import { AvisoVersaoQuestionario, useRespostasPorVersao } from "@/components/VersaoQuestionario";
 import { triagemDaDimensao, criticidadeFromScorePct } from "@/lib/empresa-stats";
 import { gesAvaliacaoQualitativa } from "@/lib/exports/aep-data";
@@ -168,6 +171,31 @@ function Dashboard() {
     return pv.dimensoes;
   }, [modoAgregado, resumosSel, pv.dimensoes]);
 
+  // Perfil técnico: domínios de RISCO do catálogo da AEP (Saúde, satisfação e
+  // canal seguro ficam fora), criticidade pelo mesmo motor do PDF
+  // (dominiosDoGrupo) e Ofensivos em sigilo quando há relato.
+  const colunasRisco = useMemo(() => {
+    const doInstrumento = new Set(
+      dimensoes.flatMap((d) =>
+        d.questions.map((q) => enquadrarItem(d.id, q)?.dominio).filter(Boolean),
+      ),
+    );
+    return Object.entries(DOMINIO_TITULO)
+      .filter(([id]) => doInstrumento.has(id))
+      .map(([id, titulo]) => ({ id, titulo }));
+  }, [dimensoes]);
+  const sigiloOfensivos = useMemo(
+    () => !modoAgregado && relatosOfensivos(filtradas, dimensoes).length > 0,
+    [modoAgregado, filtradas, dimensoes],
+  );
+  const colunasTabela = modoAgregado
+    ? dimensoes.map((d) => ({ id: d.id, titulo: d.title.split(" ")[0] }))
+    : colunasRisco;
+  const indicadoresDescritivos = useMemo(
+    () => (modoAgregado ? [] : indicadoresDeRespostas(filtradas, dimensoes)),
+    [modoAgregado, filtradas, dimensoes],
+  );
+
   const dimChart = useMemo(() => {
     if (modoAgregado) {
       return dimensoes.map((d) => {
@@ -187,22 +215,37 @@ function Dashboard() {
         };
       });
     }
-    return dimensoes.map((d) => {
-      const scores = filtradas
-        .map((r) => dimensionRiskScoreOuNulo(d, r.answers))
-        .filter((v): v is number => v !== null);
-      if (!scores.length) return naoMedido(d);
-      const avg = Math.round(scores.reduce((a, b) => a + b, 0) / scores.length);
-      const r = triagemDaDimensao(d, avg);
+    const porDominio = dominiosDoGrupo(filtradas, dimensoes);
+    return colunasRisco.map(({ id, titulo }) => {
+      const nome = titulo.split(" ")[0];
+      if (id === "ofensivos" && sigiloOfensivos)
+        return {
+          name: nome,
+          score: null,
+          label: "Sigilo (relato)",
+          faixa: "Sigilo",
+          fill: "#9ca3af",
+        };
+      const d = porDominio.find((x) => x.dominio === id);
+      if (!d)
+        return {
+          name: nome,
+          score: null,
+          label: "Não medido",
+          faixa: "Não medido",
+          fill: "#9ca3af",
+        };
+      const pct = Math.round(d.criticidade);
+      const c = criticidadeFromScorePct(pct);
       return {
-        name: d.title.split(" ")[0],
-        score: avg as number | null,
-        label: r.label,
-        faixa: r.status,
-        fill: r.color,
+        name: nome,
+        score: pct as number | null,
+        label: `Triagem ${c.label}`,
+        faixa: `Triagem ${c.label}`,
+        fill: c.color,
       };
     });
-  }, [modoAgregado, resumosSel, filtradas, dimensoes]);
+  }, [modoAgregado, resumosSel, filtradas, dimensoes, colunasRisco, sigiloOfensivos]);
 
   // Domínio não medido (score null) fica fora do "maior percentual" e da média.
   const dimMedidas = dimChart.filter((d): d is typeof d & { score: number } => d.score !== null);
@@ -235,15 +278,29 @@ function Dashboard() {
       }
       return out.sort((a, b) => b.media - a.media);
     }
-    return agregarPor(filtradas, dimensoes, (r) => r.setor || "(sem setor)", ROTULO_DEMAIS_SETORES);
-  }, [modoAgregado, resumosSel, setorSel, filtradas, dimensoes]);
+    return agregarPor(
+      filtradas,
+      dimensoes,
+      colunasRisco,
+      sigiloOfensivos,
+      (r) => r.setor || "(sem setor)",
+      ROTULO_DEMAIS_SETORES,
+    );
+  }, [modoAgregado, resumosSel, setorSel, filtradas, dimensoes, colunasRisco, sigiloOfensivos]);
 
   const porFuncao = useMemo(
     () =>
       modoAgregado
         ? []
-        : agregarPor(filtradas, dimensoes, (r) => r.cargo || "(sem função)", ROTULO_DEMAIS_FUNCOES),
-    [modoAgregado, filtradas, dimensoes],
+        : agregarPor(
+            filtradas,
+            dimensoes,
+            colunasRisco,
+            sigiloOfensivos,
+            (r) => r.cargo || "(sem função)",
+            ROTULO_DEMAIS_FUNCOES,
+          ),
+    [modoAgregado, filtradas, dimensoes, colunasRisco, sigiloOfensivos],
   );
 
   // Distribuição por dimensão (donut + barras)
@@ -497,10 +554,10 @@ function Dashboard() {
                 <div className="flex items-start justify-between gap-4 mb-4">
                   <div>
                     <h2 className="text-lg font-semibold tracking-tight">
-                      Distribuição por dimensão
+                      Distribuição por domínio de risco
                     </h2>
                     <p className="text-xs text-muted-foreground mt-0.5">
-                      Peso relativo de cada dimensão COPSOQ no risco total
+                      Peso relativo de cada domínio de risco (mesmo cálculo da AEP)
                     </p>
                   </div>
                 </div>
@@ -637,9 +694,10 @@ function Dashboard() {
             <CardContent className="pt-6">
               <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
                 <div>
-                  <h2 className="text-lg font-semibold tracking-tight">Risco médio por dimensão</h2>
+                  <h2 className="text-lg font-semibold tracking-tight">Risco médio por domínio</h2>
                   <p className="text-xs text-muted-foreground mt-0.5">
-                    Média das respostas filtradas · cor = classificação P×S
+                    Criticidade por domínio de risco (mesmo cálculo da AEP) · Saúde, satisfação e
+                    canal seguro ficam nos indicadores complementares
                   </p>
                 </div>
                 {/* Antes: "Crítico: <maior dimensão>" sempre, mesmo com 20%. Agora diz
@@ -710,19 +768,27 @@ function Dashboard() {
             </CardContent>
           </Card>
 
+          {/* Descritivos fora do risco (mesmo texto da seção 03 do PDF). */}
+          {indicadoresDescritivos.length > 0 && (
+            <div className="rounded-lg border border-dashed bg-muted/30 px-4 py-3 text-xs text-muted-foreground">
+              <span className="font-medium text-foreground">Indicadores complementares</span>{" "}
+              (descritivos; não entram no cálculo de risco): {indicadoresDescritivos.join(" · ")}.
+            </div>
+          )}
+
           {/* Lado a lado só em telas largas: em 1280–1440 cada tabela ficava com
           metade da largura e as últimas dimensões sumiam numa rolagem interna. */}
           <div className="grid gap-6 2xl:grid-cols-2">
             <BreakdownCard
               titulo="Triagem por GES / Setores"
               dados={porSetor}
-              dimensoes={dimensoes}
+              colunas={colunasTabela}
               ocultarNomesSigilo={!podeVerQualitativoSst}
             />
             <BreakdownCard
               titulo="Triagem por Função"
               dados={porFuncao}
-              dimensoes={dimensoes}
+              colunas={colunasTabela}
               ocultarNomesSigilo={true}
             />
           </div>
@@ -748,12 +814,14 @@ type LinhaAgregada = {
   n: number;
   media: number;
   /** `null` = domínio sem nenhuma resposta no grupo (não medido, não é 0%). */
-  porDim: { id: string; score: number | null }[];
+  porDim: { id: string; score: number | null; sigilo?: boolean }[];
 };
 
 function agregarPor(
   respostas: Resposta[],
   dimensoes: Dimension[],
+  colunas: { id: string; titulo: string }[],
+  sigiloOfensivos: boolean,
   pickKey: (r: Resposta) => string,
   rotuloAgrupados: string,
 ): LinhaAgregada[] {
@@ -766,14 +834,12 @@ function agregarPor(
   const linhas: LinhaAgregada[] = [];
   // Grupos com menos de 3 respostas são somados em "Demais … agrupados".
   agruparGruposPequenos(buckets, rotuloAgrupados).forEach(({ chave, itens: arr }) => {
-    const porDim = dimensoes.map((d) => {
-      const scores = arr
-        .map((r) => dimensionRiskScoreOuNulo(d, r.answers))
-        .filter((v): v is number => v !== null);
-      const score = scores.length
-        ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length)
-        : null;
-      return { id: d.id, score };
+    // Mesmo motor do PDF (seção 03): criticidade por domínio do catálogo.
+    const doms = dominiosDoGrupo(arr, dimensoes);
+    const porDim = colunas.map(({ id }) => {
+      if (id === "ofensivos" && sigiloOfensivos) return { id, score: null, sigilo: true };
+      const d = doms.find((x) => x.dominio === id);
+      return { id, score: d ? Math.round(d.criticidade) : null };
     });
     // Média só dos domínios medidos: um domínio sem resposta não é 0% de risco.
     const medidos = porDim.map((p) => p.score).filter((v): v is number => v !== null);
@@ -791,12 +857,12 @@ function agregarPor(
 function BreakdownCard({
   titulo,
   dados,
-  dimensoes,
+  colunas,
   ocultarNomesSigilo,
 }: {
   titulo: string;
   dados: LinhaAgregada[];
-  dimensoes: Dimension[];
+  colunas: { id: string; titulo: string }[];
   ocultarNomesSigilo: boolean;
 }) {
   const coletivos = dados.filter((r) => !gesAvaliacaoQualitativa(r.n));
@@ -815,9 +881,9 @@ function BreakdownCard({
                   <TableHead>Grupo</TableHead>
                   <TableHead className="text-center">N</TableHead>
                   <TableHead className="text-center">Média</TableHead>
-                  {dimensoes.map((d) => (
-                    <TableHead key={d.id} className="text-center text-xs">
-                      {d.title.split(" ")[0]}
+                  {colunas.map((c) => (
+                    <TableHead key={c.id} className="text-center text-xs" title={c.titulo}>
+                      {c.titulo.split(" ")[0]}
                     </TableHead>
                   ))}
                 </TableRow>
@@ -831,6 +897,17 @@ function BreakdownCard({
                       {row.media}%
                     </TableCell>
                     {row.porDim.map((p) => {
+                      if (p.sigilo) {
+                        return (
+                          <TableCell
+                            key={p.id}
+                            className="text-center text-xs text-muted-foreground"
+                            title="Houve relato de comportamento ofensivo: percentual por grupo omitido por sigilo"
+                          >
+                            sigilo
+                          </TableCell>
+                        );
+                      }
                       if (p.score === null) {
                         return (
                           <TableCell
@@ -865,7 +942,7 @@ function BreakdownCard({
                         &lt; 3
                       </TableCell>
                       <TableCell
-                        colSpan={1 + dimensoes.length}
+                        colSpan={1 + colunas.length}
                         className="text-xs text-muted-foreground italic"
                       >
                         Amostra protegida por sigilo (&lt; 3 respostas) — resultados quantitativos
@@ -882,7 +959,7 @@ function BreakdownCard({
                       &lt; 3
                     </TableCell>
                     <TableCell
-                      colSpan={1 + dimensoes.length}
+                      colSpan={1 + colunas.length}
                       className="text-xs text-muted-foreground italic"
                     >
                       Existem grupos com menos de 3 respostas protegidos nesta visão gerencial;
