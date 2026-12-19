@@ -94,7 +94,6 @@ import {
   type AvaliacoesCampo,
 } from "@/lib/avaliacao-campo";
 import { carregarAvaliacoesCampo } from "@/lib/avaliacao-campo-db";
-import { AvaliacaoCampoPainel } from "@/components/admin/AvaliacaoCampoPainel";
 import {
   AepIndisponivel,
   AepInventario,
@@ -1667,16 +1666,17 @@ function Relatorio() {
                 inv={aepTela.inv}
                 avaliacaoCampo={avaliacoesCampo}
                 efetivoPorGes={efetivoDasAvaliacoes(avaliacoesCampo)}
+                edicao={
+                  podeVerQualitativoSst && empresas.find((e) => e.codigo === empresaSel)
+                    ? {
+                        empresaId: empresas.find((e) => e.codigo === empresaSel)!.id,
+                        campanhaId: campanhaSel === ALL ? null : campanhaSel,
+                        avaliacoes: avaliacoesCampo,
+                        onSalvo: setAvaliacoesCampo,
+                      }
+                    : undefined
+                }
               />
-              {podeVerQualitativoSst && empresas.find((e) => e.codigo === empresaSel) && (
-                <AvaliacaoCampoPainel
-                  empresaId={empresas.find((e) => e.codigo === empresaSel)!.id}
-                  campanhaId={campanhaSel === ALL ? null : campanhaSel}
-                  ges={aepTela.inv.gesInventario}
-                  avaliacoes={avaliacoesCampo}
-                  onSalvo={setAvaliacoesCampo}
-                />
-              )}
             </>
           ) : (
             <AepIndisponivel motivo={aepTela.motivo} />

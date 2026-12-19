@@ -13,6 +13,7 @@ import {
   ajustesDasAvaliacoes,
   avaliacaoVazia,
   lerAjustesP,
+  lerDetalhesPerigo,
   mesclarAvaliacaoCampo,
   type AvaliacoesCampo,
 } from "@/lib/avaliacao-campo";
@@ -122,7 +123,7 @@ describe("ajuste de P persistido", () => {
       "Baixa clareza de papel/função": { p: 9, justificativa: "curta" },
     };
     const relido = lerAjustesP(JSON.parse(JSON.stringify(gravado)));
-    expect(relido[SOBRECARGA]).toEqual({ p: 1, justificativa });
+    expect(relido[SOBRECARGA]).toMatchObject({ p: 1, justificativa });
     expect(relido["Baixa clareza de papel/função"]).toBeUndefined();
     const avaliacoes: AvaliacoesCampo = {
       [rotulo]: {
@@ -138,6 +139,47 @@ describe("ajuste de P persistido", () => {
     const mapas = ajustesDasAvaliacoes(avaliacoes);
     expect(mapas.ajustes[rotulo]?.[SOBRECARGA]).toBe(1);
     expect(mapas.justificativas[rotulo]?.[SOBRECARGA]).toBe(justificativa);
+  });
+
+  it("medidas e exposição do perigo voltam do JSON, sem copiar o plano de ação", () => {
+    const gravado = {
+      [SOBRECARGA]: {
+        p: 1,
+        justificativa,
+        medidas: "Pausas já existentes",
+        exposicao: "Jornada diurna",
+      },
+    };
+    const relido = lerDetalhesPerigo(JSON.parse(JSON.stringify(gravado)));
+    expect(relido[SOBRECARGA]).toEqual({
+      p: 1,
+      justificativa,
+      medidas: "Pausas já existentes",
+      exposicao: "Jornada diurna",
+    });
+    const inv = calcularInventario(ds);
+    const semCampo = blocosInventario(inv).setores.find((s) => s.label === rotulo)!;
+    const vazio = semCampo.perigos.find((p) => p.perigo === SOBRECARGA)!;
+    expect(vazio.medidas).toBe("—");
+    const plano = linhasPlano(inv).flatMap((l) => l.medidas);
+    expect(plano.length).toBeGreaterThan(0);
+    expect(plano).not.toContain("—");
+    expect(plano.some((m) => vazio.medidas === m)).toBe(false);
+    const comCampo = blocosInventario(inv, undefined, {
+      [rotulo]: {
+        gesChave: rotulo,
+        processo: "",
+        expostos: null,
+        medidas: "Manter e recordar práticas do plano",
+        exposicao: "",
+        perigos: [],
+        ajustesP: relido,
+      },
+    });
+    const linha = comCampo.setores.find((s) => s.label === rotulo)!.perigos.find((p) => p.perigo === SOBRECARGA)!;
+    expect(linha.medidas).toBe("Pausas já existentes");
+    expect(linha.exposicao).toBe("Jornada diurna");
+    expect(linha.medidas).not.toContain("Manter e recordar");
   });
 
   it("rascunho sem ajustesP não apaga o ajuste já salvo", () => {
@@ -192,8 +234,8 @@ describe("ajuste de P persistido", () => {
     });
     const pdf = await textoPdf(salvos.ajustes, salvos.justificativas);
     expect(pdf.texto).toContain(justificativa);
-    expect(pdf.texto).toContain("ajustado em campo");
-    const linhaPdf = pdf.inventario.find((l) => l[0].includes(SOBRECARGA) && l[4] === "1\najustado em campo");
+    expect(pdf.texto).toContain("ajustado");
+    const linhaPdf = pdf.inventario.find((l) => l[0].includes(SOBRECARGA) && l[4] === "1\najustado");
     expect(linhaPdf?.[6]).toBe("Tolerável");
     expect(pdf.plano.some((l) => l[1] === SOBRECARGA && /Costura/.test(l[0]))).toBe(false);
   });
@@ -240,7 +282,7 @@ describe("ajuste de P persistido", () => {
     }
     const texto = textos.join(" ").replace(/\s+/g, " ");
     expect(texto).toContain(justificativa);
-    expect(texto).toContain("ajustado em campo");
+    expect(texto).toContain("ajustado");
     const plano = tabelas.find((t) => t.head.includes("Medidas sugeridas"))?.body ?? [];
     expect(plano.some((l) => l[1] === SOBRECARGA && /Costura/.test(l[0]))).toBe(false);
   });

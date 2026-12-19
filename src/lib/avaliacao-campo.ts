@@ -15,9 +15,17 @@ export type PerigoCampo = {
 /** Mínimo de caracteres da justificativa (evita "ok", "ajustado"). */
 export const MIN_JUSTIFICATIVA = 10;
 
+/** Placeholder das medidas que a empresa já tem — nunca vem do plano de ação. */
+export const PLACEHOLDER_MEDIDAS_EXISTENTES =
+  "Ex.: reuniões semanais, pausas programadas, canal de denúncia ou Nenhuma";
+
 export type AjustePCampo = {
-  p: number;
+  /** Presente só quando o P de campo é diferente do questionário. */
+  p?: number;
   justificativa: string;
+  /** Medidas que a empresa já possui hoje — nunca vem do plano de ação. */
+  medidas?: string;
+  exposicao?: string;
 };
 
 export type AjustesPSetor = Partial<Record<Perigo, AjustePCampo>>;
@@ -29,7 +37,7 @@ export type AvaliacaoCampoSetor = {
   medidas: string;
   exposicao: string;
   perigos: PerigoCampo[];
-  /** P confirmado em campo, por perigo do questionário. */
+  /** Ajuste de P, medidas e exposição por perigo. */
   ajustesP?: AjustesPSetor;
 };
 
@@ -47,25 +55,55 @@ export function avaliacaoVazia(gesChave: string): AvaliacaoCampoSetor {
   };
 }
 
-export function ajustePValido(ajuste: AjustePCampo | undefined): ajuste is AjustePCampo {
+export function ajustePValido(
+  ajuste: AjustePCampo | undefined,
+): ajuste is AjustePCampo & { p: number } {
   return Boolean(
     ajuste &&
       Number.isInteger(ajuste.p) &&
-      ajuste.p >= 1 &&
-      ajuste.p <= 5 &&
+      (ajuste.p ?? 0) >= 1 &&
+      (ajuste.p ?? 0) <= 5 &&
       ajuste.justificativa.trim().length >= MIN_JUSTIFICATIVA,
   );
 }
 
-/** Lê o JSON do banco e descarta ajuste sem P válido ou sem justificativa. */
-export function lerAjustesP(valor: unknown): AjustesPSetor {
+export function detalhePerigoVazio(): AjustePCampo {
+  return { justificativa: "", medidas: "", exposicao: "" };
+}
+
+function detalheTemConteudo(d: AjustePCampo): boolean {
+  return Boolean(
+    d.p != null ||
+      d.justificativa.trim() ||
+      (d.medidas ?? "").trim() ||
+      (d.exposicao ?? "").trim(),
+  );
+}
+
+/** Lê o JSON do banco: medidas/exposição e, se houver, o P com justificativa. */
+export function lerDetalhesPerigo(valor: unknown): AjustesPSetor {
   if (!valor || typeof valor !== "object" || Array.isArray(valor)) return {};
   const out: AjustesPSetor = {};
   for (const [perigo, bruto] of Object.entries(valor as Record<string, unknown>)) {
     if (!PERIGOS_CAMPO.includes(perigo as Perigo) || !bruto || typeof bruto !== "object") continue;
     const item = bruto as Partial<AjustePCampo>;
-    const ajuste = { p: Number(item.p), justificativa: String(item.justificativa ?? "").trim() };
-    if (ajustePValido(ajuste)) out[perigo as Perigo] = ajuste;
+    const p = Number(item.p);
+    const detalhe: AjustePCampo = {
+      justificativa: String(item.justificativa ?? "").trim(),
+      medidas: String(item.medidas ?? "").trim(),
+      exposicao: String(item.exposicao ?? "").trim(),
+    };
+    if (Number.isInteger(p) && p >= 1 && p <= 5) detalhe.p = p;
+    if (detalheTemConteudo(detalhe)) out[perigo as Perigo] = detalhe;
+  }
+  return out;
+}
+
+/** Só os ajustes de P válidos (P 1–5 e justificativa). */
+export function lerAjustesP(valor: unknown): AjustesPSetor {
+  const out: AjustesPSetor = {};
+  for (const [perigo, detalhe] of Object.entries(lerDetalhesPerigo(valor))) {
+    if (ajustePValido(detalhe)) out[perigo as Perigo] = detalhe;
   }
   return out;
 }
@@ -79,7 +117,7 @@ export function ajustesDasAvaliacoes(avaliacoes: AvaliacoesCampo): {
   const justificativas: Record<string, Partial<Record<Perigo, string>>> = {};
   for (const setor of Object.values(avaliacoes)) {
     for (const [perigo, ajuste] of Object.entries(lerAjustesP(setor.ajustesP))) {
-      if (!ajuste) continue;
+      if (!ajustePValido(ajuste)) continue;
       (ajustes[setor.gesChave] ??= {})[perigo as Perigo] = ajuste.p;
       (justificativas[setor.gesChave] ??= {})[perigo as Perigo] = ajuste.justificativa;
     }
@@ -119,7 +157,7 @@ export function setorTemAvaliacaoCampo(a: AvaliacaoCampoSetor | undefined): bool
       a.medidas.trim() ||
       a.exposicao.trim() ||
       a.perigos.length > 0 ||
-      Object.keys(lerAjustesP(a.ajustesP)).length > 0,
+      Object.keys(lerDetalhesPerigo(a.ajustesP)).length > 0,
   );
 }
 

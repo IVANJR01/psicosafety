@@ -1,4 +1,6 @@
+import { useState } from "react";
 import { AlertTriangle, Info } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import {
   Table,
@@ -11,6 +13,11 @@ import {
 import { nivelDoRisco, P_ROTULO, PRAZO, vaiParaPlano, type Nivel } from "@/lib/aep-calculo";
 import type { AepDataset } from "@/lib/exports/aep-data";
 import type { AvaliacoesCampo } from "@/lib/avaliacao-campo";
+import {
+  DialogoEditarPerigo,
+  DialogoEditarSetor,
+  type EdicaoCampoInventario,
+} from "@/components/admin/AvaliacaoCampoEdicao";
 import {
   NOTA_DORT_NR17,
   NOTA_P_PROVISORIO,
@@ -237,12 +244,19 @@ export function AepInventario({
   inv,
   efetivoPorGes,
   avaliacaoCampo,
+  edicao,
 }: {
   inv: InventarioCalculado;
   efetivoPorGes?: Record<string, number>;
   avaliacaoCampo?: AvaliacoesCampo;
+  edicao?: EdicaoCampoInventario;
 }) {
   const blocos = blocosInventario(inv, efetivoPorGes, avaliacaoCampo);
+  const [setorEditando, setSetorEditando] = useState<string | null>(null);
+  const [perigoEditando, setPerigoEditando] = useState<{
+    ges: string;
+    perigo: (typeof blocos.setores)[0]["perigos"][0];
+  } | null>(null);
   return (
     <Card>
       <CardContent className="pt-6 space-y-4">
@@ -253,7 +267,7 @@ export function AepInventario({
         <p className="text-xs text-muted-foreground">{NOTA_P_PROVISORIO}</p>
         {blocos.setores.map((setor) => (
           <div key={setor.label} className="rounded-lg border overflow-hidden">
-            <div className="grid gap-2 bg-muted/40 px-4 py-3 md:grid-cols-[1.2fr_0.4fr_1.6fr]">
+            <div className="grid gap-2 bg-muted/40 px-4 py-3 md:grid-cols-[1.2fr_0.4fr_1.6fr_auto]">
               <div>
                 <div className="text-[11px] uppercase tracking-wide text-muted-foreground">Setor</div>
                 <div className="font-medium">{setor.setor}</div>
@@ -270,6 +284,18 @@ export function AepInventario({
                 </div>
                 <div>{setor.processo}</div>
               </div>
+              {edicao ? (
+                <div className="flex items-start justify-end">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setSetorEditando(setor.label)}
+                  >
+                    Editar setor
+                  </Button>
+                </div>
+              ) : null}
             </div>
             {setor.pendente ? (
               <p className="px-4 py-3 text-sm text-muted-foreground">{PENDENTE_CAMPO_SIGILO}</p>
@@ -284,11 +310,20 @@ export function AepInventario({
                     <TableHead className="w-28 text-center">P</TableHead>
                     <TableHead className="w-12 text-center">S</TableHead>
                     <TableHead className="text-center">Nível</TableHead>
+                    {edicao ? <TableHead className="w-20" /> : null}
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {setor.perigos.map((p) => (
-                    <TableRow key={p.perigo} className="align-top">
+                    <TableRow
+                      key={p.perigo}
+                      className={`align-top ${edicao ? "cursor-pointer hover:bg-muted/40" : ""}`}
+                      onClick={
+                        edicao
+                          ? () => setPerigoEditando({ ges: setor.label, perigo: p })
+                          : undefined
+                      }
+                    >
                       <TableCell className="min-w-[240px]">
                         <div className="font-semibold">{p.perigo}</div>
                         <div className="text-xs text-muted-foreground">{p.fonte}</div>
@@ -318,6 +353,21 @@ export function AepInventario({
                           <span className="text-xs text-muted-foreground">—</span>
                         )}
                       </TableCell>
+                      {edicao ? (
+                        <TableCell className="align-middle">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setPerigoEditando({ ges: setor.label, perigo: p });
+                            }}
+                          >
+                            Editar
+                          </Button>
+                        </TableCell>
+                      ) : null}
                     </TableRow>
                   ))}
                 </TableBody>
@@ -352,6 +402,23 @@ export function AepInventario({
         )}
         <p className="text-xs italic text-muted-foreground">{NOTA_DORT_NR17}</p>
       </CardContent>
+      {edicao && setorEditando ? (
+        <DialogoEditarSetor
+          open
+          gesChave={setorEditando}
+          edicao={edicao}
+          onClose={() => setSetorEditando(null)}
+        />
+      ) : null}
+      {edicao && perigoEditando ? (
+        <DialogoEditarPerigo
+          open
+          gesChave={perigoEditando.ges}
+          perigo={perigoEditando.perigo}
+          edicao={edicao}
+          onClose={() => setPerigoEditando(null)}
+        />
+      ) : null}
     </Card>
   );
 }

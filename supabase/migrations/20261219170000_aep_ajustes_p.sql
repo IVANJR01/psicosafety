@@ -2,7 +2,9 @@
 -- Ajustes de P em campo, gravados na avaliação já existente.
 --
 -- Acrescenta `ajustes_p` em public.aep_avaliacao_campo. Cada GES guarda um
--- objeto JSON: { "<perigo>": { "p": 1-5, "justificativa": "..." } }.
+-- objeto JSON por perigo:
+-- { "<perigo>": { "p": 1-5?, "justificativa": "...", "medidas": "...", "exposicao": "..." } }.
+-- `p` só entra quando o técnico altera a probabilidade do questionário.
 -- Não cria tabela nova, não apaga linhas e não altera `respostas`.
 -- As políticas RLS e os GRANT de admin/tecnico da tabela continuam valendo
 -- para a coluna nova.
