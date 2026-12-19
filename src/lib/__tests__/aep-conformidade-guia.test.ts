@@ -211,7 +211,7 @@ describe("PDF do AEP conforme o Guia MTE", () => {
   });
 });
 
-describe("GES com menos de 3 respostas: grupo 'Demais setores agrupados'", () => {
+describe("GES com menos de 3 respostas: cada GES na própria linha", () => {
   const gesMap = (setores: string[]) =>
     Object.fromEntries(
       setores.map((s, i) => [gesMapKey("FIC", s), String(i + 1).padStart(2, "0")]),
@@ -261,14 +261,16 @@ describe("GES com menos de 3 respostas: grupo 'Demais setores agrupados'", () =>
     expect(loja?.n).toBe(2);
     expect(classificacaoProvisoria(loja!.fatorPrincipal!)).not.toBeNull();
     expect(ds.setores.some((s) => s.agrupados)).toBe(false);
+    expect(ds.estatisticaQuestionario.find((l) => l.n === 2)?.dominios).not.toBeNull();
   });
 
-  it("GES pequenos que somados não chegam a 3 respostas não são agrupados", () => {
+  it("GES pequenos continuam separados mesmo quando somados não chegam a 3", () => {
     const ds = montar([
       ["Costura", 18],
       ["Loja", 1],
       ["Limpeza", 1],
     ]);
+    expect(ds.setores.map((s) => s.setor).sort()).toEqual(["Costura", "Limpeza", "Loja"]);
     expect(ds.setores.some((s) => s.agrupados)).toBe(false);
   });
 });

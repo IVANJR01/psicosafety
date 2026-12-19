@@ -13,6 +13,7 @@ import {
 } from "@/lib/exports/aep-data";
 import { calcularInventario } from "@/lib/exports/aep-conteudo";
 import type { Resposta } from "@/lib/storage";
+import { visaoSecao05 } from "./secao05-pdf";
 
 /* Inventário com todos os fatores e relato de assédio que a média esconde. DADOS FICTÍCIOS. */
 
@@ -57,16 +58,6 @@ function montar(rs: Resposta[]) {
   });
 }
 
-/**
- * Inventário (8 colunas, NR-01 1.5.7.3.2) na visão semântica usada pelos
- * testes: [GES, perigo, fonte/nota, agravos, medidas existentes, P × S].
- */
-const visaoInventario = (body: string[][]) =>
-  body.map((l) => {
-    const [perigo, ...fonte] = String(l[2] ?? "").split("\n");
-    return [l[0], perigo, fonte.join("\n"), l[3], l[5], l[7]];
-  });
-
 async function gerar(ds: ReturnType<typeof montar>, arquivo?: string) {
   const textos: string[] = [];
   const tabelas: Array<{ head: string; body: string[][] }> = [];
@@ -100,8 +91,8 @@ async function gerar(ds: ReturnType<typeof montar>, arquivo?: string) {
   }
   return {
     texto: textos.join(" ").replace(/\s+/g, " "),
-    inventario: visaoInventario(tabelas.find((t) => t.head.includes("(i) P × S"))!.body),
-    inventarioBruto: tabelas.find((t) => t.head.includes("(i) P × S"))!.body,
+    inventario: visaoSecao05(tabelas),
+    inventarioBruto: visaoSecao05(tabelas),
     plano: tabelas.find((t) => t.head.includes("Medidas sugeridas"))?.body ?? [],
   };
 }
@@ -128,9 +119,8 @@ describe("inventário e plano trazem todos os fatores do GES", () => {
     // Com relato, o GES não mostra assédio (indicaria o setor do relato)...
     expect(inv).not.toContain(ASSEDIO);
     // ...mas o assédio está no inventário e no plano, na linha da empresa.
-    for (const tabela of [inventario, plano]) {
-      expect(tabela.some((l) => l[1] === ASSEDIO && /Todos os setores/.test(l[0]))).toBe(true);
-    }
+    expect(inventario.some((l) => l[1] === ASSEDIO && /sigilosa/.test(l[0]))).toBe(true);
+    expect(plano.some((l) => l[1] === ASSEDIO && /sigilo/.test(l[0]))).toBe(true);
   });
 
   it("Demandas e Interface viram uma linha só de sobrecarga, com o maior risco", () => {

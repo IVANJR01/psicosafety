@@ -326,8 +326,8 @@ export type LinhaSetorAep = {
   fatorPrincipal: LinhaFator | null;
   riscoMaior: ClassRisco | null; // maior risco do setor (null = pendente)
   /**
-   * Preenchido no grupo "Demais setores agrupados": os GES com menos de 3
-   * respostas que foram somados para ter resultado sem identificar ninguém.
+   * Mantido só para datasets antigos. O relatório atual não soma GES pequenos
+   * num grupo "Demais setores agrupados".
    */
   agrupados?: Array<{ ges: string | null; setor: string; label: string }>;
 };
@@ -814,7 +814,7 @@ export function dominiosNaoContemplados(
 /** Abaixo disto o resultado de um GES reflete poucas pessoas. */
 export const MIN_RESPOSTAS_REPRESENTATIVAS = 3;
 
-/** Rótulo do grupo que soma os GES com menos de 3 respostas. */
+/** Rótulo antigo do grupo que somava os GES com menos de 3 respostas. */
 export const ROTULO_DEMAIS_SETORES = "Demais setores agrupados";
 
 /**
@@ -1710,34 +1710,15 @@ export function buildAepDataset(opts: {
   };
   // Quando agrupado por GES, o rótulo traz TODOS os setores cadastrados no
   // GES, mesmo os sem resposta neste ciclo: o GES é avaliado como um todo.
-  descritores
-    .filter((d) => !agrupaveis.has(d))
-    .forEach((d) =>
-      montarLinha(d.b.items, {
-        setor: d.setorJoin,
-        ges: d.b.ges,
-        label: d.label,
-        codigoEmpresa: d.b.codigoEmpresa,
-      }),
-    );
-  gruposDemais.forEach((lista) => {
-    const ordenada = [...lista].sort((a, b2) =>
-      a.label.localeCompare(b2.label, "pt-BR", { numeric: true }),
-    );
-    montarLinha(
-      ordenada.flatMap((d) => d.b.items),
-      {
-        setor: ordenada.map((d) => d.setorJoin).join(" / "),
-        ges: null,
-        label: `${ROTULO_DEMAIS_SETORES}: ${ordenada.map((d) => d.label).join("; ")}`,
-        codigoEmpresa: ordenada[0].b.codigoEmpresa,
-        agrupados: ordenada.map((d) => ({ ges: d.b.ges, setor: d.setorJoin, label: d.label })),
-      },
-    );
-  });
+  descritores.forEach((d) =>
+    montarLinha(d.b.items, {
+      setor: d.setorJoin,
+      ges: d.b.ges,
+      label: d.label,
+      codigoEmpresa: d.b.codigoEmpresa,
+    }),
+  );
   setores.sort((a, b) => {
-    // O grupo "Demais setores agrupados" vai por último.
-    if (!!a.agrupados !== !!b.agrupados) return a.agrupados ? 1 : -1;
     const ga = Number(String(a.ges ?? "").replace(/\D/g, ""));
     const gb = Number(String(b.ges ?? "").replace(/\D/g, ""));
     if (Number.isFinite(ga) && Number.isFinite(gb) && ga !== gb) return ga - gb;

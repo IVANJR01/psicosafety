@@ -433,7 +433,7 @@ describe("revisão técnica dez/2026: auditoria de P, sigilo de GES < 3 e supres
       expect(conteudoNormalizado).toContain(
         "Funções e quantidades com até 3 respostas são omitidas por sigilo.",
       );
-      expect(conteudoNormalizado).toContain('[Informar controles ou "Nenhuma"]');
+      expect(conteudoNormalizado).not.toContain('[Informar controles ou "Nenhuma"]');
       // Decisão do responsável técnico (dez/2026): o AEP traz classificação
       // P × S PROVISÓRIA (NR-01, 1.5.7.3.2 "i"), marcada para confirmação em campo.
       expect(conteudoNormalizado).toMatch(/P\d × S\d = \d+ [A-ZÁÍÊ]+ \(P provisório\)/);
@@ -611,7 +611,7 @@ describe("revisão técnica dez/2026: auditoria de P, sigilo de GES < 3 e supres
     expect(isPerfilTecnicoSst(["empresa"])).toBe(false);
   });
 
-  it("montarResumoGerencialEmpresa soma setores < 3 em grupo e não entrega linhas individuais nem cargos ao perfil gerencial", async () => {
+  it("montarResumoGerencialEmpresa mantém setores < 3 fora do payload gerencial e não entrega cargos", async () => {
     const semDemandasComVersao = semDemandas;
     const respostasMgh = [
       ...Array.from({ length: 18 }, (_, i) =>
@@ -678,6 +678,7 @@ describe("revisão técnica dez/2026: auditoria de P, sigilo de GES < 3 e supres
       "answers",
       "cost-0",
       "limp-1",
+      "Demais setores agrupados",
     ]) {
       expect(json).not.toContain(proibido);
     }

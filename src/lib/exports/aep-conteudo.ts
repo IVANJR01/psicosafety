@@ -20,12 +20,19 @@ import { dimensaoCanonica } from "@/lib/risco-matriz";
 import {
   PRAZO,
   fmtPct,
+  nivelDoRisco,
   perigosDoGrupo,
   relatosOfensivos,
   semPerigosOfensivos,
   type LinhaPerigo,
   type Nivel,
 } from "@/lib/aep-calculo";
+import {
+  setorTemAvaliacaoCampo,
+  type AvaliacaoCampoSetor,
+  type AvaliacoesCampo,
+  type PerigoCampo,
+} from "@/lib/avaliacao-campo";
 import { getRecomendacoesPorFaixa } from "@/lib/recomendacoes";
 import {
   type AepDataset,
@@ -264,15 +271,142 @@ export function calcularInventario(
   return { gesInventario, ajustesFeitos, linhasRelato };
 }
 
-export const CAMPO_PROCESSO = "[Descrever em campo]";
-export const CAMPO_MEDIDAS = '[Informar controles ou "Nenhuma"]';
-export const CAMPO_EXPOSICAO = "[Confirmar em campo]";
-export const AVALIAR_EM_CAMPO_SIGILO = "Avaliar em campo (sigilo)";
+export const PENDENTE_CAMPO_SIGILO = "Pendente de avaliação em campo (sigilo — n < 3)";
+export const TITULO_VERIFICACAO_SIGILOSA =
+  "Verificação sigilosa — Comportamentos ofensivos (empresa toda)";
+export const SUBTITULO_INVENTARIO = "NR-01, 1.5.7.3.2";
 
+export type PerigoInventario = {
+  perigo: string;
+  fonte: string;
+  agravos: string;
+  medidas: string;
+  exposicao: string;
+  pxs: string;
+  nivel: Nivel | null;
+};
+
+export type BlocoSetorInventario = {
+  label: string;
+  setor: string;
+  expostos: string;
+  processo: string;
+  pendente: boolean;
+  perigos: PerigoInventario[];
+};
+
+export type InventarioSecao05 = {
+  setores: BlocoSetorInventario[];
+  relatos: PerigoInventario[];
+};
+
+const traco = (v: string | null | undefined) => (v && v.trim() ? v.trim() : "—");
+
+function fonteDoQuestionario(l: LinhaPerigo): string {
+  const porIndicio = new Map<string, number>();
+  for (const it of l.itens) {
+    const atual = porIndicio.get(it.item.indicio);
+    if (atual == null || it.criticidade > atual) porIndicio.set(it.item.indicio, it.criticidade);
+  }
+  return [...porIndicio.entries()].map(([indicio, pct]) => `${indicio} ${fmtPct(pct)}`).join("; ");
+}
+
+function pxsQuestionario(l: LinhaPerigo): string {
+  return (
+    `P${l.p} × S${l.s} = ${l.r}\n${l.nivel.toUpperCase()}` +
+    (l.ajustado
+      ? `\n(P ajustado em campo; questionário: P${l.pQuestionario}; justificativa abaixo)`
+      : "\n(P provisório)")
+  );
+}
+
+function linhaCampo(p: PerigoCampo, setor: AvaliacaoCampoSetor): PerigoInventario {
+  const r = p.p * p.s;
+  const nivel = nivelDoRisco(r);
+  return {
+    perigo: p.perigo,
+    fonte: p.fonte.trim(),
+    agravos: AGRAVOS[p.perigo],
+    medidas: traco(p.medidas || setor.medidas),
+    exposicao: traco(p.exposicao || setor.exposicao),
+    pxs: `P${p.p} × S${p.s} = ${r}\n${nivel.toUpperCase()}\n(avaliação de campo)`,
+    nivel,
+  };
+}
+
+/** Seção 05 — um bloco por setor; relatos sigilosos ficam fora da lista de setores. */
+export function blocosInventario(
+  inv: InventarioCalculado,
+  efetivoPorGes?: Record<string, number>,
+  avaliacoes: AvaliacoesCampo = {},
+): InventarioSecao05 {
+  const setores = inv.gesInventario.map((g): BlocoSetorInventario => {
+    const campo = avaliacoes[g.label];
+    const preenchido = setorTemAvaliacaoCampo(campo);
+    const efetivo = campo?.expostos ?? efetivoDoGes(g.label, efetivoPorGes);
+    const processo = traco(campo?.processo);
+    const expostos = efetivo != null ? String(efetivo) : "—";
+    const setor = formatLabelGes(g.label).replace(/\n/g, " ");
+
+    if (!g.perigos) {
+      const perigos = (campo?.perigos ?? []).map((p) => linhaCampo(p, campo!));
+      return {
+        label: g.label,
+        setor,
+        expostos,
+        processo,
+        pendente: perigos.length === 0,
+        perigos,
+      };
+    }
+
+    const porPerigo = new Map((campo?.perigos ?? []).map((p) => [p.perigo, p]));
+    const perigos: PerigoInventario[] = g.perigos.map((l) => {
+      const extra = porPerigo.get(l.perigo);
+      porPerigo.delete(l.perigo);
+      return {
+        perigo: l.perigo,
+        fonte: extra?.fonte.trim() || fonteDoQuestionario(l),
+        agravos: l.agravos,
+        medidas: traco(extra?.medidas || campo?.medidas),
+        exposicao: traco(extra?.exposicao || campo?.exposicao),
+        pxs: pxsQuestionario(l),
+        nivel: l.nivel,
+      };
+    });
+    if (campo) {
+      for (const extra of porPerigo.values()) perigos.push(linhaCampo(extra, campo));
+    }
+    return {
+      label: g.label,
+      setor,
+      expostos,
+      processo,
+      pendente: false,
+      perigos,
+    };
+  });
+
+  const relatos = inv.linhasRelato.map(({ perigo, nota }): PerigoInventario => ({
+    perigo,
+    fonte: nota
+      ? `Nota geral do questionário: ${fmtPct(nota.criticidade)}. Houve relato.`
+      : "Houve relato no questionário (setor e nota não informados por sigilo)",
+    agravos: AGRAVOS[perigo],
+    medidas: "—",
+    exposicao: "—",
+    pxs:
+      (nota ? `P${nota.p} × S${nota.s} = ${nota.r}\n${nota.nivel.toUpperCase()}\n` : "Classificar em campo\n") +
+      "VERIFICAÇÃO SIGILOSA do relato",
+    nivel: nota?.nivel ?? null,
+  }));
+
+  return { setores, relatos };
+}
+
+/** Visão em linhas, para testes e para quem ainda lê o inventário linha a linha. */
 export type LinhaInventario = {
-  /** "GES 02" (para repetir em continuação de página). */
   gesCurto: string;
-  /** Primeira linha do GES (as seguintes não repetem GES, processo e expostos). */
   primeira: boolean;
   ges: string;
   processo: string;
@@ -287,77 +421,64 @@ export type LinhaInventario = {
   tipo: "perigo" | "sigilo" | "relato";
 };
 
-/** Seção 05 — uma linha por perigo de cada GES; GES < 3 sem nota; relatos no fim. */
 export function linhasInventario(
   inv: InventarioCalculado,
   efetivoPorGes?: Record<string, number>,
+  avaliacoes: AvaliacoesCampo = {},
 ): LinhaInventario[] {
+  const blocos = blocosInventario(inv, efetivoPorGes, avaliacoes);
   const out: LinhaInventario[] = [];
-  const expostos = (label: string) => `total: ${efetivoDoGes(label, efetivoPorGes) ?? "[X]"}`;
-  for (const g of inv.gesInventario) {
-    const rotulo = formatLabelGes(g.label);
-    const gesCurto = rotulo.split("\n")[0];
-    if (!g.perigos) {
+  for (const s of blocos.setores) {
+    if (s.pendente) {
       out.push({
-        gesCurto,
+        gesCurto: s.setor,
         primeira: true,
-        ges: `${rotulo}\nMenos de 3 respostas`,
-        processo: CAMPO_PROCESSO,
-        perigo: "Perigos a identificar em campo",
-        fonte: "Sem nota por sigilo (menos de 3 respostas)",
-        agravos: "A definir em campo",
-        expostos: expostos(g.label),
-        medidas: CAMPO_MEDIDAS,
-        exposicao: CAMPO_EXPOSICAO,
-        pxs: AVALIAR_EM_CAMPO_SIGILO,
+        ges: s.setor,
+        processo: s.processo,
+        perigo: PENDENTE_CAMPO_SIGILO,
+        fonte: "",
+        agravos: "—",
+        expostos: s.expostos,
+        medidas: "—",
+        exposicao: "—",
+        pxs: "—",
         nivel: null,
         tipo: "sigilo",
       });
       continue;
     }
-    g.perigos.forEach((l, i) => {
+    s.perigos.forEach((p, i) => {
       out.push({
-        gesCurto,
+        gesCurto: s.setor,
         primeira: i === 0,
-        ges: i === 0 ? rotulo : "",
-        processo: i === 0 ? CAMPO_PROCESSO : "",
-        perigo: l.perigo,
-        fonte:
-          "Fonte: organização do trabalho — " +
-          l.itens.map((it) => `${it.item.indicio}: ${fmtPct(it.criticidade)}`).join("\n"),
-        agravos: l.agravos,
-        expostos: i === 0 ? expostos(g.label) : "",
-        medidas: CAMPO_MEDIDAS,
-        exposicao: CAMPO_EXPOSICAO,
-        pxs:
-          `P${l.p} × S${l.s} = ${l.r}\n${l.nivel.toUpperCase()}` +
-          (l.ajustado
-            ? `\n(P ajustado em campo; questionário: P${l.pQuestionario}; justificativa abaixo)`
-            : "\n(P provisório)"),
-        nivel: l.nivel,
+        ges: i === 0 ? s.setor : "",
+        processo: i === 0 ? s.processo : "",
+        perigo: p.perigo,
+        fonte: p.fonte,
+        agravos: p.agravos,
+        expostos: i === 0 ? s.expostos : "",
+        medidas: p.medidas,
+        exposicao: p.exposicao,
+        pxs: p.pxs,
+        nivel: p.nivel,
         tipo: "perigo",
       });
     });
   }
-  for (const { perigo, nota } of inv.linhasRelato) {
+  for (const r of blocos.relatos) {
     out.push({
-      gesCurto: "Todos os setores",
+      gesCurto: TITULO_VERIFICACAO_SIGILOSA,
       primeira: true,
-      ges: "Todos os setores\n(setor não informado por sigilo)",
-      processo: CAMPO_PROCESSO,
-      perigo,
-      fonte: nota
-        ? `Nota geral do questionário: ${fmtPct(nota.criticidade)}. Houve relato.`
-        : "Houve relato no questionário (setor e nota não informados por sigilo)",
-      agravos: AGRAVOS[perigo],
-      expostos: "Todos os trabalhadores",
-      medidas: CAMPO_MEDIDAS,
-      exposicao: CAMPO_EXPOSICAO,
-      pxs:
-        (nota
-          ? `P${nota.p} × S${nota.s} = ${nota.r}\n${nota.nivel.toUpperCase()}\n`
-          : "Classificar em campo\n") + "+ VERIFICAÇÃO SIGILOSA do relato",
-      nivel: nota?.nivel ?? null,
+      ges: TITULO_VERIFICACAO_SIGILOSA,
+      processo: "—",
+      perigo: r.perigo,
+      fonte: r.fonte,
+      agravos: r.agravos,
+      expostos: "—",
+      medidas: r.medidas,
+      exposicao: r.exposicao,
+      pxs: r.pxs,
+      nivel: r.nivel,
       tipo: "relato",
     });
   }
@@ -457,28 +578,22 @@ export function avisosPlano(data: AepDataset, _inv: InventarioCalculado): string
 // exportado usam estas mesmas colunas, então os dois PDFs não divergem.
 // ---------------------------------------------------------------------------
 
+export const CABECALHO_SETOR_INVENTARIO = [
+  "Setor",
+  "Expostos",
+  "Processo, ambiente ou atividade",
+] as const;
+
 export const CABECALHO_INVENTARIO = [
-  "(e) GES / Setor",
-  "(a)(b) Processo, ambiente e atividade real",
-  "(c)(h) Perigo (Guia MTE) e fonte / indício",
-  "(d) Possíveis agravos",
-  "(e) Expostos",
-  "(f) Medidas existentes",
-  "(g) Exposição (dur. / freq. / intens.)",
-  "(i) P × S / Nível",
+  "Perigo e fonte",
+  "Agravos",
+  "Medidas existentes",
+  "Exposição",
+  "P × S / Nível",
 ] as const;
 
 export function celulasInventario(l: LinhaInventario): string[] {
-  return [
-    l.ges,
-    l.processo,
-    `${l.perigo}\n${l.fonte}`,
-    l.agravos,
-    l.expostos,
-    l.medidas,
-    l.exposicao,
-    l.pxs,
-  ];
+  return [l.perigo, l.agravos, l.medidas, l.exposicao, l.pxs];
 }
 
 export const A_DEFINIR_EMPRESA = "A definir com a empresa";

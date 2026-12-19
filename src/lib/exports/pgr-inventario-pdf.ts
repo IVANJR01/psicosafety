@@ -5,14 +5,14 @@
 // =====================================================================
 import { carregarJsPdf } from "@/lib/pdf-loader";
 import { type AepDataset, type Nivel5, NIVEL5_FILL, NIVEL5_TEXTO } from "./aep-data";
+import type { AvaliacoesCampo } from "@/lib/avaliacao-campo";
+import { desenharInventarioSecao05 } from "./inventario-secao05-pdf";
 import {
   type InventarioCalculado,
   avisosPlano,
-  CABECALHO_INVENTARIO,
+  blocosInventario,
   CABECALHO_PLANO,
-  celulasInventario,
   celulasPlano,
-  linhasInventario,
   linhasPlano,
   NOTA_DORT_NR17,
   NOTA_PLANO,
@@ -30,6 +30,7 @@ function corNivel(raw: unknown): Nivel5 | undefined {
 
 export type OpcoesInventarioPgr = {
   efetivoPorGes?: Record<string, number>;
+  avaliacaoCampo?: AvaliacoesCampo;
   /** Só para teste: não chama `doc.save`. */
   salvar?: boolean;
 };
@@ -60,7 +61,7 @@ export async function gerarInventarioPgrPdf(
   doc.text("INVENTÁRIO DE RISCOS PSICOSSOCIAIS — PGR", margin, 30);
   doc.setFont("helvetica", "normal");
   doc.setFontSize(9);
-  doc.text("NR-01, 1.5.7.3.2 · Avaliação P × S da AEP (Guia MTE)", margin, 48);
+  doc.text("Avaliação P × S da AEP (Guia MTE)", margin, 48);
   doc.setTextColor(...PRIMARY);
   doc.setFont("helvetica", "bold");
   doc.setFontSize(11);
@@ -69,54 +70,18 @@ export async function gerarInventarioPgrPdf(
   doc.setFontSize(8.5);
   doc.setTextColor(60, 60, 60);
   const intro = doc.splitTextToSize(
-    `Período da coleta: ${periodo}. Mesmas linhas da seção 05 da AEP. P é provisório até a confirmação em campo ` +
-      "pelo responsável técnico; itens a, b, f e g são preenchidos em campo.",
+    `Período da coleta: ${periodo}. Mesmos blocos da seção 05 da AEP. P é provisório até a confirmação em campo pelo responsável técnico.`,
     W - margin * 2,
   );
   doc.text(intro, margin, 104);
 
-  // Inventário
-  const linhasInv = linhasInventario(inv, opts.efetivoPorGes);
-  const gesDaLinha = linhasInv.map((l) => l.gesCurto);
-  let paginaInv = 0;
-  autoTable(doc, {
-    startY: 104 + intro.length * 11 + 6,
-    head: [[...CABECALHO_INVENTARIO]],
-    body: linhasInv.map(celulasInventario),
-    headStyles: { fillColor: ACCENT, textColor: 255, fontSize: 7.5, valign: "middle" },
-    styles: { fontSize: 7.2, cellPadding: 3, valign: "top", overflow: "linebreak" },
-    columnStyles: {
-      0: { cellWidth: 88, fontStyle: "bold" },
-      1: { cellWidth: 80, textColor: [110, 110, 110], fontStyle: "italic" },
-      2: { cellWidth: 168 },
-      3: { cellWidth: 70 },
-      4: { cellWidth: 56 },
-      5: { cellWidth: 82, textColor: [110, 110, 110], fontStyle: "italic" },
-      6: { cellWidth: 82, textColor: [110, 110, 110], fontStyle: "italic" },
-      7: { cellWidth: 136 },
-    },
-    willDrawCell: (h) => {
-      if (h.section !== "body" || h.column.index !== 0) return;
-      const pag = (h as unknown as { pageNumber: number }).pageNumber;
-      if (pag !== paginaInv) {
-        paginaInv = pag;
-        const cont = gesDaLinha[h.row.index];
-        if (cont && !String(h.cell.raw ?? "").trim()) h.cell.text = [`${cont} (cont.)`];
-      }
-    },
-    didParseCell: (h) => {
-      if (h.section === "body" && h.column.index === 7) {
-        const n5 = corNivel(h.cell.raw);
-        if (n5) {
-          h.cell.styles.fillColor = NIVEL5_FILL[n5];
-          h.cell.styles.textColor = NIVEL5_TEXTO[n5];
-          h.cell.styles.fontStyle = "bold";
-        }
-      }
-    },
-    rowPageBreak: "avoid",
-    margin: { left: margin, right: margin, top: margin, bottom: 40 },
-  });
+  desenharInventarioSecao05(
+    doc,
+    autoTable as never,
+    blocosInventario(inv, opts.efetivoPorGes, opts.avaliacaoCampo),
+    104 + intro.length * 11 + 6,
+    margin,
+  );
   let y = ultimaY() + 12;
   const paragrafo = (texto: string, fonte = 8, estilo: "normal" | "italic" = "normal") => {
     const linhas = doc.splitTextToSize(texto, W - margin * 2);

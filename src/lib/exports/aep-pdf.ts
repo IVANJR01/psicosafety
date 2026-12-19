@@ -7,6 +7,7 @@
 // =====================================================================
 
 import { carregarJsPdf } from "@/lib/pdf-loader";
+import { desenharInventarioSecao05 } from "./inventario-secao05-pdf";
 import { toast } from "sonner";
 import {
   type AepDataset,
@@ -32,11 +33,9 @@ import {
   calcularInventario,
   formatLabelGes,
   indicadoresComplementares,
-  linhasInventario,
+  blocosInventario,
   linhasPlano as linhasPlanoDe,
-  celulasInventario,
   celulasPlano,
-  CABECALHO_INVENTARIO,
   CABECALHO_PLANO,
   notaTabelaResultado,
   tabelaResultadoQuestionario,
@@ -93,6 +92,8 @@ export type AepPdfOptions = {
    * setores ainda não guarda esse número: sem ele, o PDF imprime "[Preencher]".
    */
   efetivoPorGes?: Record<string, number>;
+  /** Avaliação de campo salva por GES. */
+  avaliacaoCampo?: import("@/lib/avaliacao-campo").AvaliacoesCampo;
   /** Controles cadastrados por chave "setorId|dominio" (tipo 'existente'). */
   controlesMap?: Map<
     string,
@@ -522,67 +523,14 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
       doc.setDrawColor(ACCENT[0], ACCENT[1], ACCENT[2]);
       doc.line(margin, y + 32, lW - margin, y + 32);
       y += 44;
-      doc.setFont("helvetica", "normal");
-      doc.setFontSize(8);
-      rgb([60, 60, 60]);
-      doc.text(
-        doc.splitTextToSize(
-          "Conteúdo mínimo da NR-01, 1.5.7.3.2: (a) processos e ambientes, (b) atividades, (c) perigo e fonte, (d) agravos, " +
-            "(e) grupo exposto, (f) medidas existentes, (g) exposição, (h) resultado da AEP e (i) avaliação P × S. " +
-            "Itens a, b, f e g são confirmados em campo pelo responsável técnico.",
-          lW - margin * 2,
-        ),
-        margin,
+      const yInv = desenharInventarioSecao05(
+        doc,
+        autoTable as never,
+        blocosInventario(inv, opts.efetivoPorGes, opts.avaliacaoCampo),
         y,
+        margin,
       );
-      y += 24;
-      const linhasInv = linhasInventario(inv, opts.efetivoPorGes);
-      const invBody = linhasInv.map(celulasInventario);
-      // GES de cada linha: o nome só vai na primeira linha do grupo, e quando o
-      // grupo continua na página seguinte ela começaria sem dizer de qual GES é.
-      const gesDaLinha = linhasInv.map((l) => l.gesCurto);
-      let paginaInv = 0;
-      autoTable(doc, {
-        startY: y,
-        head: [[...CABECALHO_INVENTARIO]],
-        body: invBody,
-        headStyles: { fillColor: ACCENT, textColor: 255, fontSize: 7.5, valign: "middle" },
-        styles: { fontSize: 7.2, cellPadding: 3, valign: "top", overflow: "linebreak" },
-        willDrawCell: (h) => {
-          if (h.section !== "body" || h.column.index !== 0) return;
-          const pag = (h as any).pageNumber as number;
-          if (pag !== paginaInv) {
-            paginaInv = pag;
-            const cont = gesDaLinha[h.row.index];
-            if (cont && !String(h.cell.raw ?? "").trim()) h.cell.text = [`${cont} (cont.)`];
-          }
-        },
-        columnStyles: {
-          0: { cellWidth: 88, fontStyle: "bold" },
-          1: { cellWidth: 80, textColor: [110, 110, 110], fontStyle: "italic" },
-          2: { cellWidth: 168 },
-          3: { cellWidth: 70 },
-          4: { cellWidth: 56 },
-          5: { cellWidth: 82, textColor: [110, 110, 110], fontStyle: "italic" },
-          6: { cellWidth: 82, textColor: [110, 110, 110], fontStyle: "italic" },
-          7: { cellWidth: 136 },
-        },
-        didParseCell: (h) => {
-          if (h.section === "body" && h.column.index === 7) {
-            const t = String(h.cell.raw ?? "").toUpperCase();
-            const n5 = (
-              ["INTOLERÁVEL", "SUBSTANCIAL", "MODERADO", "TOLERÁVEL", "TRIVIAL"] as Nivel5[]
-            ).find((k) => t.includes(k));
-            if (n5) {
-              h.cell.styles.fillColor = NIVEL5_FILL[n5];
-              h.cell.styles.textColor = NIVEL5_TEXTO[n5];
-              h.cell.styles.fontStyle = "bold";
-            }
-          }
-        },
-        rowPageBreak: "avoid",
-        margin: { left: margin, right: margin, top: margin + 20 },
-      });
+      (doc as any).lastAutoTable = { finalY: yInv };
       {
         const nota = doc.splitTextToSize(NOTA_DORT_NR17, lW - margin * 2);
         let yNota = (doc as any).lastAutoTable.finalY + 12;
