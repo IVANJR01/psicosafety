@@ -1,5 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 import {
+  lerAjustesP,
   lerPerigosCampo,
   perigoCampoValido,
   type AvaliacaoCampoSetor,
@@ -13,6 +14,7 @@ type LinhaBanco = {
   medidas: string | null;
   exposicao: string | null;
   perigos: unknown;
+  ajustes_p?: unknown;
 };
 
 function daLinha(row: LinhaBanco): AvaliacaoCampoSetor {
@@ -23,6 +25,7 @@ function daLinha(row: LinhaBanco): AvaliacaoCampoSetor {
     medidas: row.medidas ?? "",
     exposicao: row.exposicao ?? "",
     perigos: lerPerigosCampo(row.perigos),
+    ajustesP: lerAjustesP(row.ajustes_p),
   };
 }
 
@@ -32,7 +35,7 @@ export async function carregarAvaliacoesCampo(
 ): Promise<AvaliacoesCampo> {
   let consulta = supabase
     .from("aep_avaliacao_campo")
-    .select("ges_chave, processo, expostos, medidas, exposicao, perigos")
+    .select("ges_chave, processo, expostos, medidas, exposicao, perigos, ajustes_p")
     .eq("empresa_id", empresaId);
   consulta = campanhaId ? consulta.eq("campanha_id", campanhaId) : consulta.is("campanha_id", null);
   const { data, error } = await consulta;
@@ -56,6 +59,7 @@ export async function salvarAvaliacaoCampo(
     medidas: avaliacao.medidas.trim(),
     exposicao: avaliacao.exposicao.trim(),
     perigos: avaliacao.perigos.filter(perigoCampoValido),
+    ajustes_p: lerAjustesP(avaliacao.ajustesP),
     atualizado_em: new Date().toISOString(),
   };
   let busca = supabase

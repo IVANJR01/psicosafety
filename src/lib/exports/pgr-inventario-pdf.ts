@@ -13,6 +13,7 @@ import {
   blocosInventario,
   CABECALHO_PLANO,
   celulasPlano,
+  formatLabelGes,
   linhasPlano,
   NOTA_DORT_NR17,
   NOTA_PLANO,
@@ -75,6 +76,15 @@ export async function gerarInventarioPgrPdf(
   );
   doc.text(intro, margin, 104);
 
+  const semJustificativa = inv.ajustesFeitos.filter((a) => !a.justificativa);
+  if (semJustificativa.length) {
+    throw new Error(
+      `P ajustado em campo sem justificativa: ${semJustificativa
+        .map((a) => `${a.g.label} — ${a.l.perigo}`)
+        .join("; ")}`,
+    );
+  }
+
   desenharInventarioSecao05(
     doc,
     autoTable as never,
@@ -96,6 +106,43 @@ export async function gerarInventarioPgrPdf(
     y += linhas.length * (fonte + 2) + 6;
   };
   paragrafo(NOTA_DORT_NR17, 8, "italic");
+
+  if (inv.ajustesFeitos.length) {
+    if (y + 40 > H - 45) {
+      doc.addPage("a4", "landscape");
+      y = margin + 10;
+    }
+    autoTable(doc, {
+      startY: y,
+      head: [
+        [
+          "GES",
+          "Perigo",
+          "P do questionário",
+          "P em campo",
+          "Justificativa do responsável técnico (NR-01, 1.5.7.3.3)",
+        ],
+      ],
+      body: inv.ajustesFeitos.map(({ g, l, justificativa }) => [
+        formatLabelGes(g.label),
+        l.perigo,
+        `P${l.pQuestionario}`,
+        `P${l.p} (R = ${l.r}, ${l.nivel})`,
+        justificativa,
+      ]),
+      headStyles: { fillColor: PRIMARY, textColor: 255, fontSize: 7.5 },
+      styles: { fontSize: 7.2, cellPadding: 3, valign: "top", overflow: "linebreak" },
+      columnStyles: {
+        0: { cellWidth: 120, fontStyle: "bold" },
+        1: { cellWidth: 160 },
+        2: { cellWidth: 70, halign: "center" },
+        3: { cellWidth: 110 },
+      },
+      rowPageBreak: "avoid",
+      margin: { left: margin, right: margin, top: margin, bottom: 40 },
+    });
+    y = ultimaY() + 12;
+  }
 
   // Plano de ação (só R ≥ 9)
   doc.addPage("a4", "landscape");

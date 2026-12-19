@@ -21,6 +21,7 @@ export type Database = {
           medidas: string;
           perigos: Json;
           processo: string;
+          ajustes_p: Json;
         };
         Insert: {
           atualizado_em?: string;
@@ -34,6 +35,7 @@ export type Database = {
           medidas?: string;
           perigos?: Json;
           processo?: string;
+          ajustes_p?: Json;
         };
         Update: {
           atualizado_em?: string;
@@ -47,6 +49,7 @@ export type Database = {
           medidas?: string;
           perigos?: Json;
           processo?: string;
+          ajustes_p?: Json;
         };
         Relationships: [
           {

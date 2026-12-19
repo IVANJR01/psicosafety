@@ -86,13 +86,13 @@ import { AEPErrorDialog, type AEPErrorInfo } from "@/components/admin/AEPErrorDi
 import { CorrigirFuncoesDialog } from "@/components/admin/CorrigirFuncoesDialog";
 import { CorrigirSetorDialog } from "@/components/admin/CorrigirSetorDialog";
 import { RespostasOcultasCard } from "@/components/admin/RespostasOcultasCard";
-import {
-  AjusteProbabilidadeDialog,
-  type ResultadoAjusteP,
-} from "@/components/admin/AjusteProbabilidadeDialog";
-import type { AepDataset, GesInventario } from "@/lib/exports/aep-data";
+import type { AepDataset } from "@/lib/exports/aep-data";
 import { calcularInventario, type InventarioCalculado } from "@/lib/exports/aep-conteudo";
-import { efetivoDasAvaliacoes, type AvaliacoesCampo } from "@/lib/avaliacao-campo";
+import {
+  ajustesDasAvaliacoes,
+  efetivoDasAvaliacoes,
+  type AvaliacoesCampo,
+} from "@/lib/avaliacao-campo";
 import { carregarAvaliacoesCampo } from "@/lib/avaliacao-campo-db";
 import { AvaliacaoCampoPainel } from "@/components/admin/AvaliacaoCampoPainel";
 import {
@@ -244,14 +244,7 @@ function Relatorio() {
   const [corrigirOpen, setCorrigirOpen] = useState(false);
   const [pendentesSetor, setPendentesSetor] = useState<Resposta[]>([]);
   const [corrigirSetorOpen, setCorrigirSetorOpen] = useState(false);
-  // Ajuste de P em campo antes de gerar a AEP (não é gravado no banco).
-  const [ajusteP, setAjusteP] = useState<{
-    ges: GesInventario[];
-    resolver: (a: ResultadoAjusteP | null) => void;
-  } | null>(null);
   const { confirmar } = useDialogo();
-  const pedirAjustesP = (ges: GesInventario[]) =>
-    new Promise<ResultadoAjusteP | null>((resolver) => setAjusteP({ ges, resolver }));
 
   useEffect(() => {
     const empresa = empresas.find((e) => e.codigo === empresaSel);
@@ -560,7 +553,8 @@ function Relatorio() {
         agruparPorGes: true,
         gesCadastrados: rows,
       });
-      return { ok: true, data, inv: calcularInventario(data) };
+      const salvos = ajustesDasAvaliacoes(avaliacoesCampo);
+      return { ok: true, data, inv: calcularInventario(data, salvos.ajustes, salvos.justificativas) };
     } catch (err) {
       return { ok: false, motivo: err instanceof Error ? err.message : String(err) };
     }
@@ -577,6 +571,7 @@ function Relatorio() {
     empresas,
     empresaNome,
     setorSel,
+    avaliacoesCampo,
   ]);
 
   const contextoReavaliacao = useMemo(() => {
@@ -1008,14 +1003,6 @@ function Relatorio() {
                   return;
                 }
 
-                etapa = "confirmar_p_em_campo";
-                const ajusteCampo = await pedirAjustesP(dataset.gesInventario);
-                if (!ajusteCampo) {
-                  toast.dismiss(loadingId);
-                  toast.info("Exportação cancelada. Nenhum arquivo foi gerado.");
-                  return;
-                }
-
                 etapa = "gerar_pdf";
                 console.log("[AEP-PDF] Gerando PDF");
                 const controlesMap = dataset.empresa
@@ -1027,11 +1014,12 @@ function Relatorio() {
                   ? await carregarAvaliacoesCampo(
                       dataset.empresa.id,
                       campanhaSel === ALL ? null : campanhaSel,
-                    ).catch(() => ({}))
+                    )
                   : {};
+                const ajustesSalvos = ajustesDasAvaliacoes(avaliacaoCampoPdf);
                 await gerarRelatorioAEPpdf(dataset, {
-                  ajustesP: ajusteCampo.ajustes,
-                  justificativasP: ajusteCampo.justificativas,
+                  ajustesP: ajustesSalvos.ajustes,
+                  justificativasP: ajustesSalvos.justificativas,
                   avaliacaoCampo: avaliacaoCampoPdf,
                   efetivoPorGes: efetivoDasAvaliacoes(avaliacaoCampoPdf),
                   incluirGraficos: true,
@@ -1175,18 +1163,6 @@ function Relatorio() {
           setCorrigirOpen(false);
           await recarregarPainel();
           toast.success("Funções atualizadas. Clique em Exportar AEP Premium novamente.");
-        }}
-      />
-      <AjusteProbabilidadeDialog
-        open={!!ajusteP}
-        ges={ajusteP?.ges ?? []}
-        onConfirmar={(a) => {
-          ajusteP?.resolver(a);
-          setAjusteP(null);
-        }}
-        onCancelar={() => {
-          ajusteP?.resolver(null);
-          setAjusteP(null);
         }}
       />
       <CorrigirSetorDialog
@@ -1737,10 +1713,23 @@ function Relatorio() {
                         toast.error(aepTela.motivo);
                         return;
                       }
-                      await gerarInventarioPgrPdf(aepTela.data, aepTela.inv, {
-                        avaliacaoCampo: avaliacoesCampo,
-                        efetivoPorGes: efetivoDasAvaliacoes(avaliacoesCampo),
-                      });
+                      const avaliacaoExport = await carregarAvaliacoesCampo(
+                        emp.id,
+                        campanhaSel === ALL ? null : campanhaSel,
+                      );
+                      const ajustesExport = ajustesDasAvaliacoes(avaliacaoExport);
+                      await gerarInventarioPgrPdf(
+                        aepTela.data,
+                        calcularInventario(
+                          aepTela.data,
+                          ajustesExport.ajustes,
+                          ajustesExport.justificativas,
+                        ),
+                        {
+                          avaliacaoCampo: avaliacaoExport,
+                          efetivoPorGes: efetivoDasAvaliacoes(avaliacaoExport),
+                        },
+                      );
                     }
                     toast.success("Subsídios ao PGR gerados.");
                   } catch (err) {
