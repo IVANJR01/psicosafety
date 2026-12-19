@@ -6,6 +6,7 @@ import {
   type AvaliacaoCampoSetor,
   type AvaliacoesCampo,
 } from "@/lib/avaliacao-campo";
+import { aplicarFiltroCampanha, gravarPorChaveUnica } from "@/lib/grava-chave-unica";
 
 type LinhaBanco = {
   ges_chave: string;
@@ -37,7 +38,7 @@ export async function carregarAvaliacoesCampo(
     .from("aep_avaliacao_campo")
     .select("ges_chave, processo, expostos, medidas, exposicao, perigos, ajustes_p")
     .eq("empresa_id", empresaId);
-  consulta = campanhaId ? consulta.eq("campanha_id", campanhaId) : consulta.is("campanha_id", null);
+  consulta = aplicarFiltroCampanha(consulta, campanhaId);
   const { data, error } = await consulta;
   if (error) throw error;
   const out: AvaliacoesCampo = {};
@@ -50,34 +51,29 @@ export async function salvarAvaliacaoCampo(
   campanhaId: string | null,
   avaliacao: AvaliacaoCampoSetor,
 ): Promise<void> {
-  const payload = {
-    empresa_id: empresaId,
-    campanha_id: campanhaId,
-    ges_chave: avaliacao.gesChave,
+  const agora = new Date().toISOString();
+  const perigos = avaliacao.perigos.filter(perigoCampoValido);
+  const ajustes_p = lerDetalhesPerigo(avaliacao.ajustesP);
+  const comuns = {
     processo: avaliacao.processo.trim(),
     expostos: avaliacao.expostos,
     medidas: avaliacao.medidas.trim(),
     exposicao: avaliacao.exposicao.trim(),
-    perigos: avaliacao.perigos.filter(perigoCampoValido),
-    ajustes_p: lerDetalhesPerigo(avaliacao.ajustesP),
-    atualizado_em: new Date().toISOString(),
+    perigos,
+    ajustes_p,
+    atualizado_em: agora,
   };
-  let busca = supabase
-    .from("aep_avaliacao_campo")
-    .select("id")
-    .eq("empresa_id", empresaId)
-    .eq("ges_chave", avaliacao.gesChave);
-  busca = campanhaId ? busca.eq("campanha_id", campanhaId) : busca.is("campanha_id", null);
-  const { data: existente, error: erroBusca } = await busca.maybeSingle();
-  if (erroBusca) throw erroBusca;
-  if (existente?.id) {
-    const { error } = await supabase
-      .from("aep_avaliacao_campo")
-      .update(payload)
-      .eq("id", existente.id);
-    if (error) throw error;
-    return;
-  }
-  const { error } = await supabase.from("aep_avaliacao_campo").insert(payload);
-  if (error) throw error;
+  await gravarPorChaveUnica(
+    "aep_avaliacao_campo",
+    empresaId,
+    campanhaId,
+    { ges_chave: avaliacao.gesChave },
+    {
+      empresa_id: empresaId,
+      campanha_id: campanhaId,
+      ges_chave: avaliacao.gesChave,
+      ...comuns,
+    },
+    comuns,
+  );
 }

@@ -37,6 +37,7 @@ import {
   type PerigoCampo,
 } from "@/lib/avaliacao-campo";
 import { salvarAvaliacaoCampo } from "@/lib/avaliacao-campo-db";
+import { formatarErroSupabase } from "@/lib/supabase-erro";
 import type { PerigoInventario } from "@/lib/exports/aep-conteudo";
 
 export type EdicaoCampoInventario = {
@@ -168,7 +169,7 @@ export function DialogoEditarSetor({
       toast.success(`Avaliação salva: ${gesChave}`);
       onClose();
     } catch (err) {
-      const mensagem = err instanceof Error ? err.message : String(err);
+      const mensagem = formatarErroSupabase(err);
       setStatus("erro");
       setErro(`Não foi possível salvar a avaliação: ${mensagem}`);
       toast.error(`Não foi possível salvar a avaliação: ${mensagem}`);
@@ -437,7 +438,7 @@ export function DialogoEditarPerigo({
       toast.success(`Avaliação salva: ${perigo.perigo}`);
       onClose();
     } catch (err) {
-      const mensagem = err instanceof Error ? err.message : String(err);
+      const mensagem = formatarErroSupabase(err);
       setStatus("erro");
       setErro(`Não foi possível salvar a avaliação: ${mensagem}`);
       toast.error(`Não foi possível salvar a avaliação: ${mensagem}`);
