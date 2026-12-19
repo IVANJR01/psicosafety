@@ -31,6 +31,13 @@ import {
   type AvaliacoesCampo,
   type PerigoCampo,
 } from "@/lib/avaliacao-campo";
+import {
+  GES_CHAVE_RELATO,
+  chaveAcaoPlano,
+  medidasComoLista,
+  type AcoesPlano,
+  type StatusPlano,
+} from "@/lib/plano-acao";
 import { getRecomendacoesPorFaixa } from "@/lib/recomendacoes";
 import {
   type AepDataset,
@@ -539,6 +546,8 @@ export const NOTA_DORT_NR17 =
 
 export type LinhaPlano = {
   ges: string;
+  /** Chave crua do GES (ou relato sigiloso), para gravar o plano. */
+  gesChave: string;
   perigo: string;
   medidas: string[];
   prazo: string;
@@ -546,16 +555,36 @@ export type LinhaPlano = {
   nivelTexto: string;
   nivel: Nivel | null;
   relato: boolean;
+  responsavel: string;
+  acompanhamento: string;
+  afericao: string;
+  status: StatusPlano;
 };
 
 const ORDEM_NIVEL: Nivel[] = ["Intolerável", "Substancial", "Moderado"];
 
+function mesclarAcaoPlano(linha: LinhaPlano, acoes: AcoesPlano): LinhaPlano {
+  const salvo = acoes[chaveAcaoPlano(linha.gesChave, linha.perigo)];
+  if (!salvo) return linha;
+  const medidas = medidasComoLista(salvo.medidas);
+  return {
+    ...linha,
+    medidas: medidas.length ? medidas : linha.medidas,
+    prazo: salvo.prazo || linha.prazo,
+    responsavel: salvo.responsavel,
+    acompanhamento: salvo.acompanhamento,
+    afericao: salvo.afericao,
+    status: salvo.status,
+  };
+}
+
 /** Seção 06 — só R ≥ 9 (Moderado, Substancial, Intolerável), inclusive no relato sigiloso. */
-export function linhasPlano(inv: InventarioCalculado): LinhaPlano[] {
+export function linhasPlano(inv: InventarioCalculado, acoes: AcoesPlano = {}): LinhaPlano[] {
   const out: LinhaPlano[] = inv.linhasRelato
     .filter(({ nota }) => nota != null && nota.r >= 9)
     .map(({ perigo }) => ({
     ges: "Todos os setores (sigilo)",
+    gesChave: GES_CHAVE_RELATO,
     perigo,
     medidas:
       perigo === "Eventos violentos ou traumáticos"
@@ -571,6 +600,10 @@ export function linhasPlano(inv: InventarioCalculado): LinhaPlano[] {
     nivelTexto: "Relato no questionário",
     nivel: null,
     relato: true,
+    responsavel: "",
+    acompanhamento: "",
+    afericao: "",
+    status: "pendente" as const,
     }));
   inv.gesInventario
     .flatMap((g) => (g.perigos ?? []).filter((l) => l.plano).map((l) => ({ g, l })))
@@ -582,22 +615,27 @@ export function linhasPlano(inv: InventarioCalculado): LinhaPlano[] {
     )
     .forEach(({ g, l }) => {
       const dom = l.itens[0]?.item.dominio ?? "";
-      const acoes = ordenarMedidasOrganizacionaisPrimeiro(
+      const sugeridas = ordenarMedidasOrganizacionaisPrimeiro(
         getRecomendacoesPorFaixa(dom, l.nivel.toUpperCase() as Nivel5),
       );
       out.push({
         ges: formatLabelGes(g.label),
+        gesChave: g.label,
         perigo: l.perigo,
-        medidas: acoes.length
-          ? acoes.slice(0, 2).map((a) => a.titulo)
+        medidas: sugeridas.length
+          ? sugeridas.slice(0, 2).map((a) => a.titulo)
           : ["Verificar condições de trabalho e controles em campo"],
         prazo: PRAZO[l.nivel],
         nivelTexto: `${l.nivel}\nR = ${l.r}`,
         nivel: l.nivel,
         relato: false,
+        responsavel: "",
+        acompanhamento: "",
+        afericao: "",
+        status: "pendente",
       });
     });
-  return out;
+  return out.map((l) => mesclarAcaoPlano(l, acoes));
 }
 
 export const NOTA_PLANO =
@@ -650,7 +688,7 @@ export const A_DEFINIR_EMPRESA = "A definir com a empresa";
 export const CABECALHO_PLANO = [
   "GES",
   "Perigo",
-  "Medidas sugeridas",
+  "Medidas propostas",
   "Prazo máximo",
   "Nível",
   "Responsável",
@@ -658,7 +696,9 @@ export const CABECALHO_PLANO = [
   "Aferição de eficácia",
 ] as const;
 
-/** Responsável, acompanhamento e aferição são da empresa (NR-01, 1.5.5.2.2). */
+const preenchidoOuPadrao = (v: string) => (v.trim() ? v.trim() : A_DEFINIR_EMPRESA);
+
+/** Responsável, acompanhamento e aferição: o que a empresa salvou, ou o aviso para preencher. */
 export function celulasPlano(l: LinhaPlano): string[] {
   return [
     l.ges,
@@ -666,8 +706,8 @@ export function celulasPlano(l: LinhaPlano): string[] {
     l.medidas.map((m) => "• " + m).join("\n"),
     l.prazo,
     l.nivelTexto,
-    A_DEFINIR_EMPRESA,
-    A_DEFINIR_EMPRESA,
-    A_DEFINIR_EMPRESA,
+    preenchidoOuPadrao(l.responsavel),
+    preenchidoOuPadrao(l.acompanhamento),
+    preenchidoOuPadrao(l.afericao),
   ];
 }

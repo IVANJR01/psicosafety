@@ -19,6 +19,11 @@ import {
   type EdicaoCampoInventario,
 } from "@/components/admin/AvaliacaoCampoEdicao";
 import {
+  DialogoEditarPlano,
+  type EdicaoPlanoInventario,
+} from "@/components/admin/PlanoAcaoEdicao";
+import {
+  A_DEFINIR_EMPRESA,
   NOTA_DORT_NR17,
   NOTA_P_PROVISORIO,
   NOTA_PLANO,
@@ -34,7 +39,9 @@ import {
   notaTabelaResultado,
   tabelaResultadoQuestionario,
   type InventarioCalculado,
+  type LinhaPlano,
 } from "@/lib/exports/aep-conteudo";
+import { STATUS_PLANO_ROTULO } from "@/lib/plano-acao";
 
 /**
  * Telas de Relatórios desenhadas a partir das MESMAS linhas do PDF da AEP
@@ -425,10 +432,27 @@ export function AepInventario({
 
 // ---------------------------------------------------------- Plano de Ação
 
+function celulaEmpresa(valor: string) {
+  return valor.trim() ? (
+    valor
+  ) : (
+    <span className="italic text-muted-foreground">{A_DEFINIR_EMPRESA}</span>
+  );
+}
+
 /** Seção 06 do PDF: só R ≥ 9 e relatos sigilosos; avisos de campo abaixo. */
-export function AepPlano({ data, inv }: { data: AepDataset; inv: InventarioCalculado }) {
-  const linhas = linhasPlano(inv);
+export function AepPlano({
+  data,
+  inv,
+  edicao,
+}: {
+  data: AepDataset;
+  inv: InventarioCalculado;
+  edicao?: EdicaoPlanoInventario;
+}) {
+  const linhas = linhasPlano(inv, edicao?.acoes);
   const avisos = avisosPlano(data, inv);
+  const [editando, setEditando] = useState<LinhaPlano | null>(null);
   return (
     <div className="space-y-4">
       <p className="text-xs text-muted-foreground">{NOTA_PLANO}</p>
@@ -446,17 +470,23 @@ export function AepPlano({ data, inv }: { data: AepDataset; inv: InventarioCalcu
                 <TableRow>
                   <TableHead>GES</TableHead>
                   <TableHead>Perigo</TableHead>
-                  <TableHead>Medidas sugeridas</TableHead>
-                  <TableHead>Prazo máximo</TableHead>
+                  <TableHead>Medidas propostas</TableHead>
+                  <TableHead>Prazo</TableHead>
                   <TableHead className="text-center">Nível</TableHead>
                   <TableHead>Responsável</TableHead>
                   <TableHead>Acompanhamento</TableHead>
                   <TableHead>Aferição de eficácia</TableHead>
+                  <TableHead>Status</TableHead>
+                  {edicao ? <TableHead className="w-20" /> : null}
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {linhas.map((l, i) => (
-                  <TableRow key={i} className="align-top">
+                {linhas.map((l) => (
+                  <TableRow
+                    key={`${l.gesChave}-${l.perigo}`}
+                    className={`align-top ${edicao ? "cursor-pointer hover:bg-muted/40" : ""}`}
+                    onClick={edicao ? () => setEditando(l) : undefined}
+                  >
                     <TableCell className="font-medium min-w-[140px]">
                       <Multilinha texto={l.ges} />
                     </TableCell>
@@ -476,11 +506,27 @@ export function AepPlano({ data, inv }: { data: AepDataset; inv: InventarioCalcu
                         <Multilinha texto={l.nivelTexto} />
                       </span>
                     </TableCell>
-                    {[0, 1, 2].map((k) => (
-                      <TableCell key={k} className="text-xs italic text-muted-foreground">
-                        A definir com a empresa
+                    <TableCell className="text-sm">{celulaEmpresa(l.responsavel)}</TableCell>
+                    <TableCell className="text-sm">{celulaEmpresa(l.acompanhamento)}</TableCell>
+                    <TableCell className="text-sm">{celulaEmpresa(l.afericao)}</TableCell>
+                    <TableCell className="text-xs whitespace-nowrap">
+                      {STATUS_PLANO_ROTULO[l.status]}
+                    </TableCell>
+                    {edicao ? (
+                      <TableCell>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setEditando(l);
+                          }}
+                        >
+                          Editar
+                        </Button>
                       </TableCell>
-                    ))}
+                    ) : null}
                   </TableRow>
                 ))}
               </TableBody>
@@ -497,6 +543,14 @@ export function AepPlano({ data, inv }: { data: AepDataset; inv: InventarioCalcu
           <span>{a}</span>
         </div>
       ))}
+      {edicao && editando ? (
+        <DialogoEditarPlano
+          open
+          linha={editando}
+          edicao={edicao}
+          onClose={() => setEditando(null)}
+        />
+      ) : null}
     </div>
   );
 }

@@ -68,6 +68,69 @@ export type Database = {
           },
         ];
       };
+      aep_plano_acao: {
+        Row: {
+          acompanhamento: string;
+          afericao: string;
+          atualizado_em: string;
+          atualizado_por: string | null;
+          campanha_id: string | null;
+          empresa_id: string;
+          ges_chave: string;
+          id: string;
+          medidas: string;
+          perigo: string;
+          prazo: string;
+          responsavel: string;
+          status: string;
+        };
+        Insert: {
+          acompanhamento?: string;
+          afericao?: string;
+          atualizado_em?: string;
+          atualizado_por?: string | null;
+          campanha_id?: string | null;
+          empresa_id: string;
+          ges_chave: string;
+          id?: string;
+          medidas?: string;
+          perigo: string;
+          prazo?: string;
+          responsavel?: string;
+          status?: string;
+        };
+        Update: {
+          acompanhamento?: string;
+          afericao?: string;
+          atualizado_em?: string;
+          atualizado_por?: string | null;
+          campanha_id?: string | null;
+          empresa_id?: string;
+          ges_chave?: string;
+          id?: string;
+          medidas?: string;
+          perigo?: string;
+          prazo?: string;
+          responsavel?: string;
+          status?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "aep_plano_acao_empresa_id_fkey";
+            columns: ["empresa_id"];
+            isOneToOne: false;
+            referencedRelation: "empresas";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "aep_plano_acao_campanha_id_fkey";
+            columns: ["campanha_id"];
+            isOneToOne: false;
+            referencedRelation: "campanhas";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       app_secrets: {
         Row: {
           created_at: string;

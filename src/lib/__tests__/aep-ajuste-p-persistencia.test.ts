@@ -100,7 +100,7 @@ async function textoPdf(ajustesP: Record<string, Record<string, number>>, justif
   }
   return {
     texto: textos.join(" ").replace(/\s+/g, " "),
-    plano: tabelas.find((t) => t.head.includes("Medidas sugeridas"))?.body ?? [],
+    plano: tabelas.find((t) => t.head.includes("Medidas propostas"))?.body ?? [],
     inventario: tabelas.filter((t) => t.head.includes("Perigo e fonte")).flatMap((t) => t.body),
   };
 }
@@ -283,7 +283,7 @@ describe("ajuste de P persistido", () => {
     const texto = textos.join(" ").replace(/\s+/g, " ");
     expect(texto).toContain(justificativa);
     expect(texto).toContain("ajustado");
-    const plano = tabelas.find((t) => t.head.includes("Medidas sugeridas"))?.body ?? [];
+    const plano = tabelas.find((t) => t.head.includes("Medidas propostas"))?.body ?? [];
     expect(plano.some((l) => l[1] === SOBRECARGA && /Costura/.test(l[0]))).toBe(false);
   });
 });

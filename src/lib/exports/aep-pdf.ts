@@ -94,6 +94,8 @@ export type AepPdfOptions = {
   efetivoPorGes?: Record<string, number>;
   /** Avaliação de campo salva por GES. */
   avaliacaoCampo?: import("@/lib/avaliacao-campo").AvaliacoesCampo;
+  /** Ações do plano já salvas (responsável, prazo, acompanhamento…). */
+  acoesPlano?: import("@/lib/plano-acao").AcoesPlano;
   /** Controles cadastrados por chave "setorId|dominio" (tipo 'existente'). */
   controlesMap?: Map<
     string,
@@ -585,7 +587,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
       sectionTitle("Plano de Ação", { samePageIfFits: 1 });
       paragraph(NOTA_PLANO, 9);
       {
-        const linhasPlano = linhasPlanoDe(inv).map(celulasPlano);
+        const linhasPlano = linhasPlanoDe(inv, opts.acoesPlano).map(celulasPlano);
         if (linhasPlano.length === 0) {
           callout(SEM_ACAO_OBRIGATORIA, ACCENT);
         } else {

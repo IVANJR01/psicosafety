@@ -93,7 +93,7 @@ async function gerar(ds: ReturnType<typeof montar>, arquivo?: string) {
     texto: textos.join(" ").replace(/\s+/g, " "),
     inventario: visaoSecao05(tabelas),
     inventarioBruto: visaoSecao05(tabelas),
-    plano: tabelas.find((t) => t.head.includes("Medidas sugeridas"))?.body ?? [],
+    plano: tabelas.find((t) => t.head.includes("Medidas propostas"))?.body ?? [],
   };
 }
 

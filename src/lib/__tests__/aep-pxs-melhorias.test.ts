@@ -113,7 +113,7 @@ async function gerar(ds: ReturnType<typeof montar>, opts: AepPdfOptions = {}) {
     estatisticaHead: JSON.parse(tabelas.find((x) => x.head.includes("GES / Setores"))!.head)[0],
     inventario: visaoSecao05(tabelas),
     inventarioBruto: visaoSecao05(tabelas),
-    plano: achar("Medidas sugeridas"),
+    plano: achar("Medidas propostas"),
     justificativas: achar("Justificativa do responsável técnico"),
   };
 }

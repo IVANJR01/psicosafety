@@ -111,7 +111,7 @@ async function pdf(
     texto: textos.join(" ").replace(/\s+/g, " "),
     sec03: achar("GES / Setores"),
     sec05: tabelas.filter((t) => t.head.includes("Nível") && t.head.includes("P")),
-    sec06: tabelas.find((t) => t.head.includes("Medidas sugeridas")),
+    sec06: tabelas.find((t) => t.head.includes("Medidas propostas")),
   };
 }
 
