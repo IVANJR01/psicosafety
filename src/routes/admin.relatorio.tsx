@@ -41,7 +41,8 @@ import {
   GitCompare,
   Loader2 as Spinner,
 } from "lucide-react";
-import { gerarPgrPdf, gerarPgrPdfGerencial } from "@/lib/pgr-pdf";
+import { gerarPgrPdfGerencial } from "@/lib/pgr-pdf";
+import { gerarInventarioPgrPdf } from "@/lib/exports/pgr-inventario-pdf";
 import { type Resposta } from "@/lib/storage";
 import { usePainelAdminDados } from "@/lib/use-painel-admin";
 import { baixarCsvRespostas } from "@/lib/protecao-respostas";
@@ -1701,8 +1702,9 @@ function Relatorio() {
             <CardContent className="pt-6 space-y-4">
               <h2 className="text-lg font-semibold tracking-tight">Inventário PGR</h2>
               <p className="text-sm text-muted-foreground">
-                Inventário de Riscos Psicossociais conforme NR-01, com classificação automática por
-                nível de risco PGR.
+                {modoAgregado
+                  ? "Subsídios ao PGR com a triagem por domínio (resumo gerencial, sem respostas individuais)."
+                  : "PDF com o mesmo inventário e o mesmo plano de ação (R ≥ 9) mostrados acima e na AEP."}
               </p>
               <Button
                 variant="primary"
@@ -1724,13 +1726,11 @@ function Relatorio() {
                       }
                       await gerarPgrPdfGerencial(resumoAgregadoSel);
                     } else {
-                      await gerarPgrPdf(
-                        emp as any,
-                        filtradas,
-                        dimensoes,
-                        pv.nomeVersao(pv.versaoId),
-                        pv.contagem,
-                      );
+                      if (!aepTela.ok) {
+                        toast.error(aepTela.motivo);
+                        return;
+                      }
+                      await gerarInventarioPgrPdf(aepTela.data, aepTela.inv);
                     }
                     toast.success("Subsídios ao PGR gerados.");
                   } catch (err) {

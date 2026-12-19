@@ -34,6 +34,10 @@ import {
   indicadoresComplementares,
   linhasInventario,
   linhasPlano as linhasPlanoDe,
+  celulasInventario,
+  celulasPlano,
+  CABECALHO_INVENTARIO,
+  CABECALHO_PLANO,
   notaTabelaResultado,
   tabelaResultadoQuestionario,
 } from "./aep-conteudo";
@@ -533,34 +537,14 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
       );
       y += 24;
       const linhasInv = linhasInventario(inv, opts.efetivoPorGes);
-      const invBody = linhasInv.map((l) => [
-        l.ges,
-        l.processo,
-        `${l.perigo}\n${l.fonte}`,
-        l.agravos,
-        l.expostos,
-        l.medidas,
-        l.exposicao,
-        l.pxs,
-      ]);
+      const invBody = linhasInv.map(celulasInventario);
       // GES de cada linha: o nome só vai na primeira linha do grupo, e quando o
       // grupo continua na página seguinte ela começaria sem dizer de qual GES é.
       const gesDaLinha = linhasInv.map((l) => l.gesCurto);
       let paginaInv = 0;
       autoTable(doc, {
         startY: y,
-        head: [
-          [
-            "(e) GES / Setor",
-            "(a)(b) Processo, ambiente e atividade real",
-            "(c)(h) Perigo (Guia MTE) e fonte / indício",
-            "(d) Possíveis agravos",
-            "(e) Expostos",
-            "(f) Medidas existentes",
-            "(g) Exposição (dur. / freq. / intens.)",
-            "(i) P × S / Nível",
-          ],
-        ],
+        head: [[...CABECALHO_INVENTARIO]],
         body: invBody,
         headStyles: { fillColor: ACCENT, textColor: 255, fontSize: 7.5, valign: "middle" },
         styles: { fontSize: 7.2, cellPadding: 3, valign: "top", overflow: "linebreak" },
@@ -653,38 +637,16 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
       sectionTitle("Plano de Ação", { samePageIfFits: 1 });
       paragraph(NOTA_PLANO, 9);
       {
-        const linhasPlano = linhasPlanoDe(inv).map((l) => [
-          l.ges,
-          l.perigo,
-          l.medidas.map((m) => "• " + m).join("\n"),
-          l.prazo,
-          l.nivelTexto,
-        ]);
+        const linhasPlano = linhasPlanoDe(inv).map(celulasPlano);
         if (linhasPlano.length === 0) {
           callout(SEM_ACAO_OBRIGATORIA, ACCENT);
         } else {
           autoTable(doc, {
             startY: y,
-            head: [
-              [
-                "GES",
-                "Perigo",
-                "Medidas sugeridas",
-                "Prazo máximo",
-                "Nível",
-                "Responsável",
-                "Acompanhamento",
-                "Aferição de eficácia",
-              ],
-            ],
+            head: [[...CABECALHO_PLANO]],
             // Responsável e aferição são da empresa (NR-01, 1.5.5.2.2): indicação
             // para preencher, não texto inventado.
-            body: linhasPlano.map((l) => [
-              ...l,
-              "A definir com a empresa",
-              "A definir com a empresa",
-              "A definir com a empresa",
-            ]),
+            body: linhasPlano,
             headStyles: { fillColor: ACCENT, textColor: 255, fontSize: 8 },
             styles: { fontSize: 7.8, cellPadding: 3.5, valign: "top", overflow: "linebreak" },
             columnStyles: {

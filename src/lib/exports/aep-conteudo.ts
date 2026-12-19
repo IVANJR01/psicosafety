@@ -459,3 +459,59 @@ export function avisosPlano(data: AepDataset, inv: InventarioCalculado): string[
   }
   return out;
 }
+
+// ---------------------------------------------------------------------------
+// Células das tabelas impressas (seções 05 e 06). A AEP e o "Inventário PGR"
+// exportado usam estas mesmas colunas, então os dois PDFs não divergem.
+// ---------------------------------------------------------------------------
+
+export const CABECALHO_INVENTARIO = [
+  "(e) GES / Setor",
+  "(a)(b) Processo, ambiente e atividade real",
+  "(c)(h) Perigo (Guia MTE) e fonte / indício",
+  "(d) Possíveis agravos",
+  "(e) Expostos",
+  "(f) Medidas existentes",
+  "(g) Exposição (dur. / freq. / intens.)",
+  "(i) P × S / Nível",
+] as const;
+
+export function celulasInventario(l: LinhaInventario): string[] {
+  return [
+    l.ges,
+    l.processo,
+    `${l.perigo}\n${l.fonte}`,
+    l.agravos,
+    l.expostos,
+    l.medidas,
+    l.exposicao,
+    l.pxs,
+  ];
+}
+
+export const A_DEFINIR_EMPRESA = "A definir com a empresa";
+
+export const CABECALHO_PLANO = [
+  "GES",
+  "Perigo",
+  "Medidas sugeridas",
+  "Prazo máximo",
+  "Nível",
+  "Responsável",
+  "Acompanhamento",
+  "Aferição de eficácia",
+] as const;
+
+/** Responsável, acompanhamento e aferição são da empresa (NR-01, 1.5.5.2.2). */
+export function celulasPlano(l: LinhaPlano): string[] {
+  return [
+    l.ges,
+    l.perigo,
+    l.medidas.map((m) => "• " + m).join("\n"),
+    l.prazo,
+    l.nivelTexto,
+    A_DEFINIR_EMPRESA,
+    A_DEFINIR_EMPRESA,
+    A_DEFINIR_EMPRESA,
+  ];
+}

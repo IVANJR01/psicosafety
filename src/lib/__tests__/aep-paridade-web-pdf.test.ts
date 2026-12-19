@@ -4,9 +4,12 @@ import * as pdfLoader from "@/lib/pdf-loader";
 import type { Dimension } from "@/lib/copsoq";
 import { CATALOGO_20 } from "@/lib/aep-catalogo";
 import { gerarRelatorioAEPpdf } from "@/lib/exports/aep-pdf";
+import { gerarInventarioPgrPdf } from "@/lib/exports/pgr-inventario-pdf";
 import { buildAepDataset, gesMapKey, ROTULO_DEMAIS_SETORES } from "@/lib/exports/aep-data";
 import {
   AVALIAR_EM_CAMPO_SIGILO,
+  celulasInventario,
+  celulasPlano,
   avisosPlano,
   calcularInventario,
   indicadoresComplementares,
@@ -74,7 +77,10 @@ function montar(rs: Resposta[]) {
   });
 }
 
-async function pdf(ds: ReturnType<typeof montar>) {
+async function pdf(
+  ds: ReturnType<typeof montar>,
+  gerar: () => Promise<unknown> = () => gerarRelatorioAEPpdf(ds, { throwOnError: true }),
+) {
   const textos: string[] = [];
   const tabelas: Array<{ head: string[]; body: string[][] }> = [];
   const orig = pdfLoader.carregarJsPdf;
@@ -98,7 +104,7 @@ async function pdf(ds: ReturnType<typeof montar>) {
     return { jsPDF: J as unknown as typeof Real, autoTable: tabela };
   });
   try {
-    await gerarRelatorioAEPpdf(ds, { throwOnError: true });
+    await gerar();
   } finally {
     spy.mockRestore();
   }
@@ -202,9 +208,35 @@ describe("tela e PDF mostram as mesmas linhas", async () => {
   });
 });
 
+describe("PDF do Inventário PGR (aba Inventário PGR) = seções 05 e 06 da AEP", async () => {
+  const ds = montar(RESPOSTAS);
+  const inv = calcularInventario(ds);
+  const aep = await pdf(ds);
+  const pgr = await pdf(ds, () => gerarInventarioPgrPdf(ds, inv, { salvar: false }));
+
+  it("mesmo inventário e mesmo plano, célula por célula", () => {
+    expect(pgr.sec05.head).toEqual(aep.sec05.head);
+    expect(pgr.sec05.body).toEqual(aep.sec05.body);
+    expect(pgr.sec05.body).toEqual(linhasInventario(inv).map(celulasInventario));
+    expect(pgr.sec06!.head).toEqual(aep.sec06!.head);
+    expect(pgr.sec06!.body).toEqual(aep.sec06!.body);
+    expect(pgr.sec06!.body).toEqual(linhasPlano(inv).map(celulasPlano));
+  });
+
+  it("avisos de campo iguais e nenhum texto antigo", () => {
+    for (const a of avisosPlano(ds, inv)) expect(pgr.texto).toContain(a.replace(/\s+/g, " "));
+    expect(pgr.texto).not.toMatch(/ref\. met\.|Pendente em campo|Demais setores agrupados/);
+  });
+});
+
 describe("telas sem textos antigos", () => {
   it("Relatórios não usam mais 'ref. met.' nem 'Pendente em campo'", () => {
-    for (const f of ["src/routes/admin.relatorio.tsx", "src/components/admin/AepTelas.tsx"]) {
+    for (const f of [
+      "src/routes/admin.relatorio.tsx",
+      "src/components/admin/AepTelas.tsx",
+      "src/lib/pgr-pdf.ts",
+      "src/lib/exports/pgr-inventario-pdf.ts",
+    ]) {
       const src = readFileSync(f, "utf8");
       expect(src, f).not.toMatch(/ref\. met\.|Pendente em campo/);
     }
