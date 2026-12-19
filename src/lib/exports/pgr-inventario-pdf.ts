@@ -6,6 +6,7 @@
 import { carregarJsPdf } from "@/lib/pdf-loader";
 import { type AepDataset, type Nivel5, NIVEL5_FILL, NIVEL5_TEXTO } from "./aep-data";
 import type { AvaliacoesCampo } from "@/lib/avaliacao-campo";
+import type { AcoesPlano } from "@/lib/plano-acao";
 import { desenharInventarioSecao05 } from "./inventario-secao05-pdf";
 import {
   type InventarioCalculado,
@@ -32,6 +33,7 @@ function corNivel(raw: unknown): Nivel5 | undefined {
 export type OpcoesInventarioPgr = {
   efetivoPorGes?: Record<string, number>;
   avaliacaoCampo?: AvaliacoesCampo;
+  acoesPlano?: AcoesPlano;
   /** Só para teste: não chama `doc.save`. */
   salvar?: boolean;
 };
@@ -153,7 +155,7 @@ export async function gerarInventarioPgrPdf(
   doc.text("PLANO DE AÇÃO (NR-01, 1.5.5.2) — riscos com P × S igual ou maior que 9", margin, y);
   y += 16;
   paragrafo(NOTA_PLANO, 8.5);
-  const plano = linhasPlano(inv).map(celulasPlano);
+  const plano = linhasPlano(inv, opts.acoesPlano).map(celulasPlano);
   if (plano.length === 0) {
     paragrafo(SEM_ACAO_OBRIGATORIA, 9);
   } else {

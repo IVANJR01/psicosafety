@@ -88,7 +88,7 @@ async function gerar(ds: ReturnType<typeof montar>, opts: AepPdfOptions = {}) {
     estatistica: achar("GES / Setores")!,
     inventario: tabelas.find((t) => t.head.includes("Perigo e fonte"))!,
     setores: tabelas.filter((t) => t.head.includes("Processo, ambiente ou atividade")),
-    plano: achar("Medidas sugeridas"),
+    plano: achar("Medidas propostas"),
   };
 }
 

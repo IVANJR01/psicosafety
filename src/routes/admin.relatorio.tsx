@@ -32,7 +32,6 @@ import {
   ShieldCheck,
   Copy,
   ListTodo,
-  BarChart3,
   FileBarChart2,
   GitCompare,
   Loader2 as Spinner,
@@ -94,6 +93,8 @@ import {
   type AvaliacoesCampo,
 } from "@/lib/avaliacao-campo";
 import { carregarAvaliacoesCampo } from "@/lib/avaliacao-campo-db";
+import type { AcoesPlano } from "@/lib/plano-acao";
+import { carregarAcoesPlano } from "@/lib/plano-acao-db";
 import {
   AepIndisponivel,
   AepInventario,
@@ -234,6 +235,7 @@ function Relatorio() {
   const [gesRows, setGesRows] = useState<GesCadastradoRow[]>([]);
   const [empresaSel, setEmpresaSel] = useState<string>(ALL);
   const [avaliacoesCampo, setAvaliacoesCampo] = useState<AvaliacoesCampo>({});
+  const [acoesPlano, setAcoesPlano] = useState<AcoesPlano>({});
   const [setorSel, setSetorSel] = useState<string>(ALL);
   const [campanhaSel, setCampanhaSel] = useState<string>(ALL);
   const [gerandoPdf, setGerandoPdf] = useState(false);
@@ -249,12 +251,16 @@ function Relatorio() {
     const empresa = empresas.find((e) => e.codigo === empresaSel);
     if (!empresa || !podeVerQualitativoSst) {
       setAvaliacoesCampo({});
+      setAcoesPlano({});
       return;
     }
     const campanhaId = campanhaSel === ALL ? null : campanhaSel;
     carregarAvaliacoesCampo(empresa.id, campanhaId)
       .then(setAvaliacoesCampo)
       .catch(() => setAvaliacoesCampo({}));
+    carregarAcoesPlano(empresa.id, campanhaId)
+      .then(setAcoesPlano)
+      .catch(() => setAcoesPlano({}));
   }, [empresas, empresaSel, campanhaSel, podeVerQualitativoSst]);
 
   useEffect(() => {
@@ -1009,17 +1015,19 @@ function Relatorio() {
                       await import("@/lib/control-measures")
                     ).carregarControlesExistentes(dataset.empresa.id)
                   : undefined;
+                const campanhaIdPdf = campanhaSel === ALL ? null : campanhaSel;
                 const avaliacaoCampoPdf = dataset.empresa
-                  ? await carregarAvaliacoesCampo(
-                      dataset.empresa.id,
-                      campanhaSel === ALL ? null : campanhaSel,
-                    )
+                  ? await carregarAvaliacoesCampo(dataset.empresa.id, campanhaIdPdf)
+                  : {};
+                const acoesPlanoPdf = dataset.empresa
+                  ? await carregarAcoesPlano(dataset.empresa.id, campanhaIdPdf)
                   : {};
                 const ajustesSalvos = ajustesDasAvaliacoes(avaliacaoCampoPdf);
                 await gerarRelatorioAEPpdf(dataset, {
                   ajustesP: ajustesSalvos.ajustes,
                   justificativasP: ajustesSalvos.justificativas,
                   avaliacaoCampo: avaliacaoCampoPdf,
+                  acoesPlano: acoesPlanoPdf,
                   efetivoPorGes: efetivoDasAvaliacoes(avaliacaoCampoPdf),
                   incluirGraficos: true,
                   incluirPlanoAcao: true,
@@ -1404,21 +1412,18 @@ function Relatorio() {
         </Card>
       )}
 
-      {/* Tabs: Apuração / Respostas / AEP Premium / Inventário PGR / Plano de ação */}
+      {/* Tabs: Apuração / Respostas / Inventário PGR / Plano de ação */}
       <AvisoVersaoQuestionario pv={pv} />
 
       <Tabs defaultValue="apuracao" className="space-y-4 print:hidden">
         <TabsList
-          className={`grid h-auto grid-cols-2 ${isReaval ? "md:grid-cols-6" : "md:grid-cols-5"} w-full`}
+          className={`grid h-auto grid-cols-2 ${isReaval ? "md:grid-cols-5" : "md:grid-cols-4"} w-full`}
         >
           <TabsTrigger value="apuracao">
             <ShieldCheck className="h-4 w-4 mr-1.5" /> Apuração
           </TabsTrigger>
           <TabsTrigger value="respostas">
             <FileText className="h-4 w-4 mr-1.5" /> Respostas
-          </TabsTrigger>
-          <TabsTrigger value="aep">
-            <BarChart3 className="h-4 w-4 mr-1.5" /> AEP Premium
           </TabsTrigger>
           <TabsTrigger value="pgr">
             <FileBarChart2 className="h-4 w-4 mr-1.5" /> Inventário PGR
@@ -1612,7 +1617,10 @@ function Relatorio() {
         <TabsContent value="respostas">
           {!modoAgregado ? (
             aepTela.ok ? (
-              <AepResultadoGes data={aepTela.data} />
+              <AepResultadoGes
+                data={aepTela.data}
+                efetivoPorGes={efetivoDasAvaliacoes(avaliacoesCampo)}
+              />
             ) : (
               <AepIndisponivel motivo={aepTela.motivo} />
             )
@@ -1625,38 +1633,6 @@ function Relatorio() {
               podeVerQualitativoSst={podeVerQualitativoSst}
             />
           )}
-        </TabsContent>
-
-        <TabsContent value="aep">
-          <Card>
-            <CardContent className="pt-6 space-y-3">
-              <h2 className="text-lg font-semibold tracking-tight">AEP Premium</h2>
-              <p className="text-sm text-muted-foreground">
-                Avaliação Ergonômica Preliminar consolidada por GES, com gráficos, plano de ação e
-                anexos. Use o botão <strong>Exportar AEP Premium</strong> no topo da página para
-                gerar o PDF.
-              </p>
-              <ul className="text-sm text-muted-foreground space-y-1 list-disc pl-5">
-                <li>
-                  Empresa selecionada: <strong className="text-foreground">{empresaNome}</strong>
-                </li>
-                <li>
-                  Respostas no recorte:{" "}
-                  <strong className="text-foreground tabular-nums">
-                    {recorteSigiloInsuficiente
-                      ? "< 3 (sigilo)"
-                      : ocultarTotalRecorte
-                        ? "Sigilo ativo"
-                        : filtradas.length}
-                  </strong>
-                </li>
-                <li>
-                  GES avaliados (recorte):{" "}
-                  <strong className="text-foreground tabular-nums">{apuracaoSetores.length}</strong>
-                </li>
-              </ul>
-            </CardContent>
-          </Card>
         </TabsContent>
 
         <TabsContent value="pgr" className="space-y-4">
@@ -1713,10 +1689,9 @@ function Relatorio() {
                         toast.error(aepTela.motivo);
                         return;
                       }
-                      const avaliacaoExport = await carregarAvaliacoesCampo(
-                        emp.id,
-                        campanhaSel === ALL ? null : campanhaSel,
-                      );
+                      const campanhaId = campanhaSel === ALL ? null : campanhaSel;
+                      const avaliacaoExport = await carregarAvaliacoesCampo(emp.id, campanhaId);
+                      const acoesExport = await carregarAcoesPlano(emp.id, campanhaId);
                       const ajustesExport = ajustesDasAvaliacoes(avaliacaoExport);
                       await gerarInventarioPgrPdf(
                         aepTela.data,
@@ -1727,6 +1702,7 @@ function Relatorio() {
                         ),
                         {
                           avaliacaoCampo: avaliacaoExport,
+                          acoesPlano: acoesExport,
                           efetivoPorGes: efetivoDasAvaliacoes(avaliacaoExport),
                         },
                       );
@@ -1759,7 +1735,20 @@ function Relatorio() {
           </div>
           {/* Só R ≥ 9 e relatos sigilosos — as mesmas linhas da seção 06 do PDF. */}
           {aepTela.ok ? (
-            <AepPlano data={aepTela.data} inv={aepTela.inv} />
+            <AepPlano
+              data={aepTela.data}
+              inv={aepTela.inv}
+              edicao={
+                podeVerQualitativoSst && empresas.find((e) => e.codigo === empresaSel)
+                  ? {
+                      empresaId: empresas.find((e) => e.codigo === empresaSel)!.id,
+                      campanhaId: campanhaSel === ALL ? null : campanhaSel,
+                      acoes: acoesPlano,
+                      onSalvo: setAcoesPlano,
+                    }
+                  : undefined
+              }
+            />
           ) : (
             <AepIndisponivel motivo={aepTela.motivo} />
           )}
