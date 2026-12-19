@@ -1,4 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
+import { aplicarFiltroCampanha, gravarPorChaveUnica } from "@/lib/grava-chave-unica";
 import {
   chaveAcaoPlano,
   statusPlanoValido,
@@ -38,7 +39,7 @@ export async function carregarAcoesPlano(
     .from("aep_plano_acao")
     .select("ges_chave, perigo, medidas, responsavel, prazo, acompanhamento, afericao, status")
     .eq("empresa_id", empresaId);
-  consulta = campanhaId ? consulta.eq("campanha_id", campanhaId) : consulta.is("campanha_id", null);
+  consulta = aplicarFiltroCampanha(consulta, campanhaId);
   const { data, error } = await consulta;
   if (error) throw error;
   const out: AcoesPlano = {};
@@ -54,33 +55,28 @@ export async function salvarAcaoPlano(
   campanhaId: string | null,
   acao: AcaoPlano,
 ): Promise<void> {
-  const payload = {
-    empresa_id: empresaId,
-    campanha_id: campanhaId,
-    ges_chave: acao.gesChave,
-    perigo: acao.perigo,
+  const agora = new Date().toISOString();
+  const comuns = {
     medidas: acao.medidas.trim(),
     responsavel: acao.responsavel.trim(),
     prazo: acao.prazo.trim(),
     acompanhamento: acao.acompanhamento.trim(),
     afericao: acao.afericao.trim(),
     status: acao.status,
-    atualizado_em: new Date().toISOString(),
+    atualizado_em: agora,
   };
-  let busca = supabase
-    .from("aep_plano_acao")
-    .select("id")
-    .eq("empresa_id", empresaId)
-    .eq("ges_chave", acao.gesChave)
-    .eq("perigo", acao.perigo);
-  busca = campanhaId ? busca.eq("campanha_id", campanhaId) : busca.is("campanha_id", null);
-  const { data: existente, error: erroBusca } = await busca.maybeSingle();
-  if (erroBusca) throw erroBusca;
-  if (existente?.id) {
-    const { error } = await supabase.from("aep_plano_acao").update(payload).eq("id", existente.id);
-    if (error) throw error;
-    return;
-  }
-  const { error } = await supabase.from("aep_plano_acao").insert(payload);
-  if (error) throw error;
+  await gravarPorChaveUnica(
+    "aep_plano_acao",
+    empresaId,
+    campanhaId,
+    { ges_chave: acao.gesChave, perigo: acao.perigo },
+    {
+      empresa_id: empresaId,
+      campanha_id: campanhaId,
+      ges_chave: acao.gesChave,
+      perigo: acao.perigo,
+      ...comuns,
+    },
+    comuns,
+  );
 }

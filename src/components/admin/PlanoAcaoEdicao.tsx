@@ -32,6 +32,7 @@ import {
   type StatusPlano,
 } from "@/lib/plano-acao";
 import { salvarAcaoPlano } from "@/lib/plano-acao-db";
+import { formatarErroSupabase } from "@/lib/supabase-erro";
 
 export type EdicaoPlanoInventario = {
   empresaId: string;
@@ -125,7 +126,7 @@ export function DialogoEditarPlano({
       toast.success(`Ação salva: ${linha.perigo}`);
       onClose();
     } catch (err) {
-      const mensagem = err instanceof Error ? err.message : String(err);
+      const mensagem = formatarErroSupabase(err);
       setErro(`Não foi possível salvar a ação: ${mensagem}`);
       toast.error(`Não foi possível salvar a ação: ${mensagem}`);
     } finally {
