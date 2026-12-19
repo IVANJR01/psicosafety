@@ -2,11 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { SkeletonPainel } from "@/components/ui/skeleton";
 import { useDialogo } from "@/components/DialogoProvider";
 import { ordemPtBr } from "@/lib/utils";
-import {
-  agruparGruposPequenos,
-  ehGrupoAgrupado,
-  ROTULO_DEMAIS_SETORES,
-} from "@/lib/agrupamento-sigilo";
+import { ehGrupoAgrupado } from "@/lib/agrupamento-sigilo";
 import { useEffect, useMemo, useState } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
@@ -75,7 +71,6 @@ import {
 } from "@/lib/risco-matriz";
 import {
   buildAepDataset,
-  gesAvaliacaoQualitativa,
   lookupGes,
   formatSetorLabel,
   formatGes,
@@ -388,7 +383,6 @@ function Relatorio() {
       counts.set(nome, (counts.get(nome) ?? 0) + 1);
     });
     return [...counts.entries()]
-      .filter(([, n]) => podeVerQualitativoSst || !gesAvaliacaoQualitativa(n))
       .map(([s]) => s)
       .sort(ordemPtBr);
   }, [
@@ -461,8 +455,7 @@ function Relatorio() {
       bucket.arr.push(r);
       bucket.setores.add(setor);
     });
-    // Por empresa: GES com menos de 3 respostas são somados em "Demais setores
-    // agrupados" (agrupamento-sigilo.ts), com resultado e sem identificar ninguém.
+    // Cada GES fica na própria linha, inclusive com 1 ou 2 respostas.
     const porEmpresa = new Map<string, Map<string, Resposta[]>>();
     buckets.forEach(({ arr, setores, ges }, k) => {
       const emp = k.split("|")[0];
@@ -472,7 +465,7 @@ function Relatorio() {
     });
     const out: LinhaSetor[] = [];
     [...porEmpresa.values()]
-      .flatMap((grupos) => agruparGruposPequenos(grupos, ROTULO_DEMAIS_SETORES))
+      .flatMap((grupos) => [...grupos.entries()].map(([chave, itens]) => ({ chave, itens })))
       .forEach(({ chave: setor, itens: arr }) => {
         const porDim = dimensoes.map((d) => {
           const scores = arr
@@ -498,13 +491,9 @@ function Relatorio() {
     );
   }, [filtradas, dimensoes, gesMap]);
 
-  const recorteSigiloInsuficiente =
-    setorSel !== ALL && filtradas.length > 0 && gesAvaliacaoQualitativa(filtradas.length);
-  const temSetorSigilo = modoAgregado
-    ? Boolean(resumoAgregadoSel?.temSetorSigilo)
-    : apuracaoSetores.some((s) => gesAvaliacaoQualitativa(s.n));
-  const temSetorColetivo = apuracaoSetores.some((s) => !gesAvaliacaoQualitativa(s.n));
-  const ocultarTotalRecorte = temSetorSigilo && temSetorColetivo;
+  const recorteSigiloInsuficiente = false;
+  const temSetorSigilo = false;
+  const ocultarTotalRecorte = false;
 
   const empresaNome =
     empresaSel === ALL
@@ -1215,10 +1204,10 @@ function Relatorio() {
       {modoAgregado && (
         <Card className="border-amber-200 bg-amber-50/40 print:hidden">
           <CardContent className="pt-6 text-xs text-amber-900">
-            <strong>Modo agregado gerencial:</strong> registros individuais, cargos e setores com
-            menos de 3 respostas são omitidos no servidor. Selecione uma empresa específica para
-            visualizar a consolidação coletiva (≥ 3 respostas) e baixar o PGR preliminar. A
-            exportação AEP Premium completa permanece restrita ao perfil técnico SST autorizado.
+            <strong>Modo agregado gerencial:</strong> registros individuais e cargos não são
+            exibidos. Cada GES aparece com o próprio resultado, inclusive com 1 ou 2 respostas.
+            Comportamentos ofensivos seguem sem percentual por setor. A exportação AEP Premium
+            completa permanece restrita ao perfil técnico SST autorizado.
           </CardContent>
         </Card>
       )}
@@ -1589,27 +1578,6 @@ function Relatorio() {
                       Apuração por GES / Setores
                     </h2>
                     {apuracaoSetores.map((s) => {
-                      if (gesAvaliacaoQualitativa(s.n)) {
-                        if (!podeVerQualitativoSst) return null;
-                        return (
-                          <div key={s.setor} className="rounded-lg border p-4 bg-muted/30">
-                            <div className="flex items-baseline justify-between mb-1">
-                              <h3 className="font-bold text-primary uppercase tracking-wide text-sm">
-                                {s.setor}
-                              </h3>
-                              <span className="text-xs text-muted-foreground">
-                                &lt; 3 respostas (sigilo)
-                              </span>
-                            </div>
-                            <p className="text-xs text-muted-foreground">
-                              Amostra com menos de 3 respostas válidas. Resultados quantitativos
-                              suprimidos para preservar o sigilo individual; avaliar
-                              qualitativamente em campo (observação da atividade e escuta
-                              protegida).
-                            </p>
-                          </div>
-                        );
-                      }
                       const linhasSetor = dimensoes.map((d) => {
                         const pd = s.porDim.find((x) => x.dimId === d.id);
                         return linhaApuracao(d, pd?.score ?? 0, pd?.nResp ?? 0);
@@ -1622,7 +1590,7 @@ function Relatorio() {
                             </h3>
                             <span className="text-xs text-muted-foreground">{s.n} resposta(s)</span>
                           </div>
-                          <ApuracaoTabelaInner linhas={linhasSetor} />
+                          <ApuracaoTabelaInner linhas={linhasSetor} ocultarOfensivos />
                         </div>
                       );
                     })}
@@ -1790,20 +1758,6 @@ function Relatorio() {
           <ApuracaoTabela titulo="GERAL" linhas={apuracaoGeral} />
         )}
         {apuracaoSetores.map((s) => {
-          if (gesAvaliacaoQualitativa(s.n)) {
-            if (!podeVerQualitativoSst) return null;
-            return (
-              <div key={s.setor} className="mt-4">
-                <h3 className="font-bold text-primary uppercase tracking-wide text-sm">
-                  {s.setor}
-                </h3>
-                <p className="text-xs text-muted-foreground">
-                  &lt; 3 respostas válidas — resultados quantitativos suprimidos por sigilo
-                  (avaliação qualitativa em campo).
-                </p>
-              </div>
-            );
-          }
           const linhasSetor = dimensoes.map((d) => {
             const pd = s.porDim.find((x) => x.dimId === d.id);
             return linhaApuracao(d, pd?.score ?? 0, pd?.nResp ?? 0);
@@ -1813,7 +1767,7 @@ function Relatorio() {
               <h3 className="font-bold text-primary uppercase tracking-wide text-sm mt-4">
                 {s.setor}
               </h3>
-              <ApuracaoTabelaInner linhas={linhasSetor} />
+              <ApuracaoTabelaInner linhas={linhasSetor} ocultarOfensivos />
             </div>
           );
         })}
@@ -1833,7 +1787,13 @@ function ApuracaoTabela({ titulo, linhas }: { titulo: string; linhas: ApuLinha[]
   );
 }
 
-function ApuracaoTabelaInner({ linhas }: { linhas: ApuLinha[] }) {
+function ApuracaoTabelaInner({
+  linhas,
+  ocultarOfensivos = false,
+}: {
+  linhas: ApuLinha[];
+  ocultarOfensivos?: boolean;
+}) {
   if (linhas.every((l) => l.n === 0)) {
     return (
       <p className="text-sm text-muted-foreground py-6 text-center">Sem respostas no recorte.</p>
@@ -1862,9 +1822,10 @@ function ApuracaoTabelaInner({ linhas }: { linhas: ApuLinha[] }) {
           <tbody>
             {linhas.map((l) => {
               const meta = mteParaDimensao(l.dim);
+              const sigilo = ocultarOfensivos && l.dim.id === "ofensivos";
               const c = celulasApuracao(l);
               const crit = criticidadeFromScorePct(l.score);
-              const pctCls = c.semRespostas ? "bg-muted text-muted-foreground" : crit.soft;
+              const pctCls = c.semRespostas || sigilo ? "bg-muted text-muted-foreground" : crit.soft;
               return (
                 <tr key={l.dim.id} className="border-t align-top">
                   <Td className="font-medium">{l.dim.title}</Td>
@@ -1872,11 +1833,11 @@ function ApuracaoTabelaInner({ linhas }: { linhas: ApuLinha[] }) {
                     <span
                       className={`inline-block px-2 py-1 rounded font-bold tabular-nums ${pctCls}`}
                     >
-                      {c.pct}
+                      {sigilo ? "sigilo" : c.pct}
                     </span>
                   </Td>
                   <Td className="text-center">
-                    {c.semRespostas ? (
+                    {sigilo || c.semRespostas ? (
                       <span className="text-xs text-muted-foreground">—</span>
                     ) : c.pendente ? (
                       <span className="text-xs text-muted-foreground">{c.nivel}</span>
@@ -1943,15 +1904,15 @@ function RespostasTab({
     );
   }
 
-  const setoresColetivos = setores.filter((s) => !gesAvaliacaoQualitativa(s.n));
-  const setoresQualitativos = setores.filter((s) => gesAvaliacaoQualitativa(s.n));
+  const setoresColetivos = setores;
+  const setoresQualitativos: typeof setores = [];
 
   return (
     <div className="space-y-4">
       <Card>
         <CardContent className="pt-6 space-y-3">
           <p className="text-xs text-muted-foreground">
-            Exibição agregada por GES/Setor com pelo menos 3 respostas válidas. Registros
+            Exibição agregada por GES/Setor, inclusive com 1 ou 2 respostas. Registros
             individuais e subgrupos por cargo não são listados linha a linha para preservar o
             anonimato.
           </p>
@@ -1998,7 +1959,7 @@ function RespostasTab({
                     >
                       {setores.length === 0 && historicasCount === 0
                         ? "Sem respostas no recorte selecionado."
-                        : "Nenhum GES atingiu o mínimo de 3 respostas no recorte selecionado."}
+                        : "Sem respostas no recorte selecionado."}
                     </TableCell>
                   </TableRow>
                 )}

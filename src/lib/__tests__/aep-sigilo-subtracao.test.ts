@@ -48,19 +48,15 @@ describe("AEP — sigilo contra reconstrução por subtração", () => {
   const ds = montar([...respostas("A", 5, 2), ...respostas("B", 1, 5)]);
   const gesA = ds.setores.find((s) => s.n === 5)!;
 
-  it("os fatores gerais usam só os grupos publicáveis", () => {
-    expect(ds.temGesIsolado).toBe(true);
-    for (const f of ds.fatoresGerais) {
-      const doGes = gesA.fatores.find((x) => x.dim.id === f.dim.id)!;
-      expect(f.scorePct).toBe(doGes.scorePct);
-      expect(f.n).toBe(doGes.n);
-    }
+  it("os fatores gerais incluem o GES com 1 resposta", () => {
+    expect(ds.temGesIsolado).toBe(false);
+    expect(ds.fatoresGerais.find((f) => f.n > 0)!.n).toBe(6);
+    expect(gesA.n).toBe(5);
   });
 
-  it("o grupo isolado não entra no Top 10, nas contagens nem no setor mais crítico", () => {
-    expect(ds.top10.some((f) => /GES 02|— B/.test(f.dim.title))).toBe(false);
-    expect(ds.setorMaisCritico?.n).not.toBe(1);
-    expect(ds.contagemNiveis.Crítico).toBe(0);
+  it("o GES com 1 resposta entra no inventário e pode ser o mais crítico", () => {
+    expect(ds.gesInventario.find((g) => g.n === 1)?.perigos?.length).toBeGreaterThan(0);
+    expect(ds.setorMaisCritico?.n).toBe(1);
   });
 
   it("sem grupo isolado, nada muda", () => {

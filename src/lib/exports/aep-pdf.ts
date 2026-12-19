@@ -183,13 +183,13 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
     };
 
     const paragraph = (text: string, size = 10) => {
-      ensure(20);
       doc.setFontSize(size);
       rgb([40, 40, 40]);
       doc.setFont("helvetica", "normal");
       const lines = doc.splitTextToSize(text, pageW - margin * 2);
+      // A nota inteira fica junta: a última linha não pode sobrar sozinha no topo.
+      ensure(lines.length * (size + 4) + 4);
       lines.forEach((ln: string) => {
-        ensure(size + 4);
         doc.text(ln, margin, y);
         y += size + 4;
       });
@@ -294,7 +294,6 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
       .trim()
       .replace(/Segurnça/gi, "Segurança")
       .replace(/Seguranca/g, "Segurança");
-    const temSigilo = data.gesInventario.some((g) => g.perigos === null);
     const linhasEmpresa: string[][] = [
       ["Razão social", String((e as any)?.razao_social ?? e?.nome ?? data.empresaNome)],
       ["CNPJ", formatarCnpj(e?.cnpj)],
@@ -304,7 +303,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
       ["Versão do questionário", data.versaoQuestionario?.nome ?? "—"],
       [
         "Respostas válidas",
-        temSigilo ? "Omitido (há GES com menos de 3 respostas)" : String(data.totalRespostas),
+        String(data.totalRespostas),
       ],
       ["Responsável técnico", respNome],
       ["Formação / registro", [respForm, respReg].filter(Boolean).join(" — ") || "—"],
@@ -356,8 +355,9 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
         (data.itensForaDoRisco > 0
           ? ` Nesta versão, ${data.itensForaDoRisco} pergunta(s) ficaram fora do cálculo por isso.`
           : ""),
-      'Sigilo (Guia MTE, p. 10): na tabela estatística (seção 03), GES com menos de 3 respostas são somados em "Demais setores agrupados". ' +
-        "No inventário (seção 05) cada GES tem linha própria; quando tem menos de 3 respostas, fica sem nota e é avaliado em campo.",
+      "Questionário anônimo, sem identificação nominal do respondente (Guia MTE). " +
+        "Cada GES é avaliado individualmente, independentemente do número de trabalhadores (NR-01, 1.5.4.3.1, \"c\"). " +
+        "Comportamentos ofensivos permanecem sem percentual por setor; relato de assédio ou violência vai para verificação sigilosa da empresa toda.",
     ]);
 
     // ============== 03. GES E RESULTADO DO QUESTIONÁRIO ==============

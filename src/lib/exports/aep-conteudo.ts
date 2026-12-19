@@ -115,7 +115,7 @@ export function tabelaResultadoQuestionario(
   );
   const funcoesDoGes = (label: string): string => {
     const g = data.gesInventario.find((x) => x.label === label);
-    if (!g || g.n < 3) return "Omitidas por sigilo";
+    if (!g) return "—";
     return suprimirSubgruposFuncoes(g.funcoes).linhasExibicao.join("\n") || "—";
   };
   const linhas = data.estatisticaQuestionario.map((l): LinhaResultadoGes => {
@@ -143,8 +143,8 @@ export function tabelaResultadoQuestionario(
       efetivo,
       respostas: String(l.n),
       valores: colunas.map(([id]) => {
-        // Com relato, o % de ofensivos por GES mostraria de onde ele veio.
-        if (id === "ofensivos" && data.relatoOfensivo) return "sigilo";
+        // O % de ofensivos por GES mostraria de onde veio o relato.
+        if (id === "ofensivos") return "sigilo";
         const d = l.dominios!.find((x) => x.dominio === id);
         return d ? fmtPct(d.criticidade) : "n/a";
       }),
@@ -162,9 +162,7 @@ export const NOTA_TABELA_RESULTADO =
 export function notaTabelaResultado(data: AepDataset): string {
   return (
     NOTA_TABELA_RESULTADO +
-    (data.relatoOfensivo
-      ? " Ofensivos: houve relato no questionário; o percentual por GES não é informado, por sigilo (ver seção 05)."
-      : "")
+    " Ofensivos: o percentual por GES não é informado, por sigilo (ver seção 05)."
   );
 }
 
@@ -239,7 +237,7 @@ export function calcularInventario(
     const recalculado = perigosDoGrupo(g.respostas, dims, ajustesP[g.label]);
     return {
       ...g,
-      perigos: data.relatoOfensivo ? semPerigosOfensivos(recalculado) : recalculado,
+      perigos: semPerigosOfensivos(recalculado),
     };
   });
   const ajustesFeitos = gesInventario.flatMap((g) =>
@@ -255,12 +253,12 @@ export function calcularInventario(
   // sem setor. A nota geral usa só GES com 3+ respostas (protege os pequenos
   // por subtração) e só aparece quando o relato também está nesses GES: senão,
   // "nota 0% e houve relato" apontaria um GES pequeno.
-  const publicaveis = gesInventario.filter((g) => g.perigos).flatMap((g) => g.respostas);
-  const relatosPublicaveis = relatosOfensivos(publicaveis, dims);
+  const respostasEmpresa = gesInventario.flatMap((g) => g.respostas);
+  const relatosEmpresa = relatosOfensivos(respostasEmpresa, dims);
   const linhasRelato = data.relatosOfensivos.map((perigo) => ({
     perigo,
-    nota: relatosPublicaveis.includes(perigo)
-      ? perigosDoGrupo(publicaveis, dims).find((l) => l.perigo === perigo)
+    nota: relatosEmpresa.includes(perigo)
+      ? perigosDoGrupo(respostasEmpresa, dims).find((l) => l.perigo === perigo)
       : undefined,
   }));
   return { gesInventario, ajustesFeitos, linhasRelato };
@@ -384,9 +382,11 @@ export type LinhaPlano = {
 
 const ORDEM_NIVEL: Nivel[] = ["Intolerável", "Substancial", "Moderado"];
 
-/** Seção 06 — só R ≥ 9 (Moderado, Substancial, Intolerável) e relatos sigilosos. */
+/** Seção 06 — só R ≥ 9 (Moderado, Substancial, Intolerável), inclusive no relato sigiloso. */
 export function linhasPlano(inv: InventarioCalculado): LinhaPlano[] {
-  const out: LinhaPlano[] = inv.linhasRelato.map(({ perigo }) => ({
+  const out: LinhaPlano[] = inv.linhasRelato
+    .filter(({ nota }) => nota != null && nota.r >= 9)
+    .map(({ perigo }) => ({
     ges: "Todos os setores (sigilo)",
     perigo,
     medidas:
@@ -403,7 +403,7 @@ export function linhasPlano(inv: InventarioCalculado): LinhaPlano[] {
     nivelTexto: "Relato no questionário",
     nivel: null,
     relato: true,
-  }));
+    }));
   inv.gesInventario
     .flatMap((g) => (g.perigos ?? []).filter((l) => l.plano).map((l) => ({ g, l })))
     .sort(
@@ -440,21 +440,13 @@ export const NOTA_PLANO =
 export const SEM_ACAO_OBRIGATORIA =
   "Nenhum risco com P × S igual ou maior que 9 nesta avaliação: não há ação obrigatória no plano. Manter o monitoramento e reavaliar no ciclo do PGR.";
 
-/** Avisos abaixo do plano: domínios não medidos e GES com menos de 3 respostas. */
-export function avisosPlano(data: AepDataset, inv: InventarioCalculado): string[] {
+/** Avisos abaixo do plano: domínios que a coleta não mediu. */
+export function avisosPlano(data: AepDataset, _inv: InventarioCalculado): string[] {
   const out: string[] = [];
   const naoMedidos = dominiosNaoMedidos(data);
   if (naoMedidos.length) {
     out.push(
       `Lembrete: ${naoMedidos.join(", ")} não foi medido nesta coleta. Verificar esse(s) domínio(s) em campo (observação e conversa com a equipe) e incluir no plano o que for identificado.`,
-    );
-  }
-  const semNota = inv.gesInventario.filter((g) => !g.perigos);
-  if (semNota.length) {
-    out.push(
-      `Avaliar em campo (menos de 3 respostas, sem nota por sigilo): ${semNota
-        .map((g) => formatLabelGes(g.label).replace(/\n/g, " "))
-        .join("; ")}. Observar a atividade e ouvir a equipe toda.`,
     );
   }
   return out;

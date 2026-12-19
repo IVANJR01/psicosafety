@@ -15,7 +15,6 @@ import {
   type SetorRow,
 } from "./empresa-stats";
 import type { DimAggResumo, ResumoGerencialEmpresa } from "./empresa-resumo-server";
-import { gesAvaliacaoQualitativa } from "./exports/aep-data";
 import { dominioDescritivo, motivoSemClassificacao, rotuloSemClassificacao } from "./risco-matriz";
 
 /**
@@ -172,7 +171,7 @@ async function renderPgrPdfDocument(input: PgrRenderInput) {
     yNotaTabela1,
   );
 
-  // POR SETOR (omite setores com < 3 respostas e seus nomes no documento gerencial)
+  // POR SETOR (cada GES na própria linha; ofensivos sem percentual por setor)
   if (setoresVisiveis.length > 0 || temSetorSigilo) {
     doc.addPage();
     doc.setFontSize(14);
@@ -188,7 +187,9 @@ async function renderPgrPdfDocument(input: PgrRenderInput) {
         body: setoresVisiveis.map((s) => [
           s.setor,
           String(s.n),
-          ...s.porDim.map((d) => (d.n > 0 ? `${d.score}%` : "—")),
+          ...s.porDim.map((d) =>
+            d.dimId === "ofensivos" ? "sigilo" : d.n > 0 ? `${d.score}%` : "—",
+          ),
         ]),
         headStyles: { fillColor: [15, 23, 42], textColor: 255, fontSize: 7 },
         bodyStyles: { fontSize: 8 },
@@ -348,14 +349,10 @@ export async function gerarPgrPdf(
       : "Não informado";
 
   const setoresAll = aggregateBySetor(respostas, dimensoes);
-  const setoresSigilosos = setoresAll.filter((s) => gesAvaliacaoQualitativa(s.n));
-  const setoresVisiveis = setoresAll.filter((s) => !gesAvaliacaoQualitativa(s.n));
-  const ocultarTotalCapa = setoresSigilosos.length > 0 && setoresVisiveis.length > 0;
-  const temSetorSigilo = setoresSigilosos.length > 0;
-  const setoresVisiveisSet = new Set(setoresVisiveis.map((s) => s.setor));
-  const respostasPublicaveis = temSetorSigilo
-    ? respostas.filter((r) => setoresVisiveisSet.has(r.setor || "(sem setor)"))
-    : respostas;
+  const setoresVisiveis = setoresAll;
+  const ocultarTotalCapa = false;
+  const temSetorSigilo = false;
+  const respostasPublicaveis = respostas;
   const rawAggs = aggregateDimensions(respostasPublicaveis, dimensoes);
 
   await renderPgrPdfDocument({
@@ -380,6 +377,6 @@ export async function gerarPgrPdf(
       semClassificacaoRotulo: rotuloSemClassificacao(a.dim),
     })),
     setoresVisiveis,
-    temSetorSigilo: setoresSigilosos.length > 0,
+    temSetorSigilo,
   });
 }

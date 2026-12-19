@@ -109,7 +109,7 @@ function Dashboard() {
         />
         <KPI
           icon={<FileText className="h-5 w-5" />}
-          label="Setores coletivos (≥ 3)"
+          label="Setores avaliados"
           value={resumo ? resumo.setoresAvaliadosCount : "—"}
         />
         <KPI
@@ -244,7 +244,14 @@ function Dashboard() {
                           <td className="p-2 text-center text-muted-foreground">{s.n}</td>
                           {s.porDim.map((d) => (
                             <td key={d.dimId} className="p-1 text-center">
-                              {d.n > 0 ? (
+                              {d.dimId === "ofensivos" ? (
+                                <div
+                                  className="rounded px-2 py-1.5 bg-secondary text-muted-foreground"
+                                  title="Comportamentos ofensivos: percentual por setor omitido por sigilo"
+                                >
+                                  sigilo
+                                </div>
+                              ) : d.n > 0 ? (
                                 (() => {
                                   const c = criticidadeFromScorePct(d.score);
                                   return (
@@ -275,8 +282,7 @@ function Dashboard() {
                             colSpan={2 + aggGeral.length}
                             className="p-4 text-center text-xs text-muted-foreground"
                           >
-                            Nenhum setor atingiu o mínimo de 3 respostas válidas para exibição
-                            quantitativa nesta visão gerencial.
+                            Nenhum setor com respostas nesta visão gerencial.
                           </td>
                         </tr>
                       )}

@@ -422,10 +422,10 @@ describe("revisão técnica dez/2026: auditoria de P, sigilo de GES < 3 e supres
       // GES Apoio (< 3 respostas) aparece nas tabelas (Caracterização, Subsídios PGR e Recomendações) em modo qualitativo, sem cargo individual ou contagem/escore
       expect(conteudoCompleto).not.toContain("FuncaoPequenaGes");
       expect(conteudoNormalizado).toContain("Apoio");
-      expect(conteudoNormalizado).toContain("Omitidas por sigilo");
-      expect(conteudoNormalizado).toContain("Sem nota por sigilo (menos de 3 respostas)");
+      expect(conteudoNormalizado).toContain("Função(ões) omitida(s) por sigilo");
+      expect(conteudoNormalizado).not.toContain("Sem nota por sigilo (menos de 3 respostas)");
       expect(conteudoNormalizado).not.toContain("2 respostas — resultado provisório");
-      expect(conteudoNormalizado).not.toContain("20 respondentes");
+      expect(conteudoNormalizado).toContain("Respostas válidas 23");
       expect(conteudoCompleto).not.toContain("(15)");
       expect(conteudoNormalizado).not.toContain("FuncaoSigilosaAlfa (3)");
       expect(conteudoNormalizado).not.toContain("FuncaoUnicaSigilosa (3)");
@@ -437,8 +437,9 @@ describe("revisão técnica dez/2026: auditoria de P, sigilo de GES < 3 e supres
       // Decisão do responsável técnico (dez/2026): o AEP traz classificação
       // P × S PROVISÓRIA (NR-01, 1.5.7.3.2 "i"), marcada para confirmação em campo.
       expect(conteudoNormalizado).toMatch(/P\d × S\d = \d+ [A-ZÁÍÊ]+ \(P provisório\)/);
-      // GES < 3 respostas continua sem P, S ou P×S.
-      expect(conteudoNormalizado).toContain("Avaliar em campo (sigilo)");
+      // GES com 2 respostas também tem P × S.
+      expect(conteudoNormalizado).toContain("GES 03");
+      expect(conteudoNormalizado).not.toContain("Avaliar em campo (sigilo)");
       expect(conteudoNormalizado).not.toContain("Data: ____");
       expect(savedFiles).toHaveLength(1);
     } finally {
@@ -581,12 +582,12 @@ describe("revisão técnica dez/2026: auditoria de P, sigilo de GES < 3 e supres
         "Interno v1 (teste)",
       );
       const textoNorm = textosPdf.join(" ").replace(/\s+/g, " ");
-      expect(textoNorm).toContain("Omitido por sigilo (setores < 3 respostas)");
       expect(textoNorm).toContain("Costura 4");
-      // Em documento gerencial (PGR PDF), setor < 3 não é exposto nominalmente nem em escores
-      expect(textoNorm).not.toContain("Limpeza");
-      expect(textoNorm).not.toContain("Total de respondentes: 5");
-      expect(textoNorm).toContain("avaliação qualitativa em campo");
+      expect(textoNorm).toContain("Limpeza 1");
+      expect(textoNorm).toContain("sigilo");
+      expect(textoNorm).not.toContain("Limpeza 1 0% 0% 100% 75% 100%");
+      expect(textoNorm).toContain("Total de respondentes: 5");
+      expect(textoNorm).not.toContain("Omitido por sigilo (setores < 3 respostas)");
       // Sem P×S definitivo nem prazos automáticos de 30/90/180/1 ano
       // P × S fica no Inventário da AEP; sem textos antigos de "ref. met.".
       expect(textoNorm).toContain("Inventário da AEP, elaborado pelo responsável técnico");
@@ -666,10 +667,8 @@ describe("revisão técnica dez/2026: auditoria de P, sigilo de GES < 3 e supres
     });
 
     const json = JSON.stringify(resumo);
-    // Decisão do responsável técnico (dez/2026): setores < 3 são SOMADOS em
-    // "Demais setores agrupados" (4 respostas), que tem resultado coletivo.
-    // Nenhum cargo individual, nenhuma resposta individual e nenhuma linha
-    // própria de setor < 3 chega ao payload.
+    // Cada setor, inclusive com 1 resposta, chega ao payload gerencial.
+    // Cargo individual e resposta individual continuam fora.
     for (const proibido of [
       "Auxiliar de Serviços Gerais",
       "ConferenteUnico",
@@ -683,16 +682,18 @@ describe("revisão técnica dez/2026: auditoria de P, sigilo de GES < 3 e supres
       expect(json).not.toContain(proibido);
     }
     for (const pequeno of ["Limpeza", "Separação", "Loja", "Administrativo"]) {
-      expect(resumo.setoresColetivos.some((s) => s.setor === pequeno)).toBe(false);
+      expect(resumo.setoresColetivos.some((s) => s.setor === pequeno)).toBe(true);
     }
 
-    // Sem grupo < 3 isolado, o total deixa de ser reconstruível e volta a aparecer.
     expect(resumo.totalRespondentes).toBe(22);
     expect(resumo.ocultarTotalRespondentes).toBe(false);
     expect(resumo.temSetorSigilo).toBe(false);
     expect(resumo.setoresColetivos.map((s) => [s.setor, s.n])).toEqual([
+      ["Administrativo", 1],
       ["Costura", 18],
-      ["Demais setores agrupados (Administrativo, Limpeza, Loja, Separação)", 4],
+      ["Limpeza", 1],
+      ["Loja", 1],
+      ["Separação", 1],
     ]);
     expect(resumo.aggGeral.every((a) => a.n === 22)).toBe(true);
     expect(resumo.aggGeral.every((a) => a.classificacaoOcupacionalConfirmada === false)).toBe(true);
@@ -725,7 +726,8 @@ describe("revisão técnica dez/2026: auditoria de P, sigilo de GES < 3 e supres
       await gerarPgrPdfGerencial(resumo);
       const txt = textosPdf.join(" ").replace(/\s+/g, " ");
       expect(txt).toContain("Costura 18");
-      expect(txt).toContain("Demais setores agrupados");
+      expect(txt).toContain("Limpeza 1");
+      expect(txt).not.toContain("Demais setores agrupados");
       expect(txt).toContain("Inventário da AEP, elaborado pelo responsável técnico");
       expect(txt).not.toMatch(/ref\. met\.|Pendente de avaliação em campo|pendente em campo/);
       expect(txt).not.toMatch(/\b(TOLERÁVEL|MODERADO|SUBSTANCIAL|INTOLERÁVEL)\b/);
@@ -849,7 +851,7 @@ describe("revisão técnica dez/2026: auditoria de P, sigilo de GES < 3 e supres
     expect(payloadConsultorSemTecnico.respostas).toEqual([]);
     expect(payloadConsultorSemTecnico.empresas.map((e) => e.id)).toEqual(["emp-1"]);
     const jsonConsultor = JSON.stringify(payloadConsultorSemTecnico);
-    expect(jsonConsultor).not.toContain("LimpezaSigilosa");
+    expect(jsonConsultor).toContain("LimpezaSigilosa");
     expect(jsonConsultor).not.toContain("AuxiliarUnico");
     expect(jsonConsultor).not.toContain("DiretoriaOutra");
     expect(jsonConsultor).not.toContain("answers");
@@ -867,7 +869,8 @@ describe("revisão técnica dez/2026: auditoria de P, sigilo de GES < 3 e supres
     });
     expect(payloadVisualizador.modo).toBe("agregado_gerencial");
     expect(payloadVisualizador.respostas).toEqual([]);
-    expect(JSON.stringify(payloadVisualizador)).not.toContain("LimpezaSigilosa");
+    expect(JSON.stringify(payloadVisualizador)).toContain("LimpezaSigilosa");
+    expect(JSON.stringify(payloadVisualizador)).not.toContain("AuxiliarUnico");
 
     // 3. Técnico proprietário: recebe modo técnico APENAS da empresa própria (não da `emp-2`)
     const payloadTecnico = montarPayloadPainelAdmin({

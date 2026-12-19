@@ -5,7 +5,7 @@ import {
   type SetorRow,
   type criticidadeFromScorePct,
 } from "./empresa-stats";
-import { gesAvaliacaoQualitativa, periodoDeColeta } from "./exports/aep-data";
+import { periodoDeColeta } from "./exports/aep-data";
 import {
   motivoSemClassificacao,
   rotuloSemClassificacao,
@@ -194,16 +194,10 @@ export function montarResumoGerencialEmpresa(params: {
   const dims = versaoId ? dimensoesDaVersao : [];
   const setoresAll = aggregateBySetor(versaoRespostas, dims);
 
-  const setoresColetivos = setoresAll.filter((s) => !gesAvaliacaoQualitativa(s.n));
-  const temSetorSigilo = setoresAll.some((s) => gesAvaliacaoQualitativa(s.n));
-  const ocultarTotalRespondentes = temSetorSigilo && setoresColetivos.length > 0;
-
-  // Anti-inferência estatística: havendo grupos < 3 suprimidos, as médias gerais e
-  // datas não incluem as respostas desses grupos para impedir reconstrução algébrica.
-  const setoresPublicaveisSet = new Set(setoresColetivos.map((s) => s.setor));
-  const respostasPublicaveis = temSetorSigilo
-    ? versaoRespostas.filter((r) => setoresPublicaveisSet.has(r.setor || "(sem setor)"))
-    : versaoRespostas;
+  const setoresColetivos = setoresAll;
+  const temSetorSigilo = false;
+  const ocultarTotalRespondentes = false;
+  const respostasPublicaveis = versaoRespostas;
 
   const aggs = aggregateDimensions(respostasPublicaveis, dims);
 

@@ -1,8 +1,4 @@
-import {
-  agruparGruposPequenos,
-  ehGrupoAgrupado,
-  ROTULO_DEMAIS_SETORES,
-} from "./agrupamento-sigilo";
+import { ehGrupoAgrupado } from "./agrupamento-sigilo";
 import { dimensionRiskScoreOuNulo, type Dimension } from "./copsoq";
 import { severidadeFromScore, type Severidade } from "./recomendacoes";
 import {
@@ -226,9 +222,8 @@ export function aggregateBySetor(respostas: Resposta[], dimensoes: Dimension[]):
     buckets.get(k)!.push(r);
   });
   const out: SetorRow[] = [];
-  // Setores com menos de 3 respostas são somados em "Demais setores agrupados"
-  // (ver agrupamento-sigilo.ts): todos têm resultado, ninguém é identificado.
-  agruparGruposPequenos(buckets, ROTULO_DEMAIS_SETORES).forEach(({ chave: setor, itens: arr }) => {
+  // Cada setor fica na própria linha, inclusive com 1 ou 2 respostas.
+  [...buckets.entries()].forEach(([setor, arr]) => {
     const porDim = dimensoes.map((d) => {
       const scores = arr
         .map((r) => dimensionRiskScoreOuNulo(d, r.answers))
