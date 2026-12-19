@@ -5,7 +5,6 @@ import {
   agruparGruposPequenos,
   ehGrupoAgrupado,
   ROTULO_DEMAIS_FUNCOES,
-  ROTULO_DEMAIS_SETORES,
 } from "@/lib/agrupamento-sigilo";
 import { useEffect, useMemo, useState } from "react";
 import {
@@ -284,7 +283,6 @@ function Dashboard() {
       colunasRisco,
       sigiloOfensivos,
       (r) => r.setor || "(sem setor)",
-      ROTULO_DEMAIS_SETORES,
     );
   }, [modoAgregado, resumosSel, setorSel, filtradas, dimensoes, colunasRisco, sigiloOfensivos]);
 
@@ -823,7 +821,7 @@ function agregarPor(
   colunas: { id: string; titulo: string }[],
   sigiloOfensivos: boolean,
   pickKey: (r: Resposta) => string,
-  rotuloAgrupados: string,
+  rotuloAgrupados?: string,
 ): LinhaAgregada[] {
   const buckets = new Map<string, Resposta[]>();
   respostas.forEach((r) => {
@@ -832,8 +830,12 @@ function agregarPor(
     buckets.get(k)!.push(r);
   });
   const linhas: LinhaAgregada[] = [];
-  // Grupos com menos de 3 respostas são somados em "Demais … agrupados".
-  agruparGruposPequenos(buckets, rotuloAgrupados).forEach(({ chave, itens: arr }) => {
+  // Setores ficam separados. Funções com menos de 3 respostas ainda se somam
+  // em "Demais funções agrupadas" quando o grupo junto chega a 3.
+  const grupos = rotuloAgrupados
+    ? agruparGruposPequenos(buckets, rotuloAgrupados)
+    : [...buckets.entries()].map(([chave, itens]) => ({ chave, itens }));
+  grupos.forEach(({ chave, itens: arr }) => {
     // Mesmo motor do PDF (seção 03): criticidade por domínio do catálogo.
     const doms = dominiosDoGrupo(arr, dimensoes);
     const porDim = colunas.map(({ id }) => {

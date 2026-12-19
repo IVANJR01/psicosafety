@@ -12,6 +12,7 @@ import {
   textoClassificacaoProvisoria,
 } from "@/lib/exports/aep-data";
 import type { Resposta } from "@/lib/storage";
+import { visaoSecao05 } from "./secao05-pdf";
 
 /* Inventário com todos os fatores e relato de assédio que a média esconde. DADOS FICTÍCIOS. */
 
@@ -56,16 +57,6 @@ function montar(rs: Resposta[]) {
   });
 }
 
-/**
- * Inventário (8 colunas, NR-01 1.5.7.3.2) na visão semântica usada pelos
- * testes: [GES, perigo, fonte/nota, agravos, medidas existentes, P × S].
- */
-const visaoInventario = (body: string[][]) =>
-  body.map((l) => {
-    const [perigo, ...fonte] = String(l[2] ?? "").split("\n");
-    return [l[0], perigo, fonte.join("\n"), l[3], l[5], l[7]];
-  });
-
 async function gerar(ds: ReturnType<typeof montar>, arquivo?: string) {
   const textos: string[] = [];
   const tabelas: Array<{ head: string; body: string[][] }> = [];
@@ -99,8 +90,8 @@ async function gerar(ds: ReturnType<typeof montar>, arquivo?: string) {
   }
   return {
     texto: textos.join(" ").replace(/\s+/g, " "),
-    inventario: visaoInventario(tabelas.find((t) => t.head.includes("(i) P × S"))!.body),
-    inventarioBruto: tabelas.find((t) => t.head.includes("(i) P × S"))!.body,
+    inventario: visaoSecao05(tabelas),
+    inventarioBruto: visaoSecao05(tabelas),
     plano: tabelas.find((t) => t.head.includes("Medidas sugeridas"))!.body,
   };
 }
@@ -127,9 +118,8 @@ describe("inventário e plano trazem todos os fatores do GES", () => {
     // Com relato, o GES não mostra assédio (indicaria o setor do relato)...
     expect(inv).not.toContain(ASSEDIO);
     // ...mas o assédio está no inventário e no plano, na linha da empresa.
-    for (const tabela of [inventario, plano]) {
-      expect(tabela.some((l) => l[1] === ASSEDIO && /Todos os setores/.test(l[0]))).toBe(true);
-    }
+    expect(inventario.some((l) => l[1] === ASSEDIO && /sigilosa/.test(l[0]))).toBe(true);
+    expect(plano.some((l) => l[1] === ASSEDIO && /sigilo/.test(l[0]))).toBe(true);
   });
 
   it("Demandas e Interface viram uma linha só de sobrecarga, com o maior risco", () => {
@@ -156,9 +146,12 @@ describe("relato de comportamento ofensivo", () => {
     ]);
     expect(ds.relatoOfensivo).toBe(true);
     const { inventario, plano } = await gerar(ds);
-    for (const tabela of [inventario, plano]) {
+    for (const [tabela, marca] of [
+      [inventario, /sigilosa/],
+      [plano, /sigilo/],
+    ] as const) {
       // A linha do RELATO é uma só e não diz de onde veio.
-      const linhas = tabela.filter((l) => l[1] === ASSEDIO && /sigilo/.test(l[0]));
+      const linhas = tabela.filter((l) => l[1] === ASSEDIO && marca.test(l[0]));
       expect(linhas).toHaveLength(1);
       expect(linhas[0].join(" ")).not.toMatch(/Costura|Loja|Limpeza|\d+ (pessoa|resposta)/);
     }
@@ -166,7 +159,7 @@ describe("relato de comportamento ofensivo", () => {
     // O relato veio de um GES com menos de 3 respostas (Loja). A nota geral só
     // conta GES com 3+ respostas e daria 0% ao lado de "houve relato": o
     // contraste apontaria o GES pequeno. Por isso sai sem nota e sem P × S.
-    const inv = inventario.find((l) => l[1] === ASSEDIO && /sigilo/.test(l[0]))!;
+    const inv = inventario.find((l) => l[1] === ASSEDIO && /sigilos/.test(l[0]))!;
     expect(inv[2]).not.toMatch(/Nota geral|\d+%/);
     expect(inv[5]).not.toMatch(/P\d × S\d/);
     expect(inv[5]).toContain("VERIFICAÇÃO SIGILOSA");
@@ -220,7 +213,7 @@ describe("domínio sem nenhuma resposta", () => {
     for (const nome of ["Administrativo", "Separação", "Loja", "Limpeza"]) {
       const inv = inventario.filter((l) => l[0].includes(nome));
       expect(inv).toHaveLength(1);
-      expect(inv[0][5]).toBe("Avaliar em campo (sigilo)");
+      expect(inv[0][1]).toBe("Pendente de avaliação em campo (sigilo — n < 3)");
       expect(inv[0].join(" ")).not.toMatch(/P\d × S\d|\d+%/);
       // Sem nota, não há R ≥ 9: fica fora da tabela do plano, listado para avaliação em campo.
       expect(plano.filter((l) => l[0].includes(nome))).toHaveLength(0);

@@ -1,12 +1,13 @@
 import { MIN_RESPOSTAS_REPRESENTATIVAS } from "./exports/aep-data";
 
 /**
- * Grupos (setores, GES, funções) com menos de 3 respostas têm resultado
- * atribuível à pessoa e não podem ser exibidos sozinhos (Guia MTE, p. 10:
- * manter o anonimato). Em vez de omiti-los, somam-se num grupo "Demais …
- * agrupados" quando são 2 ou mais e juntos têm 3 ou mais respostas — assim
- * todos têm resultado sem identificar ninguém (decisão do responsável
- * técnico, dez/2026; mesma regra do AEP).
+ * Funções com menos de 3 respostas têm resultado atribuível à pessoa e não
+ * podem ser exibidas sozinhas (Guia MTE, p. 10: manter o anonimato). Em vez
+ * de omiti-las, somam-se num grupo "Demais funções agrupadas" quando são 2
+ * ou mais e juntas têm 3 ou mais respostas.
+ *
+ * Setores e GES não usam este agrupamento: cada um aparece na própria linha
+ * e, com menos de 3 respostas, o resultado quantitativo fica omitido.
  *
  * Um único grupo pequeno, ou pequenos que somados não chegam a 3, continuam
  * como estão: quem chama segue tratando-os como amostra protegida.

@@ -7,13 +7,12 @@ import { gerarRelatorioAEPpdf } from "@/lib/exports/aep-pdf";
 import { gerarInventarioPgrPdf } from "@/lib/exports/pgr-inventario-pdf";
 import { buildAepDataset, gesMapKey, ROTULO_DEMAIS_SETORES } from "@/lib/exports/aep-data";
 import {
-  AVALIAR_EM_CAMPO_SIGILO,
-  celulasInventario,
+  PENDENTE_CAMPO_SIGILO,
+  blocosInventario,
   celulasPlano,
   avisosPlano,
   calcularInventario,
   indicadoresComplementares,
-  linhasInventario,
   linhasPlano,
   tabelaResultadoQuestionario,
 } from "@/lib/exports/aep-conteudo";
@@ -112,7 +111,7 @@ async function pdf(
   return {
     texto: textos.join(" ").replace(/\s+/g, " "),
     sec03: achar("GES / Setores"),
-    sec05: achar("(i) P × S / Nível"),
+    sec05: tabelas.filter((t) => t.head.includes("P × S / Nível")),
     sec06: tabelas.find((t) => t.head.includes("Medidas sugeridas")),
   };
 }
@@ -140,32 +139,41 @@ describe("tela e PDF mostram as mesmas linhas", async () => {
     expect(ds.relatoOfensivo).toBe(true);
     const col = colunas.findIndex(([id]) => id === "ofensivos");
     expect(linhas.every((l) => l.valores[col] === "sigilo")).toBe(true);
+    expect(linhas.some((l) => l.label.includes(ROTULO_DEMAIS_SETORES))).toBe(false);
+    expect(linhas.filter((l) => l.sigilo).map((l) => l.label)).toEqual([
+      "GES 04 — Administrativo",
+      "GES 05 — Limpeza",
+    ]);
   });
 
-  it("seção 05 (Inventário PGR): mesmas linhas, um GES por linha, < 3 em sigilo", () => {
-    const linhas = linhasInventario(inv);
-    expect(p.sec05.body).toEqual(
-      linhas.map((l) => [
-        l.ges,
-        l.processo,
-        `${l.perigo}\n${l.fonte}`,
+  it("seção 05 (Inventário PGR): mesmos blocos, um setor por faixa, < 3 pendente", () => {
+    const blocos = blocosInventario(inv);
+    const riscos = p.sec05.map((t) => t.body);
+    expect(riscos).toEqual([
+      ...blocos.setores.map((s) =>
+        s.pendente
+          ? [[PENDENTE_CAMPO_SIGILO, "—", "—", "—", "—"]]
+          : s.perigos.map((l) => [
+              l.fonte ? `${l.perigo}\n${l.fonte}` : l.perigo,
+              l.agravos,
+              l.medidas,
+              l.exposicao,
+              l.pxs,
+            ]),
+      ),
+      blocos.relatos.map((l) => [
+        l.fonte ? `${l.perigo}\n${l.fonte}` : l.perigo,
         l.agravos,
-        l.expostos,
         l.medidas,
         l.exposicao,
         l.pxs,
       ]),
-    );
-    // Nunca agrupa GES pequenos numa linha de risco.
-    expect(linhas.some((l) => l.ges.includes(ROTULO_DEMAIS_SETORES))).toBe(false);
-    const sigilo = linhas.filter((l) => l.tipo === "sigilo");
-    expect(sigilo.map((l) => l.ges.replace(/\s+/g, " "))).toEqual([
-      "GES 04 — Administrativo Menos de 3 respostas",
-      "GES 05 — Limpeza Menos de 3 respostas",
     ]);
-    expect(sigilo.every((l) => l.pxs === AVALIAR_EM_CAMPO_SIGILO)).toBe(true);
-    // Com nota: P × S = R, nível real, P provisório e agravo do Guia MTE.
-    for (const l of linhas.filter((x) => x.tipo === "perigo")) {
+    expect(JSON.stringify(blocos)).not.toContain(ROTULO_DEMAIS_SETORES);
+    expect(
+      blocos.setores.filter((s) => s.pendente).map((s) => s.setor.replace(/\s+/g, " ")),
+    ).toEqual(["GES 04 — Administrativo", "GES 05 — Limpeza"]);
+    for (const l of blocos.setores.flatMap((s) => s.perigos)) {
       expect(l.pxs).toMatch(/^P\d × S\d = \d+\n[A-ZÁÉÍÓÚÂÊÔÃÕÇ]+\n\(P provisório\)$/);
       expect(l.agravos).toMatch(/^Transtorno mental/);
     }
@@ -215,9 +223,8 @@ describe("PDF do Inventário PGR (aba Inventário PGR) = seções 05 e 06 da AEP
   const pgr = await pdf(ds, () => gerarInventarioPgrPdf(ds, inv, { salvar: false }));
 
   it("mesmo inventário e mesmo plano, célula por célula", () => {
-    expect(pgr.sec05.head).toEqual(aep.sec05.head);
-    expect(pgr.sec05.body).toEqual(aep.sec05.body);
-    expect(pgr.sec05.body).toEqual(linhasInventario(inv).map(celulasInventario));
+    expect(pgr.sec05.map((t) => t.body)).toEqual(aep.sec05.map((t) => t.body));
+    expect(pgr.sec05.map((t) => t.head)).toEqual(aep.sec05.map((t) => t.head));
     expect(pgr.sec06!.head).toEqual(aep.sec06!.head);
     expect(pgr.sec06!.body).toEqual(aep.sec06!.body);
     expect(pgr.sec06!.body).toEqual(linhasPlano(inv).map(celulasPlano));
@@ -246,7 +253,7 @@ describe("telas sem textos antigos", () => {
     const telas = readFileSync("src/components/admin/AepTelas.tsx", "utf8");
     for (const fn of [
       "tabelaResultadoQuestionario",
-      "linhasInventario",
+      "blocosInventario",
       "linhasPlano",
       "avisosPlano",
       "indicadoresComplementares",
@@ -255,7 +262,7 @@ describe("telas sem textos antigos", () => {
     const pdfSrc = readFileSync("src/lib/exports/aep-pdf.ts", "utf8");
     for (const fn of [
       "tabelaResultadoQuestionario",
-      "linhasInventario",
+      "blocosInventario",
       "linhasPlanoDe",
       "avisosPlano",
       "indicadoresComplementares",

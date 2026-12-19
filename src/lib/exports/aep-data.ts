@@ -326,8 +326,8 @@ export type LinhaSetorAep = {
   fatorPrincipal: LinhaFator | null;
   riscoMaior: ClassRisco | null; // maior risco do setor (null = pendente)
   /**
-   * Preenchido no grupo "Demais setores agrupados": os GES com menos de 3
-   * respostas que foram somados para ter resultado sem identificar ninguém.
+   * Mantido só para datasets antigos. O relatório atual não soma GES pequenos
+   * num grupo "Demais setores agrupados".
    */
   agrupados?: Array<{ ges: string | null; setor: string; label: string }>;
 };
@@ -814,7 +814,7 @@ export function dominiosNaoContemplados(
 /** Abaixo disto o resultado de um GES reflete poucas pessoas. */
 export const MIN_RESPOSTAS_REPRESENTATIVAS = 3;
 
-/** Rótulo do grupo que soma os GES com menos de 3 respostas. */
+  /** Rótulo antigo do grupo que somava os GES com menos de 3 respostas. */
 export const ROTULO_DEMAIS_SETORES = "Demais setores agrupados";
 
 /**
@@ -1365,8 +1365,8 @@ export type AepDataset = {
    */
   gesInventario: GesInventario[];
   /**
-   * Tabela estatística do questionário (seção 03). Aqui, e só aqui, os GES
-   * com menos de 3 respostas são somados em "Demais setores agrupados".
+   * Tabela estatística do questionário (seção 03): uma linha por GES.
+   * GES com menos de 3 respostas fica sem percentual.
    */
   estatisticaQuestionario: LinhaEstatistica[];
   /** Perguntas da versão aplicada que não entram no risco. */
@@ -1624,11 +1624,9 @@ export function buildAepDataset(opts: {
     b.setoresNomes.add(setor);
     b.items.push(r);
   });
-  // GES com menos de 3 respostas têm resultado atribuível à pessoa. Em vez de
-  // omiti-los, somam-se num grupo "Demais setores agrupados" quando são 2 ou
-  // mais e juntos têm 3 ou mais respostas (decisão do responsável técnico,
-  // dez/2026; Guia MTE, p. 10: manter o anonimato). Um único GES pequeno, ou
-  // pequenos que somados não chegam a 3, seguem em avaliação qualitativa.
+  // Cada GES permanece na própria linha. Com menos de 3 respostas o resultado
+  // é atribuível à pessoa: a linha aparece sem nota e segue em avaliação
+  // qualitativa (Guia MTE, p. 10: manter o anonimato).
   type Descritor = { b: Bucket; setorJoin: string; label: string };
   const descritores: Descritor[] = [...buckets.values()].map((b) => {
     const gesFmt = formatGes(b.ges);
@@ -1641,29 +1639,10 @@ export function buildAepDataset(opts: {
       .join(" / ");
     return { b, setorJoin, label: formatSetorLabel(setorJoin, b.ges) };
   });
-  const pequenosPorEmpresa = new Map<string, Descritor[]>();
-  descritores
-    .filter((d) => gesAvaliacaoQualitativa(d.b.items.length))
-    .forEach((d) => {
-      const k = d.b.codigoEmpresa.toLowerCase();
-      pequenosPorEmpresa.set(k, [...(pequenosPorEmpresa.get(k) ?? []), d]);
-    });
-  const agrupaveis = new Set<Descritor>();
-  const gruposDemais: Descritor[][] = [];
-  pequenosPorEmpresa.forEach((lista) => {
-    const total = lista.reduce((n, d) => n + d.b.items.length, 0);
-    if (lista.length >= 2 && !gesAvaliacaoQualitativa(total)) {
-      lista.forEach((d) => agrupaveis.add(d));
-      gruposDemais.push(lista);
-    }
-  });
-
-  // GES pequeno que não teve com quem somar: o resultado dele não pode
-  // entrar nos totais da empresa, senão o total menos os GES publicados
-  // revela o grupo por subtração (Guia MTE, p. 10; Manual GRO/PGR, 17.1.1).
-  const isoladas = descritores.filter(
-    (d) => gesAvaliacaoQualitativa(d.b.items.length) && !agrupaveis.has(d),
-  );
+  // GES pequeno: o resultado dele não pode entrar nos totais da empresa,
+  // senão o total menos os GES publicados revela o grupo por subtração
+  // (Guia MTE, p. 10; Manual GRO/PGR, 17.1.1).
+  const isoladas = descritores.filter((d) => gesAvaliacaoQualitativa(d.b.items.length));
   const foraDoConsolidado = new Set<Resposta>(isoladas.flatMap((d) => d.b.items));
   const respostasConsolidado = respostas.filter((r) => !foraDoConsolidado.has(r));
   const fatoresGerais = calcularFatoresGerais(respostasConsolidado);
@@ -1739,34 +1718,15 @@ export function buildAepDataset(opts: {
   };
   // Quando agrupado por GES, o rótulo traz TODOS os setores cadastrados no
   // GES, mesmo os sem resposta neste ciclo: o GES é avaliado como um todo.
-  descritores
-    .filter((d) => !agrupaveis.has(d))
-    .forEach((d) =>
-      montarLinha(d.b.items, {
-        setor: d.setorJoin,
-        ges: d.b.ges,
-        label: d.label,
-        codigoEmpresa: d.b.codigoEmpresa,
-      }),
-    );
-  gruposDemais.forEach((lista) => {
-    const ordenada = [...lista].sort((a, b2) =>
-      a.label.localeCompare(b2.label, "pt-BR", { numeric: true }),
-    );
-    montarLinha(
-      ordenada.flatMap((d) => d.b.items),
-      {
-        setor: ordenada.map((d) => d.setorJoin).join(" / "),
-        ges: null,
-        label: `${ROTULO_DEMAIS_SETORES}: ${ordenada.map((d) => d.label).join("; ")}`,
-        codigoEmpresa: ordenada[0].b.codigoEmpresa,
-        agrupados: ordenada.map((d) => ({ ges: d.b.ges, setor: d.setorJoin, label: d.label })),
-      },
-    );
-  });
+  descritores.forEach((d) =>
+    montarLinha(d.b.items, {
+      setor: d.setorJoin,
+      ges: d.b.ges,
+      label: d.label,
+      codigoEmpresa: d.b.codigoEmpresa,
+    }),
+  );
   setores.sort((a, b) => {
-    // O grupo "Demais setores agrupados" vai por último.
-    if (!!a.agrupados !== !!b.agrupados) return a.agrupados ? 1 : -1;
     const ga = Number(String(a.ges ?? "").replace(/\D/g, ""));
     const gb = Number(String(b.ges ?? "").replace(/\D/g, ""));
     if (Number.isFinite(ga) && Number.isFinite(gb) && ga !== gb) return ga - gb;
@@ -1913,26 +1873,16 @@ export function buildAepDataset(opts: {
           : perigosDoGrupo(d.b.items, dims),
       respostas: d.b.items,
     }));
-  const estatisticaQuestionario: LinhaEstatistica[] = [
-    ...descritores
-      .filter((d) => !agrupaveis.has(d))
-      .sort((a, b) => ordemGes(a.b.ges) - ordemGes(b.b.ges))
-      .map((d) => ({
-        label: d.label,
-        n: d.b.items.length,
-        dominios: gesAvaliacaoQualitativa(d.b.items.length)
-          ? null
-          : dominiosDoGrupo(d.b.items, dims),
-      })),
-    ...gruposDemais.map((lista) => {
-      const items = lista.flatMap((d) => d.b.items);
-      return {
-        label: `${ROTULO_DEMAIS_SETORES}: ${lista.map((d) => d.label).join("; ")}`,
-        n: items.length,
-        dominios: dominiosDoGrupo(items, dims),
-      };
-    }),
-  ];
+  const estatisticaQuestionario: LinhaEstatistica[] = descritores
+    .slice()
+    .sort((a, b) => ordemGes(a.b.ges) - ordemGes(b.b.ges))
+    .map((d) => ({
+      label: d.label,
+      n: d.b.items.length,
+      dominios: gesAvaliacaoQualitativa(d.b.items.length)
+        ? null
+        : dominiosDoGrupo(d.b.items, dims),
+    }));
 
   const dataset: AepDataset = {
     gesInventario,

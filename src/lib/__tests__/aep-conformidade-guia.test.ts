@@ -197,7 +197,7 @@ describe("PDF do AEP conforme o Guia MTE", () => {
     expect(t).not.toMatch(/SUMÁRIO|INTRODUÇÃO|Anexo I|Manual MTE 2026|Nº Trab\./);
     // Capa sem período nem versão; GES < 3 sem nota.
     expect(t.slice(0, t.indexOf("01 IDENTIFICAÇÃO"))).not.toMatch(/Coleta|Questionário:/);
-    expect(t).toContain("Avaliar em campo (sigilo)");
+    expect(t).toContain("Pendente de avaliação em campo (sigilo — n < 3)");
     // Matriz em ordem crescente de S em cada linha; legenda de S separada.
     expect(t).toContain("P3 — Possível 3 6 9 12 15");
     expect(t).toContain("P2 — Pouco provável 2 4 6 8 10");
@@ -209,7 +209,7 @@ describe("PDF do AEP conforme o Guia MTE", () => {
   });
 });
 
-describe("GES com menos de 3 respostas: grupo 'Demais setores agrupados'", () => {
+describe("GES com menos de 3 respostas: cada GES na própria linha", () => {
   const gesMap = (setores: string[]) =>
     Object.fromEntries(
       setores.map((s, i) => [gesMapKey("FIC", s), String(i + 1).padStart(2, "0")]),
@@ -234,7 +234,7 @@ describe("GES com menos de 3 respostas: grupo 'Demais setores agrupados'", () =>
     });
   };
 
-  it("soma os GES pequenos num grupo com resultado e P × S provisório", () => {
+  it("mantém cada GES pequeno separado e sem agrupamento", () => {
     const ds = montar([
       ["Administrativo", 2],
       ["Costura", 18],
@@ -242,35 +242,45 @@ describe("GES com menos de 3 respostas: grupo 'Demais setores agrupados'", () =>
       ["Loja", 1],
       ["Limpeza", 2],
     ]);
-    expect(ds.setores.map((s) => s.n)).toEqual([18, 7]);
-    const demais = ds.setores[1];
-    expect(demais.label.startsWith(ROTULO_DEMAIS_SETORES)).toBe(true);
-    expect(demais.agrupados?.map((a) => a.setor)).toEqual([
-      "Administrativo",
-      "Separação",
-      "Loja",
-      "Limpeza",
+    expect(ds.setores.map((s) => [s.setor, s.n])).toEqual([
+      ["Administrativo", 2],
+      ["Costura", 18],
+      ["Separação", 2],
+      ["Loja", 1],
+      ["Limpeza", 2],
     ]);
-    expect(classificacaoProvisoria(demais.fatorPrincipal!)).not.toBeNull();
-    // A guarda de agrupamento por GES aceita o grupo (confere os GES que o compõem).
+    expect(ds.setores.some((s) => s.agrupados)).toBe(false);
+    expect(ds.setores.some((s) => s.label.startsWith(ROTULO_DEMAIS_SETORES))).toBe(false);
+    expect(ds.estatisticaQuestionario.map((l) => [l.label, l.n, l.dominios === null])).toEqual([
+      ["GES 01 — Administrativo", 2, true],
+      ["GES 02 — Costura", 18, false],
+      ["GES 03 — Separação", 2, true],
+      ["GES 04 — Loja", 1, true],
+      ["GES 05 — Limpeza", 2, true],
+    ]);
+    // Os GES pequenos ficam fora do consolidado, para não revelar o grupo por subtração.
+    expect(ds.temGesIsolado).toBe(true);
+    expect(ds.fatoresGerais.find((f) => f.n > 0)?.n).toBe(18);
     expect(() => assertAgrupamentoGesAplicado(ds)).not.toThrow();
   });
 
-  it("um único GES pequeno não é agrupado: segue em avaliação qualitativa", () => {
+  it("um único GES pequeno segue em avaliação qualitativa", () => {
     const ds = montar([
       ["Costura", 18],
       ["Loja", 2],
     ]);
     expect(ds.setores.find((s) => s.setor === "Loja")?.n).toBe(2);
     expect(ds.setores.some((s) => s.agrupados)).toBe(false);
+    expect(ds.estatisticaQuestionario.find((l) => l.n === 2)?.dominios).toBeNull();
   });
 
-  it("GES pequenos que somados não chegam a 3 respostas não são agrupados", () => {
+  it("GES pequenos continuam separados mesmo quando somados não chegam a 3", () => {
     const ds = montar([
       ["Costura", 18],
       ["Loja", 1],
       ["Limpeza", 1],
     ]);
+    expect(ds.setores.map((s) => s.setor).sort()).toEqual(["Costura", "Limpeza", "Loja"]);
     expect(ds.setores.some((s) => s.agrupados)).toBe(false);
   });
 });

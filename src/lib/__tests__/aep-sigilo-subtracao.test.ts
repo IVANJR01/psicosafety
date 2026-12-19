@@ -68,4 +68,36 @@ describe("AEP — sigilo contra reconstrução por subtração", () => {
     expect(ok.temGesIsolado).toBe(false);
     expect(ok.fatoresGerais.find((f) => f.n > 0)!.n).toBe(9);
   });
+
+  it("dois GES pequenos ficam separados e os dois saem do consolidado", () => {
+    const dois = buildAepDataset({
+      empresa: null,
+      empresaNome: "Empresa Fictícia",
+      setorFiltro: "",
+      campanhaNome: "",
+      responsavelTecnico: "",
+      respostas: [...respostas("A", 5, 2), ...respostas("B", 1, 5), ...respostas("C", 2, 5)],
+      agruparPorGes: true,
+      gesPorSetor: {
+        [gesMapKey("FIC", "A")]: "01",
+        [gesMapKey("FIC", "B")]: "02",
+        [gesMapKey("FIC", "C")]: "03",
+      },
+      gesCadastrados: [
+        { codigoEmpresa: "FIC", setor: "A", ges: "01" },
+        { codigoEmpresa: "FIC", setor: "B", ges: "02" },
+        { codigoEmpresa: "FIC", setor: "C", ges: "03" },
+      ],
+    });
+    expect(dois.setores.map((s) => [s.setor, s.n])).toEqual([
+      ["A", 5],
+      ["B", 1],
+      ["C", 2],
+    ]);
+    expect(dois.temGesIsolado).toBe(true);
+    expect(dois.fatoresGerais.find((f) => f.n > 0)!.n).toBe(5);
+    expect(dois.estatisticaQuestionario.every((l) => !l.label.includes("Demais setores"))).toBe(
+      true,
+    );
+  });
 });

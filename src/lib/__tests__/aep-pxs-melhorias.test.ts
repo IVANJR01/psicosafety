@@ -18,6 +18,7 @@ import {
   type Perigo,
 } from "@/lib/aep-catalogo";
 import type { Resposta } from "@/lib/storage";
+import { visaoSecao05 } from "./secao05-pdf";
 
 /* Melhorias do núcleo P × S e do PDF da AEP. DADOS FICTÍCIOS. */
 
@@ -84,16 +85,6 @@ function montar(rs: Resposta[]) {
   });
 }
 
-/**
- * Inventário (8 colunas, NR-01 1.5.7.3.2) na visão semântica usada pelos
- * testes: [GES, perigo, fonte/nota, agravos, medidas existentes, P × S].
- */
-const visaoInventario = (body: string[][]) =>
-  body.map((l) => {
-    const [perigo, ...fonte] = String(l[2] ?? "").split("\n");
-    return [l[0], perigo, fonte.join("\n"), l[3], l[5], l[7]];
-  });
-
 async function gerar(ds: ReturnType<typeof montar>, opts: AepPdfOptions = {}) {
   const tabelas: Array<{ head: string; body: string[][] }> = [];
   const orig = pdfLoader.carregarJsPdf;
@@ -120,8 +111,8 @@ async function gerar(ds: ReturnType<typeof montar>, opts: AepPdfOptions = {}) {
   return {
     estatistica: achar("GES / Setores")!,
     estatisticaHead: JSON.parse(tabelas.find((x) => x.head.includes("GES / Setores"))!.head)[0],
-    inventario: visaoInventario(achar("(i) P × S")!),
-    inventarioBruto: achar("(i) P × S")!,
+    inventario: visaoSecao05(tabelas),
+    inventarioBruto: visaoSecao05(tabelas),
     plano: achar("Medidas sugeridas"),
     justificativas: achar("Justificativa do responsável técnico"),
   };
@@ -207,11 +198,12 @@ describe("relato: assédio separado de eventos violentos", () => {
     ]);
     expect(ds.relatosOfensivos).toEqual([VIOLENCIA]);
     const { inventario, plano } = await gerar(ds);
-    for (const tabela of [inventario, plano!]) {
-      const relato = tabela.filter((l) => /Todos os setores/.test(l[0]));
-      expect(relato.map((l) => l[1])).toEqual([VIOLENCIA]);
-      expect(tabela.some((l) => l[1] === ASSEDIO)).toBe(false);
-    }
+    const relatoInv = inventario.filter((l) => /Verificação sigilosa/.test(l[0]));
+    expect(relatoInv.map((l) => l[1])).toEqual([VIOLENCIA]);
+    expect(inventario.some((l) => l[1] === ASSEDIO)).toBe(false);
+    const relatoPlano = plano!.filter((l) => /Todos os setores/.test(l[0]));
+    expect(relatoPlano.map((l) => l[1])).toEqual([VIOLENCIA]);
+    expect(plano!.some((l) => l[1] === ASSEDIO)).toBe(false);
   });
 });
 
@@ -240,7 +232,7 @@ describe("sigilo de comportamentos ofensivos por GES", () => {
 
   it("seção 05: relato vindo de GES com 3+ respostas mostra a nota geral", async () => {
     const { inventario } = await gerar(ds);
-    const linhas = inventario.filter((l) => /Todos os setores/.test(l[0]));
+    const linhas = inventario.filter((l) => /Verificação sigilosa/.test(l[0]));
     expect(linhas.map((l) => l[1])).toEqual([ASSEDIO, VIOLENCIA]);
     for (const l of linhas) {
       expect(l[2]).toMatch(/Nota geral do questionário: \d+(,\d)?%\. Houve relato\./);
@@ -256,7 +248,7 @@ describe("sigilo de comportamentos ofensivos por GES", () => {
     // 8 respondentes no total: o relato vale para a empresa.
     expect(pequeno.relatosOfensivos).toEqual([ASSEDIO]);
     const { inventario } = await gerar(pequeno);
-    const l = inventario.find((x) => /Todos os setores/.test(x[0]))!;
+    const l = inventario.find((x) => /Verificação sigilosa/.test(x[0]))!;
     expect(l[2]).not.toMatch(/Nota geral|0%/);
     expect(l[5]).not.toMatch(/P\d × S\d/);
     expect(l[5]).toContain("VERIFICAÇÃO SIGILOSA");

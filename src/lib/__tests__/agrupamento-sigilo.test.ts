@@ -71,8 +71,8 @@ describe("agruparGruposPequenos (Guia MTE, p. 10: manter o anonimato)", () => {
   });
 });
 
-describe("aggregateBySetor usa o agrupamento (telas e PGR)", () => {
-  it("setores < 3 viram 'Demais setores agrupados', por último", () => {
+describe("aggregateBySetor mantém cada setor na própria linha", () => {
+  it("setores < 3 não são somados em 'Demais setores agrupados'", () => {
     const resp = (setor: string, n: number) =>
       Array.from({ length: n }, (_, i) => {
         const answers: Record<string, number> = {};
@@ -85,8 +85,9 @@ describe("aggregateBySetor usa o agrupamento (telas e PGR)", () => {
     );
     expect(linhas.map((l) => [l.setor, l.n])).toEqual([
       ["Costura", 15],
-      ["Demais setores agrupados (Loja, RH)", 3],
+      ["Loja", 1],
+      ["RH", 2],
     ]);
-    expect(linhas[1].porDim.every((d) => d.n === 3)).toBe(true);
+    expect(linhas.some((l) => l.setor.startsWith("Demais setores agrupados"))).toBe(false);
   });
 });
