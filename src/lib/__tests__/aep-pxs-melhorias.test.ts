@@ -248,7 +248,7 @@ describe("sigilo de comportamentos ofensivos por GES", () => {
     const l = inventario.find((x) => /Verificação sigilosa/.test(x[0]))!;
     expect(l[2]).toMatch(/Nota geral do questionário: \d+(,\d)?%\. Houve relato\./);
     expect(l[0]).not.toMatch(/Costura|Loja/);
-    expect(l[5]).toContain("VERIFICAÇÃO SIGILOSA");
+    expect(l[7]).toContain("VERIFICAÇÃO SIGILOSA");
   });
 
   it("o percentual de ofensivos por GES não é impresso, com ou sem relato", async () => {
@@ -290,7 +290,8 @@ describe("justificativa do P ajustado em campo", () => {
       texto,
     ]);
     const linha = inventario.find((l) => l[1] === "Baixa clareza de papel/função")!;
-    expect(linha[5]).toContain("P ajustado em campo; questionário: P1");
+    expect(linha[5]).toBe("4\najustado em campo");
+    expect(linha[7]).toBe("Moderado");
   });
 });
 

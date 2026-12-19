@@ -276,14 +276,27 @@ export const TITULO_VERIFICACAO_SIGILOSA =
   "Verificação sigilosa — Comportamentos ofensivos (empresa toda)";
 export const SUBTITULO_INVENTARIO = "NR-01, 1.5.7.3.2";
 
+/** Uma vez só, fora das células: o P do questionário ainda não foi confirmado em campo. */
+export const NOTA_P_PROVISORIO =
+  "O P do questionário é provisório até confirmação em campo (NR-01, 1.5.4.4.5.3).";
+
+export const MARCA_P_AJUSTADO = "ajustado em campo";
+
 export type PerigoInventario = {
   perigo: string;
   fonte: string;
   agravos: string;
   medidas: string;
   exposicao: string;
-  pxs: string;
+  /** P de 1 a 5. Nulo quando o relato ainda não tem nota publicável. */
+  p: number | null;
+  /** S de 1 a 5. Nulo quando o relato ainda não tem nota publicável. */
+  s: number | null;
   nivel: Nivel | null;
+  /** P do questionário foi trocado pelo responsável técnico. */
+  ajustado: boolean;
+  /** Texto fora do badge, usado só na verificação sigilosa. */
+  observacao: string;
 };
 
 export type BlocoSetorInventario = {
@@ -311,27 +324,35 @@ function fonteDoQuestionario(l: LinhaPerigo): string {
   return [...porIndicio.entries()].map(([indicio, pct]) => `${indicio} ${fmtPct(pct)}`).join("; ");
 }
 
-function pxsQuestionario(l: LinhaPerigo): string {
-  return (
-    `P${l.p} × S${l.s} = ${l.r}\n${l.nivel.toUpperCase()}` +
-    (l.ajustado
-      ? `\n(P ajustado em campo; questionário: P${l.pQuestionario}; justificativa abaixo)`
-      : "\n(P provisório)")
-  );
-}
-
 function linhaCampo(p: PerigoCampo, setor: AvaliacaoCampoSetor): PerigoInventario {
   const r = p.p * p.s;
-  const nivel = nivelDoRisco(r);
   return {
     perigo: p.perigo,
     fonte: p.fonte.trim(),
     agravos: AGRAVOS[p.perigo],
     medidas: traco(p.medidas || setor.medidas),
     exposicao: traco(p.exposicao || setor.exposicao),
-    pxs: `P${p.p} × S${p.s} = ${r}\n${nivel.toUpperCase()}\n(avaliação de campo)`,
-    nivel,
+    p: p.p,
+    s: p.s,
+    nivel: nivelDoRisco(r),
+    ajustado: false,
+    observacao: "",
   };
+}
+
+export function celulaP(l: Pick<PerigoInventario, "p" | "ajustado">): string {
+  if (l.p == null) return "—";
+  return l.ajustado ? `${l.p}\n${MARCA_P_AJUSTADO}` : String(l.p);
+}
+
+export function celulaS(l: Pick<PerigoInventario, "s">): string {
+  return l.s == null ? "—" : String(l.s);
+}
+
+/** Badge só com o nome do nível. A observação sigilosa fica numa linha à parte. */
+export function celulaNivel(l: Pick<PerigoInventario, "nivel" | "observacao">): string {
+  const nivel = l.nivel ?? (l.observacao ? "" : "—");
+  return [nivel, l.observacao].filter(Boolean).join("\n") || "—";
 }
 
 /** Seção 05 — um bloco por setor; relatos sigilosos ficam fora da lista de setores. */
@@ -370,8 +391,11 @@ export function blocosInventario(
         agravos: l.agravos,
         medidas: traco(extra?.medidas || campo?.medidas),
         exposicao: traco(extra?.exposicao || campo?.exposicao),
-        pxs: pxsQuestionario(l),
+        p: l.p,
+        s: l.s,
         nivel: l.nivel,
+        ajustado: l.ajustado,
+        observacao: "",
       };
     });
     if (campo) {
@@ -395,10 +419,13 @@ export function blocosInventario(
     agravos: AGRAVOS[perigo],
     medidas: "—",
     exposicao: "—",
-    pxs:
-      (nota ? `P${nota.p} × S${nota.s} = ${nota.r}\n${nota.nivel.toUpperCase()}\n` : "Classificar em campo\n") +
-      "VERIFICAÇÃO SIGILOSA do relato",
+    p: nota?.p ?? null,
+    s: nota?.s ?? null,
     nivel: nota?.nivel ?? null,
+    ajustado: false,
+    observacao: nota
+      ? "VERIFICAÇÃO SIGILOSA do relato"
+      : "Classificar em campo\nVERIFICAÇÃO SIGILOSA do relato",
   }));
 
   return { setores, relatos };
@@ -416,8 +443,11 @@ export type LinhaInventario = {
   expostos: string;
   medidas: string;
   exposicao: string;
-  pxs: string;
+  p: number | null;
+  s: number | null;
   nivel: Nivel | null;
+  ajustado: boolean;
+  observacao: string;
   tipo: "perigo" | "sigilo" | "relato";
 };
 
@@ -441,8 +471,11 @@ export function linhasInventario(
         expostos: s.expostos,
         medidas: "—",
         exposicao: "—",
-        pxs: "—",
+        p: null,
+        s: null,
         nivel: null,
+        ajustado: false,
+        observacao: "",
         tipo: "sigilo",
       });
       continue;
@@ -459,8 +492,11 @@ export function linhasInventario(
         expostos: i === 0 ? s.expostos : "",
         medidas: p.medidas,
         exposicao: p.exposicao,
-        pxs: p.pxs,
+        p: p.p,
+        s: p.s,
         nivel: p.nivel,
+        ajustado: p.ajustado,
+        observacao: p.observacao,
         tipo: "perigo",
       });
     });
@@ -477,8 +513,11 @@ export function linhasInventario(
       expostos: "—",
       medidas: r.medidas,
       exposicao: r.exposicao,
-      pxs: r.pxs,
+      p: r.p,
+      s: r.s,
       nivel: r.nivel,
+      ajustado: r.ajustado,
+      observacao: r.observacao,
       tipo: "relato",
     });
   }
@@ -589,11 +628,13 @@ export const CABECALHO_INVENTARIO = [
   "Agravos",
   "Medidas existentes",
   "Exposição",
-  "P × S / Nível",
+  "P",
+  "S",
+  "Nível",
 ] as const;
 
 export function celulasInventario(l: LinhaInventario): string[] {
-  return [l.perigo, l.agravos, l.medidas, l.exposicao, l.pxs];
+  return [l.perigo, l.agravos, l.medidas, l.exposicao, celulaP(l), celulaS(l), celulaNivel(l)];
 }
 
 export const A_DEFINIR_EMPRESA = "A definir com a empresa";

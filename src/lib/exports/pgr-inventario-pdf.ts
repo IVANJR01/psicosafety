@@ -70,7 +70,7 @@ export async function gerarInventarioPgrPdf(
   doc.setFontSize(8.5);
   doc.setTextColor(60, 60, 60);
   const intro = doc.splitTextToSize(
-    `Período da coleta: ${periodo}. Mesmos blocos da seção 05 da AEP. P é provisório até a confirmação em campo pelo responsável técnico.`,
+    `Período da coleta: ${periodo}. Mesmos blocos da seção 05 da AEP.`,
     W - margin * 2,
   );
   doc.text(intro, margin, 104);

@@ -184,8 +184,11 @@ describe("PDF do AEP conforme o Guia MTE", () => {
     ].map((x) => t.indexOf(x));
     expect(secoes.every((i) => i > 0)).toBe(true);
     expect([...secoes].sort((a, b) => a - b)).toEqual(secoes);
-    expect(t).toMatch(/P\d × S\d = \d+/);
-    expect(t).toContain("(P provisório)");
+    expect(t).toContain(
+      "O P do questionário é provisório até confirmação em campo (NR-01, 1.5.4.4.5.3).",
+    );
+    expect(t).not.toContain("(P provisório)");
+    expect(t).toMatch(/\bTolerável\b|\bTrivial\b|\bModerado\b/);
     // Plano com responsável e acompanhamento (NR-01, 1.5.5.2.2).
     expect(t).toContain("Responsável");
     expect(t).toContain("Acompanhamento");
