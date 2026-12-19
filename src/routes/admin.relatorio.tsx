@@ -2,11 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { SkeletonPainel } from "@/components/ui/skeleton";
 import { useDialogo } from "@/components/DialogoProvider";
 import { ordemPtBr } from "@/lib/utils";
-import {
-  agruparGruposPequenos,
-  ehGrupoAgrupado,
-  ROTULO_DEMAIS_SETORES,
-} from "@/lib/agrupamento-sigilo";
+import { ehGrupoAgrupado } from "@/lib/agrupamento-sigilo";
 import { useEffect, useMemo, useState } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
@@ -461,8 +457,7 @@ function Relatorio() {
       bucket.arr.push(r);
       bucket.setores.add(setor);
     });
-    // Por empresa: GES com menos de 3 respostas são somados em "Demais setores
-    // agrupados" (agrupamento-sigilo.ts), com resultado e sem identificar ninguém.
+    // Cada GES permanece em seu próprio grupo.
     const porEmpresa = new Map<string, Map<string, Resposta[]>>();
     buckets.forEach(({ arr, setores, ges }, k) => {
       const emp = k.split("|")[0];
@@ -472,9 +467,9 @@ function Relatorio() {
     });
     const out: LinhaSetor[] = [];
     [...porEmpresa.values()]
-      .flatMap((grupos) => agruparGruposPequenos(grupos, ROTULO_DEMAIS_SETORES))
+      .flatMap((grupos) => [...grupos].map(([chave, itens]) => ({ chave, itens })))
       .forEach(({ chave: setor, itens: arr }) => {
-        const porDim = dimensoes.map((d) => {
+        const porDim = (gesAvaliacaoQualitativa(arr.length) ? [] : dimensoes).map((d) => {
           const scores = arr
             .map((r) => dimensionRiskScoreOuNulo(d, r.answers))
             .filter((v): v is number => v !== null);

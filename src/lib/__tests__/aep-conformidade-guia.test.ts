@@ -234,7 +234,7 @@ describe("GES com menos de 3 respostas: grupo 'Demais setores agrupados'", () =>
     });
   };
 
-  it("soma os GES pequenos num grupo com resultado e P × S provisório", () => {
+  it("mantém cada GES pequeno separado e sem resultado quantitativo", () => {
     const ds = montar([
       ["Administrativo", 2],
       ["Costura", 18],
@@ -242,17 +242,11 @@ describe("GES com menos de 3 respostas: grupo 'Demais setores agrupados'", () =>
       ["Loja", 1],
       ["Limpeza", 2],
     ]);
-    expect(ds.setores.map((s) => s.n)).toEqual([18, 7]);
-    const demais = ds.setores[1];
-    expect(demais.label.startsWith(ROTULO_DEMAIS_SETORES)).toBe(true);
-    expect(demais.agrupados?.map((a) => a.setor)).toEqual([
-      "Administrativo",
-      "Separação",
-      "Loja",
-      "Limpeza",
-    ]);
-    expect(classificacaoProvisoria(demais.fatorPrincipal!)).not.toBeNull();
-    // A guarda de agrupamento por GES aceita o grupo (confere os GES que o compõem).
+    expect(ds.setores.map((s) => s.n)).toEqual([2, 18, 2, 1, 2]);
+    expect(ds.setores.every((s) => !s.agrupados)).toBe(true);
+    expect(ds.estatisticaQuestionario).toHaveLength(5);
+    expect(ds.estatisticaQuestionario.filter((s) => s.n < 3).every((s) => s.dominios === null)).toBe(true);
+    expect(ds.setores.filter((s) => s.n < 3).every((s) => s.fatores.length === 0)).toBe(true);
     expect(() => assertAgrupamentoGesAplicado(ds)).not.toThrow();
   });
 

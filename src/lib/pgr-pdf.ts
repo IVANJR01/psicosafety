@@ -16,6 +16,7 @@ import {
 } from "./empresa-stats";
 import type { DimAggResumo, ResumoGerencialEmpresa } from "./empresa-resumo-server";
 import { gesAvaliacaoQualitativa } from "./exports/aep-data";
+import { relatosOfensivos } from "./aep-calculo";
 import { dominioDescritivo, motivoSemClassificacao, rotuloSemClassificacao } from "./risco-matriz";
 
 /**
@@ -41,6 +42,8 @@ type PgrRenderInput = {
   contagem?: ContagemVersoes | null;
   aggs: DimAggResumo[];
   setoresVisiveis: SetorRow[];
+  setoresSigilosos?: SetorRow[];
+  ocultarOfensivos?: boolean;
   temSetorSigilo: boolean;
 };
 
@@ -55,6 +58,8 @@ async function renderPgrPdfDocument(input: PgrRenderInput) {
     contagem,
     aggs,
     setoresVisiveis,
+    setoresSigilosos,
+    ocultarOfensivos,
     temSetorSigilo,
   } = input;
 
@@ -188,7 +193,9 @@ async function renderPgrPdfDocument(input: PgrRenderInput) {
         body: setoresVisiveis.map((s) => [
           s.setor,
           String(s.n),
-          ...s.porDim.map((d) => (d.n > 0 ? `${d.score}%` : "—")),
+          ...s.porDim.map((d) =>
+            ocultarOfensivos && d.dimId === "ofensivos" ? "sigilo" : d.n > 0 ? `${d.score}%` : "—",
+          ),
         ]),
         headStyles: { fillColor: [15, 23, 42], textColor: 255, fontSize: 7 },
         bodyStyles: { fontSize: 8 },
@@ -223,11 +230,19 @@ async function renderPgrPdfDocument(input: PgrRenderInput) {
       doc.setFont("helvetica", "bold");
       doc.text("Setores / GES protegidos por sigilo (< 3 respostas)", 15, ySecaoSetor);
       doc.setFont("helvetica", "normal");
-      const notaSigilo = doc.splitTextToSize(
-        "Existem setores/GES com menos de 3 respostas válidas no recorte. Seus nomes, quantidades e resultados quantitativos foram omitidos neste documento gerencial para preservar o sigilo individual; o encaminhamento técnico para avaliação qualitativa em campo (observação da atividade e escuta protegida) deve ser conduzido pelo responsável de SST.",
-        pageW - 30,
-      );
-      doc.text(notaSigilo, 15, ySecaoSetor + 5);
+      if (setoresSigilosos?.length) {
+        autoTable(doc, {
+          startY: ySecaoSetor + 4,
+          head: [["Setor", "n", "Situação"]],
+          body: setoresSigilosos.map((s) => [s.setor, String(s.n), "sigilo — avaliar em campo"]),
+          styles: { fontSize: 8 },
+        });
+      } else {
+        const notaSigilo = doc.splitTextToSize(
+          "Existem setores/GES com menos de 3 respostas. Encaminhar para avaliação qualitativa em campo pelo responsável de SST.", pageW - 30,
+        );
+        doc.text(notaSigilo, 15, ySecaoSetor + 5);
+      }
     }
   }
 
@@ -313,6 +328,7 @@ export async function gerarPgrPdfGerencial(resumo: ResumoGerencialEmpresa) {
     contagem: resumo.contagem,
     aggs: resumo.aggGeral,
     setoresVisiveis: resumo.setoresColetivos,
+    ocultarOfensivos: resumo.relatoOfensivo,
     temSetorSigilo: resumo.temSetorSigilo,
   });
 }
@@ -347,7 +363,7 @@ export async function gerarPgrPdf(
         : `${coletaIni} a ${coletaFim}`
       : "Não informado";
 
-  const setoresAll = aggregateBySetor(respostas, dimensoes);
+  const setoresAll = aggregateBySetor(respostas, dimensoes, true);
   const setoresSigilosos = setoresAll.filter((s) => gesAvaliacaoQualitativa(s.n));
   const setoresVisiveis = setoresAll.filter((s) => !gesAvaliacaoQualitativa(s.n));
   const ocultarTotalCapa = setoresSigilosos.length > 0 && setoresVisiveis.length > 0;
@@ -380,6 +396,8 @@ export async function gerarPgrPdf(
       semClassificacaoRotulo: rotuloSemClassificacao(a.dim),
     })),
     setoresVisiveis,
+    setoresSigilosos,
+    ocultarOfensivos: relatosOfensivos(respostas, dimensoes).length > 0,
     temSetorSigilo: setoresSigilosos.length > 0,
   });
 }

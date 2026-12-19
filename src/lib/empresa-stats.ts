@@ -218,7 +218,7 @@ export type SetorRow = {
   porDim: { dimId: string; dimTitle: string; score: number; n: number }[];
 };
 
-export function aggregateBySetor(respostas: Resposta[], dimensoes: Dimension[]): SetorRow[] {
+export function aggregateBySetor(respostas: Resposta[], dimensoes: Dimension[], individuais = false): SetorRow[] {
   const buckets = new Map<string, Resposta[]>();
   respostas.forEach((r) => {
     const k = r.setor || "(sem setor)";
@@ -228,8 +228,11 @@ export function aggregateBySetor(respostas: Resposta[], dimensoes: Dimension[]):
   const out: SetorRow[] = [];
   // Setores com menos de 3 respostas são somados em "Demais setores agrupados"
   // (ver agrupamento-sigilo.ts): todos têm resultado, ninguém é identificado.
-  agruparGruposPequenos(buckets, ROTULO_DEMAIS_SETORES).forEach(({ chave: setor, itens: arr }) => {
-    const porDim = dimensoes.map((d) => {
+  const grupos = individuais
+    ? [...buckets].map(([chave, itens]) => ({ chave, itens }))
+    : agruparGruposPequenos(buckets, ROTULO_DEMAIS_SETORES);
+  grupos.forEach(({ chave: setor, itens: arr }) => {
+    const porDim = (individuais && arr.length < 3 ? [] : dimensoes).map((d) => {
       const scores = arr
         .map((r) => dimensionRiskScoreOuNulo(d, r.answers))
         .filter((v): v is number => v !== null);

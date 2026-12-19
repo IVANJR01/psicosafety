@@ -1,4 +1,5 @@
 import type { Dimension } from "./copsoq";
+import { relatosOfensivos } from "./aep-calculo";
 import {
   aggregateBySetor,
   aggregateDimensions,
@@ -64,6 +65,7 @@ export type ResumoGerencialEmpresa = {
   totalRespondentes: number | null;
   setoresAvaliadosCount: number;
   temSetorSigilo: boolean;
+  relatoOfensivo?: boolean;
   /** `true` quando `aggGeral` foi restrito aos grupos `>= 3` para impedir inferência estatística. */
   escopoGeralRestritoASetoresColetivos: boolean;
   ocultarTotalRespondentes: boolean;
@@ -192,9 +194,13 @@ export function montarResumoGerencialEmpresa(params: {
   }));
 
   const dims = versaoId ? dimensoesDaVersao : [];
-  const setoresAll = aggregateBySetor(versaoRespostas, dims);
+  const setoresAll = aggregateBySetor(versaoRespostas, dims, true);
 
-  const setoresColetivos = setoresAll.filter((s) => !gesAvaliacaoQualitativa(s.n));
+  const relatoOfensivo = relatosOfensivos(versaoRespostas, dims).length > 0;
+  const setoresColetivos = setoresAll.filter((s) => !gesAvaliacaoQualitativa(s.n)).map((s) => ({
+    ...s,
+    porDim: s.porDim.map((d) => relatoOfensivo && d.dimId === "ofensivos" ? { ...d, score: 0, n: 0 } : d),
+  }));
   const temSetorSigilo = setoresAll.some((s) => gesAvaliacaoQualitativa(s.n));
   const ocultarTotalRespondentes = temSetorSigilo && setoresColetivos.length > 0;
 
@@ -224,6 +230,7 @@ export function montarResumoGerencialEmpresa(params: {
     totalRespondentes: temSetorSigilo ? null : versaoRespostas.length,
     setoresAvaliadosCount: temSetorSigilo ? setoresColetivos.length : setoresAll.length,
     temSetorSigilo,
+    relatoOfensivo,
     escopoGeralRestritoASetoresColetivos: temSetorSigilo,
     ocultarTotalRespondentes,
     ultimaResposta,

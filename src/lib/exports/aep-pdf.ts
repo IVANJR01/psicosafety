@@ -356,7 +356,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
         (data.itensForaDoRisco > 0
           ? ` Nesta versão, ${data.itensForaDoRisco} pergunta(s) ficaram fora do cálculo por isso.`
           : ""),
-      'Sigilo (Guia MTE, p. 10): na tabela estatística (seção 03), GES com menos de 3 respostas são somados em "Demais setores agrupados". ' +
+      "Sigilo (Guia MTE, p. 10): GES com menos de 3 respostas são apresentados individualmente, sem nota ou percentual. " +
         "No inventário (seção 05) cada GES tem linha própria; quando tem menos de 3 respostas, fica sem nota e é avaliado em campo.",
     ]);
 

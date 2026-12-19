@@ -264,9 +264,14 @@ function Dashboard() {
             ? res.setoresColetivos
             : res.setoresColetivos.filter((s) => s.setor === setorSel);
         for (const s of setoresFiltrados) {
-          const porDim = s.porDim.map((d) => ({ id: d.dimId, score: d.score }));
-          const media = porDim.length
-            ? Math.round(porDim.reduce((a, b) => a + b.score, 0) / porDim.length)
+          const porDim = s.porDim.map((d) => ({
+            id: d.dimId,
+            score: d.n > 0 ? d.score : null,
+            sigilo: Boolean(res.relatoOfensivo && d.dimId === "ofensivos"),
+          }));
+          const medidos = porDim.map((d) => d.score).filter((v): v is number => v !== null);
+          const media = medidos.length
+            ? Math.round(medidos.reduce((a, b) => a + b, 0) / medidos.length)
             : 0;
           out.push({
             chave: resumosSel.length > 1 ? `${res.empresa.nome} — ${s.setor}` : s.setor,

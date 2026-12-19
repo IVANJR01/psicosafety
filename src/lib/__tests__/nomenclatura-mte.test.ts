@@ -55,7 +55,7 @@ function dataset(dims: Dimension[], respostas: Resposta[]) {
     setorFiltro: "",
     campanhaNome: "",
     responsavelTecnico: "",
-    respostas,
+    respostas: respostas.length === 1 ? [respostas[0], { ...respostas[0], id: "r2" }, { ...respostas[0], id: "r3" }] : respostas,
     agruparPorGes: false,
     dimensoes: dims,
   });

@@ -235,9 +235,8 @@ describe("respostas históricas (sem versão): preservadas, nunca pontuadas", ()
     expect(dataset.versaoQuestionario?.contagem.semVersao).toBe(1);
     expect(dataset.versaoQuestionario?.contagem.outrasVersoes).toBe(1);
     // E Interface segue a estrutura da versão antiga: sem enquadramento.
-    const itf = dataset.setores[0].fatores.find((f) => f.dim.id === "interface")!;
-    expect(itf.n).toBe(2);
-    expect(itf.semEnquadramento).toBe("sem_itens_correspondentes");
+    expect(dataset.setores[0].fatores).toEqual([]);
+    expect(dataset.estatisticaQuestionario[0].dominios).toBeNull();
     expect(descreverContagem(r.contagem, "Versão 2025")).toContain(
       "1 sem versão identificada (histórica, não pontuada)",
     );

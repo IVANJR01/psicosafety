@@ -252,7 +252,7 @@ describe("fator principal do GES em empate de P×S", () => {
         answers[q.id] = q.reverse ? 6 - risco : risco;
       }
     const r = { id: "r", setor: "Limpeza", cargo: "Auxiliar", answers } as unknown as Resposta;
-    const ds = dataset(semDemandas, [r]);
+    const ds = dataset(semDemandas, [r, { ...r, id: "r2" }, { ...r, id: "r3" }]);
     const org = ds.setores[0].fatores.find((f) => f.dim.id === "organizacao")!;
     const itf = ds.setores[0].fatores.find((f) => f.dim.id === "interface")!;
     expect(org.risco.valor).toBe(itf.risco.valor);
@@ -274,18 +274,18 @@ describe("revisão técnica dez/2026: auditoria de P, sigilo de GES < 3 e supres
     expect(gesAvaliacaoQualitativa(18)).toBe(false);
   });
 
-  it("suprimirSubgruposFuncoes aplica supressão primária (<= 3) e secundária complementar", () => {
+  it("lista funções individualmente, sinalizando sigilo abaixo de três", () => {
     const comPequeno = suprimirSubgruposFuncoes([
       { funcao: "Operador(a)", n: 15 },
-      { funcao: "Auxiliar", n: 3 },
+      { funcao: "Auxiliar", n: 2 },
     ]);
     expect(comPequeno.teveSupressao).toBe(true);
-    expect(comPequeno.nomesVisiveis).toEqual(["Operador(a)"]);
+    expect(comPequeno.nomesVisiveis).toEqual(["Operador(a)", "Auxiliar"]);
     expect(comPequeno.linhasExibicao).toEqual([
-      "Operador(a) (qtd. omitida por sigilo)",
-      "Demais funções — omitidas por sigilo",
+      "Operador(a) (15)",
+      "Auxiliar (2) — sigilo — avaliar em campo",
     ]);
-    expect(comPequeno.linhasExibicao.join("\n")).not.toMatch(/Auxiliar|\(15\)|\(3\)/);
+    expect(comPequeno.linhasExibicao.join("\n")).not.toContain("Demais funções");
 
     const semPequenos = suprimirSubgruposFuncoes([
       { funcao: "Costureira", n: 10 },
@@ -299,12 +299,11 @@ describe("revisão técnica dez/2026: auditoria de P, sigilo de GES < 3 e supres
     expect(suprimirSubgruposFuncoes([{ funcao: "Costureira", n: 18 }]).linhasExibicao).toEqual([
       "Costureira (18)",
     ]);
-    for (const n of [1, 2, 3]) {
+    for (const n of [1, 2]) {
       const r = suprimirSubgruposFuncoes([{ funcao: "Auxiliar", n }]);
       expect(r.teveSupressao).toBe(true);
-      expect(r.nomesVisiveis).toEqual([]);
-      expect(r.linhasExibicao).toEqual(["Função(ões) omitida(s) por sigilo"]);
-      expect(r.linhasExibicao.join("\n")).not.toMatch(new RegExp(`Auxiliar|\\(${n}\\)`));
+      expect(r.nomesVisiveis).toEqual(["Auxiliar"]);
+      expect(r.linhasExibicao).toEqual([`Auxiliar (${n}) — sigilo — avaliar em campo`]);
     }
 
     // Duas funções suprimidas com 3 respostas cada (total reunido = 6 > 3)
@@ -314,18 +313,18 @@ describe("revisão técnica dez/2026: auditoria de P, sigilo de GES < 3 e supres
       { funcao: "Apoio", n: 3 },
     ]);
     expect(duasPequenasComMaior.linhasExibicao).toEqual([
-      "Operador(a) (qtd. omitida por sigilo)",
-      "Demais funções — omitidas por sigilo",
+      "Operador(a) (15)",
+      "Auxiliar (3)",
+      "Apoio (3)",
     ]);
-    expect(duasPequenasComMaior.linhasExibicao.join("\n")).not.toMatch(/Auxiliar|Apoio|<= 3|até 3/);
+    expect(duasPequenasComMaior.linhasExibicao.join("\n")).not.toContain("Demais funções");
 
     const apenasDuasPequenas = suprimirSubgruposFuncoes([
       { funcao: "Auxiliar", n: 3 },
       { funcao: "Apoio", n: 3 },
     ]);
-    expect(apenasDuasPequenas.nomesVisiveis).toEqual([]);
-    expect(apenasDuasPequenas.linhasExibicao).toEqual(["Função(ões) omitida(s) por sigilo"]);
-    expect(apenasDuasPequenas.linhasExibicao.join("\n")).not.toMatch(/Auxiliar|Apoio|<= 3|até 3/);
+    expect(apenasDuasPequenas.nomesVisiveis).toEqual(["Auxiliar", "Apoio"]);
+    expect(apenasDuasPequenas.linhasExibicao).toEqual(["Auxiliar (3)", "Apoio (3)"]);
 
     // Consolida nomes iguais antes de aplicar o limite
     const consolidado = suprimirSubgruposFuncoes([
@@ -417,21 +416,20 @@ describe("revisão técnica dez/2026: auditoria de P, sigilo de GES < 3 e supres
       const conteudoCompleto = textosPdf.join("\n");
       const conteudoNormalizado = conteudoCompleto.replace(/\s+/g, " ");
       expect(conteudoCompleto).toContain("OperadorPrincipal");
-      expect(conteudoCompleto).not.toContain("FuncaoSigilosaAlfa");
-      expect(conteudoCompleto).not.toContain("FuncaoUnicaSigilosa");
+      expect(conteudoCompleto).toContain("FuncaoSigilosaAlfa");
+      expect(conteudoCompleto).toContain("FuncaoUnicaSigilosa");
       // GES Apoio (< 3 respostas) aparece nas tabelas (Caracterização, Subsídios PGR e Recomendações) em modo qualitativo, sem cargo individual ou contagem/escore
-      expect(conteudoCompleto).not.toContain("FuncaoPequenaGes");
+      expect(conteudoCompleto).toContain("FuncaoPequenaGes");
       expect(conteudoNormalizado).toContain("Apoio");
-      expect(conteudoNormalizado).toContain("Omitidas por sigilo");
+      expect(conteudoNormalizado).toContain("sigilo — avaliar em campo");
       expect(conteudoNormalizado).toContain("Sem nota por sigilo (menos de 3 respostas)");
       expect(conteudoNormalizado).not.toContain("2 respostas — resultado provisório");
       expect(conteudoNormalizado).not.toContain("20 respondentes");
-      expect(conteudoCompleto).not.toContain("(15)");
-      expect(conteudoNormalizado).not.toContain("FuncaoSigilosaAlfa (3)");
-      expect(conteudoNormalizado).not.toContain("FuncaoUnicaSigilosa (3)");
-      expect(conteudoNormalizado).toContain("Demais funções — omitidas por sigilo");
+      expect(conteudoNormalizado).toContain("FuncaoSigilosaAlfa (3)");
+      expect(conteudoNormalizado).toContain("FuncaoUnicaSigilosa (3)");
+      expect(conteudoNormalizado).not.toContain("Demais funções — omitidas por sigilo");
       expect(conteudoNormalizado).toContain(
-        "Funções e quantidades com até 3 respostas são omitidas por sigilo.",
+        "Grupos com menos de 3 respostas ficam sem nota por sigilo.",
       );
       expect(conteudoNormalizado).toContain('[Informar controles ou "Nenhuma"]');
       // Decisão do responsável técnico (dez/2026): o AEP traz classificação
@@ -574,6 +572,7 @@ describe("revisão técnica dez/2026: auditoria de P, sigilo de GES < 3 e supres
           versaoId: "v1",
         }),
       ];
+      respostasPgr[0].answers.of1 = 5;
       await gerarPgrPdf(
         { id: "e1", nome: "Empresa Teste", codigo: "EMP" } as never,
         respostasPgr,
@@ -583,10 +582,11 @@ describe("revisão técnica dez/2026: auditoria de P, sigilo de GES < 3 e supres
       const textoNorm = textosPdf.join(" ").replace(/\s+/g, " ");
       expect(textoNorm).toContain("Omitido por sigilo (setores < 3 respostas)");
       expect(textoNorm).toContain("Costura 4");
+      expect(textoNorm).toMatch(/Costura 4 .*?sigilo/);
       // Em documento gerencial (PGR PDF), setor < 3 não é exposto nominalmente nem em escores
-      expect(textoNorm).not.toContain("Limpeza");
+      expect(textoNorm).toContain("Limpeza 1 sigilo — avaliar em campo");
       expect(textoNorm).not.toContain("Total de respondentes: 5");
-      expect(textoNorm).toContain("avaliação qualitativa em campo");
+      expect(textoNorm).toContain("sigilo — avaliar em campo");
       // Sem P×S definitivo nem prazos automáticos de 30/90/180/1 ano
       // P × S fica no Inventário da AEP; sem textos antigos de "ref. met.".
       expect(textoNorm).toContain("Inventário da AEP, elaborado pelo responsável técnico");
@@ -687,14 +687,11 @@ describe("revisão técnica dez/2026: auditoria de P, sigilo de GES < 3 e supres
     }
 
     // Sem grupo < 3 isolado, o total deixa de ser reconstruível e volta a aparecer.
-    expect(resumo.totalRespondentes).toBe(22);
-    expect(resumo.ocultarTotalRespondentes).toBe(false);
-    expect(resumo.temSetorSigilo).toBe(false);
-    expect(resumo.setoresColetivos.map((s) => [s.setor, s.n])).toEqual([
-      ["Costura", 18],
-      ["Demais setores agrupados (Administrativo, Limpeza, Loja, Separação)", 4],
-    ]);
-    expect(resumo.aggGeral.every((a) => a.n === 22)).toBe(true);
+    expect(resumo.totalRespondentes).toBeNull();
+    expect(resumo.ocultarTotalRespondentes).toBe(true);
+    expect(resumo.temSetorSigilo).toBe(true);
+    expect(resumo.setoresColetivos.map((s) => [s.setor, s.n])).toEqual([["Costura", 18]]);
+    expect(resumo.aggGeral.every((a) => a.n === 18)).toBe(true);
     expect(resumo.aggGeral.every((a) => a.classificacaoOcupacionalConfirmada === false)).toBe(true);
     // O modo gerencial recebe o texto das perguntas (sem respostas) para
     // enquadrar Interface igual ao modo técnico.
@@ -725,7 +722,7 @@ describe("revisão técnica dez/2026: auditoria de P, sigilo de GES < 3 e supres
       await gerarPgrPdfGerencial(resumo);
       const txt = textosPdf.join(" ").replace(/\s+/g, " ");
       expect(txt).toContain("Costura 18");
-      expect(txt).toContain("Demais setores agrupados");
+      expect(txt).not.toContain("Demais setores agrupados");
       expect(txt).toContain("Inventário da AEP, elaborado pelo responsável técnico");
       expect(txt).not.toMatch(/ref\. met\.|Pendente de avaliação em campo|pendente em campo/);
       expect(txt).not.toMatch(/\b(TOLERÁVEL|MODERADO|SUBSTANCIAL|INTOLERÁVEL)\b/);

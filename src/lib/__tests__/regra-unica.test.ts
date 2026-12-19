@@ -177,7 +177,7 @@ describe("bordas da revisão técnica do PR #52", () => {
       setorFiltro: "",
       campanhaNome: "",
       responsavelTecnico: "",
-      respostas: [r],
+      respostas: [r, { ...r, id: "r2" }, { ...r, id: "r3" }],
       agruparPorGes: false,
       dimensoes: [desconhecido] as unknown as typeof DIMENSIONS,
     });

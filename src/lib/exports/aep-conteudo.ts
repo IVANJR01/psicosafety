@@ -115,7 +115,7 @@ export function tabelaResultadoQuestionario(
   );
   const funcoesDoGes = (label: string): string => {
     const g = data.gesInventario.find((x) => x.label === label);
-    if (!g || g.n < 3) return "Omitidas por sigilo";
+    if (!g) return "—";
     return suprimirSubgruposFuncoes(g.funcoes).linhasExibicao.join("\n") || "—";
   };
   const linhas = data.estatisticaQuestionario.map((l): LinhaResultadoGes => {
@@ -127,11 +127,11 @@ export function tabelaResultadoQuestionario(
     if (!l.dominios) {
       return {
         label: l.label,
-        rotulo: formatLabelGes(l.label),
-        funcoes: "Omitidas por sigilo",
+        rotulo: `${formatLabelGes(l.label)}\nsigilo — avaliar em campo`,
+        funcoes: funcoesDoGes(l.label),
         efetivo,
-        respostas: "< 3",
-        valores: colunas.map(() => "sigilo"),
+        respostas: String(l.n),
+        valores: colunas.map(([id]) => id === "ofensivos" && data.relatoOfensivo ? "sigilo" : "—"),
         sigilo: true,
         agrupado,
       };
@@ -157,7 +157,7 @@ export function tabelaResultadoQuestionario(
 
 export const NOTA_TABELA_RESULTADO =
   "Valores = criticidade média do domínio (0% = sem risco percebido; 100% = máximo). " +
-  "n/a = domínio não medido nesta versão. Funções e quantidades com até 3 respostas são omitidas por sigilo.";
+  "n/a = domínio não medido nesta versão. Grupos com menos de 3 respostas ficam sem nota por sigilo.";
 
 export function notaTabelaResultado(data: AepDataset): string {
   return (
