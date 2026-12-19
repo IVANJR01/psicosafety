@@ -12,6 +12,7 @@ import {
 import {
   ESCALA_SEVERIDADE,
   dimensaoCanonica,
+  dominioDescritivo,
   probFromScorePct,
   severidadeDaDimensao,
   type Nivel,
@@ -260,8 +261,14 @@ export type LinhaFator = {
   scorePct: number; // % geral de criticidade
   prob: number; // 1..5
   sev: number; // 1..5 (0 quando pendente)
-  /** Domínio não mapeado: sem S, sem classificação P×S (avaliação técnica pendente). */
+  /**
+   * Sem enquadramento em um dos 13 fatores do Guia (Saúde e bem-estar,
+   * domínio não mapeado ou Interface sem itens correspondentes): fica fora do
+   * inventário, do plano, do ranking e das contagens.
+   */
   pendente: boolean;
+  /** Motivo de não haver enquadramento; `null` quando enquadrado. */
+  semEnquadramento: MotivoSemEnquadramento | null;
   risco: ClassRisco;
   classifPsico: NivelRisco; // classificação psicossocial pelo percentual (independe da matriz P×S)
   n: number; // respondentes
@@ -611,33 +618,19 @@ export const MTE_MAPA: MteFator[] = [
 ];
 
 /**
- * Domínio do COPSOQBR » perigo do Guia.
+ * Domínio do questionário » perigo do Guia MTE.
  *
- * SAÚDE E BEM-ESTAR NÃO ENTRA AQUI, DE PROPÓSITO.
+ * A relação de 13 fatores (MTE_MAPA) é a listagem EXEMPLIFICATIVA do Guia; o
+ * sistema a adota como catálogo de enquadramento, sem afirmar que ela esgota
+ * os riscos psicossociais. Só entra no inventário o domínio com
+ * correspondência técnica a um desses fatores; nomes e consequências são
+ * literais. Nada fora da lista vai para a coluna Perigo.
  *
- * Esse domínio mede DESFECHO — estresse, esgotamento, sono ruim. É sinal de
- * que alguém está adoecendo, não a condição de trabalho que causa o
- * adoecimento, e o Guia não tem perigo correspondente. Já foi mapeado para
- * "sobrecarga" (afirmando uma causa que ninguém apurou) e para um
- * "Sofrimento psíquico relacionado ao trabalho" que não existe no Guia. As
- * duas saídas inventavam. Resultado elevado aqui manda IR A CAMPO descobrir
- * qual perigo o produz — é o que `INDICADOR_COMPLEMENTAR` diz na linha.
+ * Saúde e bem-estar NÃO entra: mede desfecho (estresse, esgotamento, sono),
+ * não condição de trabalho. É resultado descritivo do questionário (seção 06)
+ * e não gera linha de inventário nem de plano (decisão do responsável técnico,
+ * que substitui a classificação provisória P × S4 adotada antes).
  */
-//
-// A pedido do usuário, a linha é CLASSIFICADA (P pelo percentual × S = 4 da
-// dimensão) como as demais — nenhuma linha do inventário fica sem avaliação —,
-// e o texto diz que a causa (o perigo de origem) ainda precisa ser confirmada.
-// "Transtorno mental" é a consequência que o próprio Guia associa aos perigos
-// psicossociais.
-export const INDICADOR_COMPLEMENTAR: MteFator = {
-  dominio: "Saúde e Bem-estar",
-  agente:
-    "Indicador de saúde do questionário: estresse, esgotamento emocional, sono prejudicado e percepção de saúde",
-  perigo:
-    "Indicador complementar (não é perigo do Guia MTE) — perigo de origem a confirmar em campo",
-  consequencia: "Transtorno mental",
-};
-
 // Para domínios amplos o índice principal é o primeiro da lista.
 export const MTE_POR_DIM: Record<string, MteFator[]> = {
   demandas: [MTE_MAPA[9], MTE_MAPA[8]],
@@ -649,20 +642,87 @@ export const MTE_POR_DIM: Record<string, MteFator[]> = {
   // O agente declara que o enquadramento é interpretação técnica (auditoria
   // técnica do AEP M G Holanda): o domínio mede interferência do trabalho na
   // vida pessoal; o perigo continua sendo o nome literal do Guia.
-  interface: [
-    {
-      ...MTE_MAPA[9],
-      agente:
-        "Interferência do trabalho na vida pessoal (enquadramento técnico: associada a sobrecarga)",
-    },
-  ],
-  saude: [INDICADOR_COMPLEMENTAR],
+  // Interface trabalho-indivíduo → sobrecarga SÓ quando o instrumento tem
+  // itens de interferência do trabalho na vida pessoal (ver
+  // itensInterfaceCorrespondentes). O agente é o texto aprovado pelo
+  // responsável técnico.
+  interface: [{ ...MTE_MAPA[9], agente: "Interferência do trabalho na vida pessoal" }],
   ofensivos: [MTE_MAPA[0], MTE_MAPA[7]],
   segurança: [MTE_MAPA[11]],
   seguranca: [MTE_MAPA[11]],
   reconhecimento: [MTE_MAPA[3], MTE_MAPA[6]],
   justica: [MTE_MAPA[6]],
 };
+/**
+ * Itens que sustentam o enquadramento de Interface trabalho-indivíduo em
+ * "Excesso de demandas no trabalho (sobrecarga)": interferência do trabalho
+ * na vida pessoal / invasão do tempo pessoal, identificados pelo TEXTO
+ * aprovado (no questionário padrão, os itens i2 e i3).
+ * O i1 ("Quão satisfeito você está com o seu trabalho…") mede satisfação
+ * geral e NÃO sustenta o enquadramento. Instrumento próprio com outros itens:
+ * acrescentar aqui o código ou o texto só depois de conferido pelo
+ * responsável técnico.
+ */
+export const ITENS_INTERFACE_SOBRECARGA: ReadonlyArray<{ codigo: string; texto: string }> = [
+  {
+    codigo: "i2",
+    texto: "Você sente que o trabalho consome energia que faria falta para a vida pessoal?",
+  },
+  {
+    codigo: "i3",
+    texto: "Você sente que o trabalho exige tempo que faria falta para a vida pessoal?",
+  },
+];
+
+const normTexto = (t: string) =>
+  (t || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
+
+/**
+ * Itens do domínio que correspondem à interferência do trabalho na vida
+ * pessoal. Decide o TEXTO da pergunta, não o código: questionários próprios e
+ * versões editáveis podem reaproveitar "i2"/"i3" com outro conteúdo, e o
+ * código sozinho não comprova o que foi perguntado. O código serve só de
+ * referência ao questionário padrão.
+ */
+export function itensInterfaceCorrespondentes(dim: {
+  questions: ReadonlyArray<{ id: string; text: string }>;
+}) {
+  const textos = new Set(ITENS_INTERFACE_SOBRECARGA.map((i) => normTexto(i.texto)));
+  return dim.questions.filter((q) => textos.has(normTexto(q.text)));
+}
+
+export type MotivoSemEnquadramento = "descritivo" | "nao_mapeado" | "sem_itens_correspondentes";
+
+/**
+ * Enquadramento do domínio em um dos 13 fatores, ou o motivo de não haver.
+ * Regra única do inventário e do plano: sem enquadramento, sem linha.
+ */
+export function enquadramentoDaDimensao(dim: {
+  id: string;
+  questions: ReadonlyArray<{ id: string; text: string }>;
+}): { fator: MteFator } | { motivo: MotivoSemEnquadramento } {
+  if (dominioDescritivo(dim.id)) return { motivo: "descritivo" };
+  const c = dimensaoCanonica(dim.id);
+  const arr = c ? (MTE_POR_DIM[c] ?? []) : [];
+  if (!arr.length) return { motivo: "nao_mapeado" };
+  if (c === "interface" && itensInterfaceCorrespondentes(dim).length === 0)
+    return { motivo: "sem_itens_correspondentes" };
+  return { fator: arr[0] };
+}
+
+/** Saúde e bem-estar nas telas: resultado descritivo, sem perigo. */
+export const MTE_DESCRITIVO = (dimId: string): MteFator => ({
+  dominio: dimId,
+  agente: "Indicador descritivo do questionário (não é perigo ocupacional)",
+  perigo: "—",
+  consequencia: "—",
+});
+
 /** Perigo e consequência de domínio não mapeado: nada é atribuído por dedução. */
 export const MTE_NAO_MAPEADO = (dimId: string): MteFator => ({
   dominio: dimId,
@@ -675,6 +735,7 @@ export const MTE_NAO_MAPEADO = (dimId: string): MteFator => ({
 // `dimensaoCanonica`, a mesma regra da severidade: perigo e S nunca divergem
 // sobre o que é um domínio mapeado.
 export function mteParaDim(dimId: string, _nivel?: NivelRisco): MteFator {
+  if (dominioDescritivo(dimId)) return MTE_DESCRITIVO(dimId);
   const c = dimensaoCanonica(dimId);
   const arr = c ? (MTE_POR_DIM[c] ?? []) : [];
   return arr.length > 0 ? arr[0] : MTE_NAO_MAPEADO(dimId);
@@ -757,15 +818,6 @@ export const NOTA_SEPARACAO_P_S =
  * consequências psicológicas. Equiparar DORT a um nível dessa escala seria
  * presumir uma correspondência que a escala não demonstra.
  */
-/**
- * Caráter provisório da classificação de Saúde e bem-estar (decisão do
- * responsável, Opção A): a linha é classificada para priorizar a
- * investigação, não como conclusão. Texto definido pelo usuário — não editar
- * sem nova decisão metodológica.
- */
-export const NOTA_SAUDE_PROVISORIA =
-  "Caráter provisório da classificação de Saúde e bem-estar: A classificação P×S deste indicador possui caráter provisório e orientador, sendo utilizada para sinalizar situações que demandam atenção e priorizar a investigação técnica. O resultado representa uma evidência complementar obtida por meio do questionário, não constituindo, isoladamente, identificação definitiva do perigo ocupacional, diagnóstico clínico ou comprovação de adoecimento relacionado ao trabalho. O perigo de origem deverá ser investigado e confirmado em campo, ocasião em que a classificação de risco deverá ser reavaliada conforme as condições reais de exposição e os controles existentes.";
-
 export const NOTA_DORT =
   "DORT (consequência física) não é classificada na escala de severidade deste método, que descreve consequências psicológicas: a S da linha é dada pelo transtorno mental. O potencial de DORT deve ser avaliado na análise ergonômica (NR-17) e lançado no inventário de riscos ergonômicos do PGR, com critério de severidade próprio.";
 
@@ -807,12 +859,6 @@ const JUSTIFICATIVA_SEVERIDADE: Record<string, { justificativa: string; criterio
       criterioRevisao:
         "S4 vale enquanto o enquadramento em sobrecarga for confirmado em campo; se o perigo de origem for outro, adotar o nível da consequência potencial desse perigo.",
     },
-    saude: {
-      justificativa:
-        "Indicador complementar de efeitos à saúde, não perigo ocupacional nem diagnóstico. S4 é o nível do desfecho que o indicador sinaliza (transtornos psicológicos) e serve só para classificar a linha; não comprova transtorno mental no grupo.",
-      criterioRevisao:
-        "Confirmar em campo o perigo de origem e classificar a linha pela consequência potencial desse perigo. Intensidade dos sintomas relatados altera P, não S.",
-    },
     ofensivos: {
       justificativa: `O Guia MTE associa assédio e eventos violentos ou traumáticos a ${T4}. S4 é a referência.`,
       criterioRevisao:
@@ -843,28 +889,32 @@ const JUSTIFICATIVA_PENDENTE = {
 export function fundamentacaoSeveridade(
   dims: ReadonlyArray<{ id: string; title: string }>,
 ): FundamentacaoSeveridade[] {
-  return dims.map((d) => {
-    const mte = mteParaDim(d.id);
-    const severidade = severidadeDaDimensao(d.id);
-    const canonica = dimensaoCanonica(d.id);
-    const just =
-      severidade === null || !canonica
-        ? JUSTIFICATIVA_PENDENTE
-        : (JUSTIFICATIVA_SEVERIDADE[canonica] ?? JUSTIFICATIVA_MAPEADO);
-    return {
-      dominio: d.title,
-      canonico: canonica,
-      perigo: mte.perigo,
-      consequencia: mte.consequencia,
-      severidade,
-      nivelEscala:
-        severidade === null
-          ? "Avaliação técnica pendente"
-          : `${severidade} — ${ESCALA_SEVERIDADE[severidade]}`,
-      ...just,
-      ...(/dort/i.test(mte.consequencia) ? { tratamentoDort: NOTA_DORT } : {}),
-    };
-  });
+  // Só domínios enquadráveis em um dos 13 fatores: o anexo fundamenta a S de
+  // perigos; Saúde e bem-estar e domínio não mapeado não são perigos.
+  return dims
+    .filter((d) => severidadeDaDimensao(d.id) !== null)
+    .map((d) => {
+      const mte = mteParaDim(d.id);
+      const severidade = severidadeDaDimensao(d.id);
+      const canonica = dimensaoCanonica(d.id);
+      const just =
+        severidade === null || !canonica
+          ? JUSTIFICATIVA_PENDENTE
+          : (JUSTIFICATIVA_SEVERIDADE[canonica] ?? JUSTIFICATIVA_MAPEADO);
+      return {
+        dominio: d.title,
+        canonico: canonica,
+        perigo: mte.perigo,
+        consequencia: mte.consequencia,
+        severidade,
+        nivelEscala:
+          severidade === null
+            ? "Avaliação técnica pendente"
+            : `${severidade} — ${ESCALA_SEVERIDADE[severidade]}`,
+        ...just,
+        ...(/dort/i.test(mte.consequencia) ? { tratamentoDort: NOTA_DORT } : {}),
+      };
+    });
 }
 
 // ----- Classificação das medidas existentes (NR-01 / GRO-PGR) -----
@@ -1140,12 +1190,14 @@ export function buildAepDataset(opts: {
       : 0;
     const prob = probabilidadeFromPct(scorePct);
     const sev = severidadeDaDimensao(d.id);
+    const enq = enquadramentoDaDimensao(d);
     return {
       dim: d,
       scorePct,
       prob,
       sev: sev ?? 0,
-      pendente: sev === null,
+      pendente: sev === null || "motivo" in enq,
+      semEnquadramento: "motivo" in enq ? enq.motivo : null,
       n: scores.length,
       risco: classificarRisco(prob, sev ?? 0),
       classifPsico: classifPsicoFromPct(scorePct),
@@ -1202,12 +1254,14 @@ export function buildAepDataset(opts: {
         : 0;
       const prob = probabilidadeFromPct(scorePct);
       const sev = severidadeDaDimensao(d.id);
+      const enq = enquadramentoDaDimensao(d);
       return {
         dim: d,
         scorePct,
         prob,
         sev: sev ?? 0,
-        pendente: sev === null,
+        pendente: sev === null || "motivo" in enq,
+        semEnquadramento: "motivo" in enq ? enq.motivo : null,
         n: scores.length,
         risco: classificarRisco(prob, sev ?? 0),
         classifPsico: classifPsicoFromPct(scorePct),

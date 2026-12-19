@@ -93,7 +93,7 @@ function ClassificacaoEmpresa() {
                       {a.n > 0 ? `${a.prob} — ${PROB_LABEL[a.prob]}` : "—"}
                     </TableCell>
                     <TableCell className="text-xs">
-                      {a.sev === null ? "Não mapeado" : `${a.sev} — ${SEV_LABEL[a.sev]}`}
+                      {a.sev === null ? "—" : `${a.sev} — ${SEV_LABEL[a.sev]}`}
                     </TableCell>
                     <TableCell>
                       {a.n > 0 ? (
@@ -101,7 +101,7 @@ function ClassificacaoEmpresa() {
                           className="px-2 py-0.5 rounded-full text-xs font-bold"
                           style={{ background: a.risco.color, color: corTextoFaixa(a.risco.label) }}
                         >
-                          {rotuloRisco(a.risco)}
+                          {rotuloRisco(a.risco, a.dim.id)}
                         </span>
                       ) : (
                         <span className="text-xs text-muted-foreground">Sem dados</span>
@@ -156,7 +156,7 @@ function ClassificacaoEmpresa() {
                                       color: corTextoFaixa(risco.label),
                                     }}
                                   >
-                                    {rotuloRisco(risco)}
+                                    {rotuloRisco(risco, d.dimId)}
                                   </span>
                                 ) : (
                                   <span className="text-xs text-muted-foreground">Sem dados</span>

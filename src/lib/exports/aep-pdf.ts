@@ -26,8 +26,8 @@ import {
   rotuloNivelPxS,
   NOTA_SEPARACAO_P_S,
   NOTA_DORT,
-  NOTA_SAUDE_PROVISORIA,
   notaAmostraReduzida,
+  ITENS_INTERFACE_SOBRECARGA,
 } from "./aep-data";
 import { ESCALA_SEVERIDADE, dimensaoCanonica, faixasProbabilidade } from "@/lib/risco-matriz";
 
@@ -552,27 +552,17 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
     // Guia MTE (ex.: Saúde e bem-estar, indicador complementar), também o fator
     // de maior % que tem perigo identificado. Antes só o principal entrava, e um
     // GES inteiro podia ficar sem nenhum perigo classificado ("A avaliar").
-    const semPerigoMte = (f: (typeof data.fatoresGerais)[number]) =>
-      /perigo de origem a confirmar em campo/i.test(mteParaDim(f.dim.id, f.risco.nivel).perigo);
     // GES com poucas respostas: resultado avaliado normalmente, com anotação.
     const rotuloGes = (st: (typeof data.setores)[number]) =>
       formatLabelGes(st.label) +
       (st.n < 3
         ? `\n(${st.n} resposta${st.n === 1 ? "" : "s"} — amostra reduzida, resultado provisório)`
         : "");
-    const fatoresDoInventario = (st: (typeof data.setores)[number]) => {
-      // Domínios não mapeados entram sempre, como "avaliação técnica
-      // pendente" (sem P, S e nível): não podem sumir do inventário.
-      const pendentes = st.fatores.filter((f) => f.n > 0 && f.pendente);
-      const fp = st.fatorPrincipal;
-      // GES só com domínios pendentes: sem fator principal nem faixa.
-      if (!fp) return pendentes;
-      if (!semPerigoMte(fp)) return [fp, ...pendentes];
-      const alt = st.fatores
-        .filter((f) => f.n > 0 && !f.pendente && f.dim.id !== fp.dim.id && !semPerigoMte(f))
-        .sort((a, b) => b.scorePct - a.scorePct)[0];
-      return alt ? [fp, alt, ...pendentes] : [fp, ...pendentes];
-    };
+    // Inventário e plano: só o domínio principal do GES, escolhido entre os
+    // enquadrados em um dos 13 fatores do Guia. Sem enquadramento, sem linha
+    // (nada de "A avaliar", Saúde e bem-estar ou domínio não mapeado).
+    const fatoresDoInventario = (st: (typeof data.setores)[number]) =>
+      st.fatorPrincipal ? [st.fatorPrincipal] : [];
 
     // ============== 05. GES / SETORES / FUNÇÕES ==============
     sectionTitle("Caracterização dos GES / Setores / Funções Avaliadas");
@@ -784,14 +774,30 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
         9,
       );
     }
-    const dominiosPendentes = data.fatoresGerais
-      .filter((f) => f.n > 0 && f.pendente)
-      .map((f) => f.dim.title);
-    if (dominiosPendentes.length) {
+    const comMotivo = (m: string) =>
+      data.fatoresGerais.filter((f) => f.n > 0 && f.semEnquadramento === m).map((f) => f.dim.title);
+    const descritivos = comMotivo("descritivo");
+    if (descritivos.length) {
       paragraph(
-        `Domínio(s) não mapeado(s) ao Guia MTE: ${dominiosPendentes.join(", ")}. O percentual foi medido, ` +
-          "mas perigo e consequência potencial ainda não foram identificados: avaliação técnica pendente, " +
-          "sem classificação P×S até a identificação em campo.",
+        `${descritivos.join(", ")}: resultado descritivo do questionário, não perigo ocupacional. ` +
+          "Não gera linha no Inventário de Riscos nem no Plano de Ação.",
+        9,
+      );
+    }
+    const naoMapeados = comMotivo("nao_mapeado");
+    if (naoMapeados.length) {
+      paragraph(
+        `Domínio(s) sem correspondência com os fatores de risco do Guia MTE: ${naoMapeados.join(", ")}. ` +
+          "O percentual foi medido, mas o domínio não foi enquadrado e não gera linha no Inventário nem no Plano.",
+        9,
+      );
+    }
+    const semItens = comMotivo("sem_itens_correspondentes");
+    if (semItens.length) {
+      paragraph(
+        `${semItens.join(", ")}: o instrumento aplicado não contém itens de interferência do trabalho na ` +
+          'vida pessoal que sustentem o enquadramento em "Excesso de demandas no trabalho (sobrecarga)". ' +
+          "O domínio não foi enquadrado e não gera linha no Inventário nem no Plano.",
         9,
       );
     }
@@ -1278,22 +1284,24 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
 
     // Linhas consolidadas — APENAS quando não há dados por GES / Setores no recorte.
     if (data.setores.length === 0) {
-      fatoresValidos.forEach((f) => {
-        const mte = mteParaDim(f.dim.id, f.risco.nivel);
-        const semPerigo = perigoNaoIdentificado(mte);
-        invBody.push([
-          protectWords(data.empresaNome),
-          "—",
-          protectWords(f.dim.title),
-          protectWords(mte.agente),
-          protectWords(mte.perigo),
-          protectWords(mte.consequencia),
-          protectWords(CONTROLE_PADRAO),
-          semPerigo ? SEM_VALOR : String(f.prob),
-          semPerigo ? SEM_VALOR : String(f.sev),
-          semPerigo ? A_AVALIAR : f.risco.nivel5,
-        ]);
-      });
+      fatoresValidos
+        .filter((f) => !f.pendente)
+        .forEach((f) => {
+          const mte = mteParaDim(f.dim.id, f.risco.nivel);
+          const semPerigo = perigoNaoIdentificado(mte);
+          invBody.push([
+            protectWords(data.empresaNome),
+            "—",
+            protectWords(f.dim.title),
+            protectWords(mte.agente),
+            protectWords(mte.perigo),
+            protectWords(mte.consequencia),
+            protectWords(CONTROLE_PADRAO),
+            semPerigo ? SEM_VALOR : String(f.prob),
+            semPerigo ? SEM_VALOR : String(f.sev),
+            semPerigo ? A_AVALIAR : f.risco.nivel5,
+          ]);
+        });
     }
 
     // ---- Página dedicada em PAISAGEM (título + intro + tabela juntos) ----
@@ -1322,26 +1330,16 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
     doc.setTextColor(80, 80, 80);
     const introLines = doc.splitTextToSize(
       "Resultado técnico final da AEP para integração direta ao Inventário de Riscos do PGR. Cada linha representa um risco psicossocial reconhecido no recorte avaliado, com a nomenclatura do Guia MTE. " +
-        "Para cada GES entra o domínio de maior nível de risco (P × S). Saúde e bem-estar é um indicador complementar de efeitos à saúde, não um perigo do Guia MTE: a linha é classificada pela matriz (P pelo percentual × S da dimensão) e o perigo de origem deve ser confirmado em campo; quando ela é a linha principal, o GES recebe também a linha do domínio de maior percentual que tem perigo do Guia. " +
-        'O enquadramento de Interface trabalho-indivíduo em "Excesso de demandas no trabalho" é interpretação técnica (interferência do trabalho na vida pessoal associada a sobrecarga). ' +
+        "Os perigos seguem literalmente a relação de 13 fatores do Guia MTE, listagem exemplificativa adotada pelo sistema como catálogo de enquadramento, sem esgotar os riscos psicossociais possíveis. " +
+        "Para cada GES entra o domínio de maior nível de risco (P × S; no empate, o maior percentual), escolhido apenas entre os domínios com correspondência técnica a um desses fatores. " +
+        "Saúde e bem-estar é resultado descritivo do questionário (seção 06) e não gera linha. " +
+        'Interface trabalho-indivíduo é enquadrada em "Excesso de demandas no trabalho (sobrecarga)" somente quando o instrumento contém itens de interferência do trabalho na vida pessoal (Anexo I). ' +
         'GES com menos de 3 respostas trazem a anotação "amostra reduzida — resultado provisório" e o nível de risco marcado como provisório: a pontuação P × S é a mesma, mas o resultado reflete a percepção de poucas pessoas e deve ser validado em campo. ' +
         "A severidade (S) de cada domínio é referência do método, fundamentada no Anexo II e revisável pelo responsável técnico.",
       lwPageW - margin * 2,
     );
     doc.text(introLines, margin, 84);
-    let invStartY = 84 + introLines.length * 11 + 4;
-    const temSaude =
-      data.setores.some((st) =>
-        fatoresDoInventario(st).some((f) => dimensaoCanonica(f.dim.id) === "saude"),
-      ) || data.fatoresGerais.some((f) => f.n > 0 && dimensaoCanonica(f.dim.id) === "saude");
-    if (temSaude) {
-      doc.setFont("helvetica", "bold");
-      const notaLines = doc.splitTextToSize(NOTA_SAUDE_PROVISORIA, lwPageW - margin * 2);
-      doc.text(notaLines, margin, invStartY + 6);
-      doc.setFont("helvetica", "normal");
-      invStartY += notaLines.length * 11 + 6;
-    }
-    invStartY += 4;
+    const invStartY = 84 + introLines.length * 11 + 8;
 
     autoTable(doc, {
       startY: invStartY,
@@ -1389,6 +1387,29 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
       },
       margin: { left: margin, right: margin },
     });
+
+    // ---- GES com respostas mas sem perigo enquadrado: sem linha, com nota ----
+    // Tabela de célula única (tema "plain") para o próximo bloco seguir o
+    // lastAutoTable.finalY sem sobrepor a nota.
+    const gesSemPerigo = data.setores.filter((st) => st.n > 0 && !st.fatorPrincipal);
+    if (gesSemPerigo.length) {
+      autoTable(doc, {
+        startY: (doc as any).lastAutoTable.finalY + 10,
+        theme: "plain",
+        body: [
+          [
+            `Sem perigo enquadrado com os dados disponíveis: ${gesSemPerigo
+              .map((st) => formatLabelGes(st.label).replace(/\n/g, " "))
+              .join(
+                "; ",
+              )}. Nenhum domínio respondido nesses GES tem correspondência técnica com os ` +
+              "fatores de risco do Guia MTE; não foi criada linha no inventário nem no plano.",
+          ],
+        ],
+        styles: { fontSize: 8.5, cellPadding: 2, textColor: [80, 80, 80] },
+        margin: { left: margin, right: margin },
+      });
+    }
 
     // ---- GES cadastrados pendentes de avaliação (sem P/S, sem nível) ----
     if (!somenteAvaliados && data.gesSemAvaliacao.length > 0) {
@@ -1504,18 +1525,6 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
             });
         }
       });
-      if (data.setores.length === 0)
-        fatoresValidos
-          .filter((f) => f.pendente)
-          .forEach((f) =>
-            planoAvaliar.push([
-              data.empresaNome,
-              mteParaDim(f.dim.id).perigo,
-              "• Identificar em campo o perigo e a consequência potencial; classificar pela matriz P×S só depois",
-              "Após identificar o perigo em campo",
-              "A avaliar",
-            ]),
-          );
       planoBody.push(...planoAvaliar);
 
       // Cinco colunas. Saíram quatro que não informavam nada:
@@ -1722,8 +1731,18 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
       paragraph(
         "As colunas 'Perigo (fator de risco)' e 'Possível consequência' são transcrição literal da " +
           "listagem exemplificativa do Guia de Fatores de Riscos Psicossociais Relacionados ao Trabalho " +
-          "(MTE) — treze fatores, nesta ordem. O Inventário não imprime nenhum perigo nem nenhum agravo " +
-          "fora desta tabela.",
+          "(MTE) — treze fatores, nesta ordem. O sistema adota essa relação como catálogo de " +
+          "enquadramento, sem afirmar que ela esgota os riscos psicossociais. O Inventário não " +
+          "imprime nenhum perigo nem nenhum agravo fora desta tabela; domínio sem correspondência técnica " +
+          "não é enquadrado.",
+      );
+      paragraph(
+        'Enquadramento de Interface trabalho-indivíduo em "Excesso de demandas no trabalho (sobrecarga)": ' +
+          "depende dos itens do instrumento que medem interferência do trabalho na vida pessoal e invasão " +
+          `do tempo pessoal (${ITENS_INTERFACE_SOBRECARGA.map((i) => `"${i.texto}"`).join("; ")}). ` +
+          'O item de satisfação geral com o trabalho ("Quão satisfeito você está com o seu trabalho de uma ' +
+          'forma geral?") não sustenta o enquadramento. Sem itens correspondentes, o domínio não gera linha.',
+        8.5,
       );
       paragraph(
         "As colunas 'Domínio (COPSOQ)' e 'Agente / Situação' não constam do Guia: são a leitura " +
@@ -1803,9 +1822,6 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
       y = (doc as any).lastAutoTable.finalY + 12;
       if (data.fundamentacaoSeveridade.some((f) => f.tratamentoDort)) {
         paragraph(`Nota sobre DORT: ${NOTA_DORT}`, 8.5);
-      }
-      if (data.fundamentacaoSeveridade.some((f) => f.canonico === "saude")) {
-        paragraph(NOTA_SAUDE_PROVISORIA, 8.5);
       }
 
       subTitle("Anexo III — Base normativa");

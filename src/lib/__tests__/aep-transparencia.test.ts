@@ -3,7 +3,6 @@ import { DIMENSIONS } from "@/lib/copsoq";
 import { ESCALA_SEVERIDADE, SEVERIDADE_DIM, faixaPxS } from "@/lib/risco-matriz";
 import {
   NOTA_DORT,
-  NOTA_SAUDE_PROVISORIA,
   NOTA_SEPARACAO_P_S,
   nivelDaConsequencia,
   buildAepDataset,
@@ -95,9 +94,10 @@ describe("2. classificação P×S provisória para GES com menos de 3 respostas"
 
 describe("3. fundamentação da severidade", () => {
   const linhas = fundamentacaoSeveridade(DIMENSIONS);
+  const enquadraveis = DIMENSIONS.filter((d) => d.id !== "saude");
 
-  it("tem uma linha por domínio avaliado, com todas as colunas preenchidas", () => {
-    expect(linhas).toHaveLength(DIMENSIONS.length);
+  it("tem uma linha por domínio enquadrável, com todas as colunas preenchidas", () => {
+    expect(linhas).toHaveLength(enquadraveis.length);
     for (const l of linhas) {
       expect(l.dominio).toBeTruthy();
       expect(l.perigo).toBeTruthy();
@@ -108,42 +108,32 @@ describe("3. fundamentação da severidade", () => {
   });
 
   it("usa a mesma severidade da matriz (não muda a matriz P×S)", () => {
-    for (const d of DIMENSIONS) {
+    for (const d of enquadraveis) {
       const l = linhas.find((x) => x.dominio === d.title)!;
       expect(l.severidade).toBe(SEVERIDADE_DIM[d.id]);
     }
   });
 
   it("usa o mesmo perigo e consequência do inventário", () => {
-    for (const d of DIMENSIONS) {
+    for (const d of enquadraveis) {
       const l = linhas.find((x) => x.dominio === d.title)!;
       expect(l.perigo).toBe(mteParaDim(d.id).perigo);
       expect(l.consequencia).toBe(mteParaDim(d.id).consequencia);
     }
   });
 
-  it("Saúde e bem-estar: indicador complementar, não perigo nem diagnóstico", () => {
-    const saude = linhas.find((l) => l.dominio === "Saúde e bem-estar")!;
-    expect(saude.severidade).toBe(4);
-    expect(saude.perigo).toMatch(/não é perigo do Guia MTE/);
-    expect(saude.justificativa).toMatch(/não perigo ocupacional nem diagnóstico/i);
-    expect(saude.justificativa).toMatch(/não comprova transtorno mental/i);
-    expect(saude.criterioRevisao).toMatch(/perigo de origem/i);
+  it("Saúde e bem-estar não aparece no Anexo II (não é perigo)", () => {
+    expect(linhas.some((l) => l.canonico === "saude")).toBe(false);
   });
 
-  it("domínio não mapeado: avaliação técnica pendente, sem S nem consequência presumida", () => {
-    const [l] = fundamentacaoSeveridade([{ id: "xyz", title: "Domínio novo" }]);
-    expect(l.severidade).toBeNull();
-    expect(l.nivelEscala).toBe("Avaliação técnica pendente");
-    expect(l.consequencia).toBe("A identificar em campo");
-    expect(l.perigo).toMatch(/perigo a identificar em campo/);
-    expect(l.justificativa).toMatch(/não mapeado/i);
+  it("domínio não mapeado não aparece no Anexo II", () => {
+    expect(fundamentacaoSeveridade([{ id: "xyz", title: "Domínio novo" }])).toEqual([]);
   });
 
   it("vem no dataset do AEP só para os domínios do instrumento aplicado", () => {
     const ds = dataset(semDemandas, [resposta(semDemandas, 3)]);
     expect(ds.fundamentacaoSeveridade.map((l) => l.dominio)).toEqual(
-      semDemandas.map((d) => d.title),
+      semDemandas.filter((d) => d.id !== "saude").map((d) => d.title),
     );
   });
 });
@@ -240,37 +230,5 @@ describe("fator principal do GES em empate de P×S", () => {
     expect(org.risco.valor).toBe(itf.risco.valor);
     expect(itf.scorePct).toBeGreaterThan(org.scorePct);
     expect(ds.setores[0].fatorPrincipal!.dim.id).toBe("interface");
-  });
-});
-
-describe("Saúde e bem-estar: classificação mantida, de caráter provisório (Opção A)", () => {
-  it("continua classificada com S4 pela matriz (decisão do responsável)", () => {
-    const [l] = fundamentacaoSeveridade(DIMENSIONS.filter((d) => d.id === "saude"));
-    expect(l.canonico).toBe("saude");
-    expect(l.severidade).toBe(4);
-    // P2 × S4 = 8 → TOLERÁVEL, como nas cinco linhas da M G Holanda.
-    expect(faixaPxS(2 * 4)).toBe("TOLERÁVEL");
-  });
-
-  it("o texto definido pelo responsável está íntegro", () => {
-    expect(NOTA_SAUDE_PROVISORIA).toMatch(
-      /^Caráter provisório da classificação de Saúde e bem-estar:/,
-    );
-    expect(NOTA_SAUDE_PROVISORIA).toMatch(/caráter provisório e orientador/);
-    expect(NOTA_SAUDE_PROVISORIA).toMatch(
-      /não constituindo, isoladamente, identificação definitiva do perigo ocupacional, diagnóstico clínico ou comprovação de adoecimento/,
-    );
-    expect(NOTA_SAUDE_PROVISORIA).toMatch(
-      /perigo de origem deverá ser investigado e confirmado em campo/,
-    );
-    expect(NOTA_SAUDE_PROVISORIA).toMatch(/classificação de risco deverá ser reavaliada/);
-  });
-
-  it("o dataset do AEP com Saúde respondida tem a linha de fundamentação que dispara a nota", () => {
-    const ds = dataset(DIMENSIONS, [resposta(DIMENSIONS, 3)]);
-    expect(ds.fundamentacaoSeveridade.some((f) => f.canonico === "saude")).toBe(true);
-    const saude = ds.fatoresGerais.find((f) => f.dim.id === "saude")!;
-    expect(saude.pendente).toBe(false);
-    expect(saude.risco.valor).toBe(saude.prob * 4);
   });
 });
