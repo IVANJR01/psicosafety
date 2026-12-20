@@ -24,6 +24,7 @@ import {
 } from "@/components/admin/PlanoAcaoEdicao";
 import {
   A_DEFINIR_EMPRESA,
+  FAIXAS_P,
   NOTA_DORT_NR17,
   NOTA_P_PROVISORIO,
   NOTA_PLANO,
@@ -37,9 +38,11 @@ import {
   SUBTITULO_INVENTARIO,
   TITULO_VERIFICACAO_SIGILOSA,
   notaTabelaResultado,
+  pendenciasEmissaoAep,
   tabelaResultadoQuestionario,
   type InventarioCalculado,
   type LinhaPlano,
+  type PendenciaEmissao,
 } from "@/lib/exports/aep-conteudo";
 import { STATUS_PLANO_ROTULO } from "@/lib/plano-acao";
 
@@ -60,6 +63,24 @@ const NIVEL_CLASSE: Record<Nivel, string> = {
 
 function Multilinha({ texto, className }: { texto: string; className?: string }) {
   return <span className={`whitespace-pre-line ${className ?? ""}`}>{texto}</span>;
+}
+
+/** Checklist visível antes de emitir: o PDF não imprime [Preencher] nem /20. */
+export function ChecklistPreEmissao({ pendencias }: { pendencias: PendenciaEmissao[] }) {
+  if (!pendencias.length) return null;
+  return (
+    <div className="flex gap-2 rounded-lg border border-amber-200 bg-amber-50/70 px-4 py-3 text-sm text-amber-950">
+      <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
+      <div className="space-y-1">
+        <p className="font-medium">Pré-emissão — ainda falta preencher</p>
+        <ul className="list-disc pl-4 text-xs space-y-0.5">
+          {pendencias.map((p) => (
+            <li key={p.detalhe}>{p.detalhe}</li>
+          ))}
+        </ul>
+      </div>
+    </div>
+  );
 }
 
 function IndicadoresComplementares({ data }: { data: AepDataset }) {
@@ -146,7 +167,7 @@ export function MatrizCriterios() {
         <Table scrollLabel="Matriz P × S">
           <TableHeader>
             <TableRow>
-              <TableHead>P \ S</TableHead>
+              <TableHead>P x S</TableHead>
               {[1, 2, 3, 4, 5].map((s) => (
                 <TableHead key={s} className="text-center">
                   S{s}
@@ -173,12 +194,27 @@ export function MatrizCriterios() {
             ))}
           </TableBody>
         </Table>
+        <Table scrollLabel="Faixas de P">
+          <TableHeader>
+            <TableRow>
+              <TableHead>Faixa de criticidade</TableHead>
+              <TableHead>P</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {FAIXAS_P.map(([faixa, p]) => (
+              <TableRow key={p}>
+                <TableCell>{faixa}</TableCell>
+                <TableCell className="font-medium">{p}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
         <p className="text-xs text-muted-foreground">
           Trivial 1–3 e Tolerável 4–8: monitorar · Moderado 9–12: {PRAZO.Moderado.toLowerCase()} ·
           Substancial 13–15: {PRAZO.Substancial.toLowerCase()} · Intolerável 16–25:{" "}
-          {PRAZO.Intolerável.toLowerCase()}. P (criticidade): 0–20% P1 · 21–40% P2 · 41–60% P3 ·
-          61–80% P4 · 81–100% P5. S: 3 = estresse ocupacional; 4 = transtornos psicológicos / DORT;
-          5 = adoecimento ou lesão grave.
+          {PRAZO.Intolerável.toLowerCase()}. S: 3 = estresse ocupacional; 4 = transtornos
+          psicológicos / DORT; 5 = adoecimento ou lesão grave.
         </p>
       </CardContent>
     </Card>
@@ -248,17 +284,22 @@ export function AepResultadoGes({
 
 /** Seção 05 do PDF: um bloco por setor; relatos sigilosos em caixa própria. */
 export function AepInventario({
+  data,
   inv,
   efetivoPorGes,
   avaliacaoCampo,
   edicao,
 }: {
+  data?: AepDataset;
   inv: InventarioCalculado;
   efetivoPorGes?: Record<string, number>;
   avaliacaoCampo?: AvaliacoesCampo;
   edicao?: EdicaoCampoInventario;
 }) {
   const blocos = blocosInventario(inv, efetivoPorGes, avaliacaoCampo);
+  const pendencias = data
+    ? pendenciasEmissaoAep(data, inv, efetivoPorGes, avaliacaoCampo)
+    : [];
   const [setorEditando, setSetorEditando] = useState<string | null>(null);
   const [perigoEditando, setPerigoEditando] = useState<{
     ges: string;
@@ -272,6 +313,7 @@ export function AepInventario({
         </h2>
         <p className="text-xs text-muted-foreground">{SUBTITULO_INVENTARIO}</p>
         <p className="text-xs text-muted-foreground">{NOTA_P_PROVISORIO}</p>
+        <ChecklistPreEmissao pendencias={pendencias} />
         {blocos.setores.map((setor) => (
           <div key={setor.label} className="rounded-lg border overflow-hidden">
             <div className="grid gap-2 bg-muted/40 px-4 py-3 md:grid-cols-[1.2fr_0.4fr_1.6fr_auto]">

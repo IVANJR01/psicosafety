@@ -1,9 +1,10 @@
 // =====================================================================
 // AEP — AVALIAÇÃO ERGONÔMICA PRELIMINAR
 // FOCO: RISCOS PSICOSSOCIAIS (NR-01 / NR-17)
-// Estrutura técnico-legal premium — 13 seções
+// Capa + 7 seções (Identificação, Metodologia, GES, Critérios, Inventário,
+// Plano de Ação, Encerramento).
 // Lógica: COPSOQBR → Agente/Situação → Perigo → Consequência (Guia MTE) →
-//          Prob × Sev → Nível → Inventário PGR → Plano de Ação
+//          Prob x Sev → Nível → Inventário PGR → Plano de Ação
 // =====================================================================
 
 import { carregarJsPdf } from "@/lib/pdf-loader";
@@ -29,7 +30,12 @@ import {
   NOTA_DORT_NR17,
   NOTA_PLANO,
   SEM_ACAO_OBRIGATORIA,
+  TEXTO_FORMULA_CRITICIDADE,
+  FAIXAS_P,
+  CABECALHO_FAIXAS_P,
+  LOCAL_E_DATA_ASSINATURA,
   avisosPlano,
+  ajustesImprimiveis,
   calcularInventario,
   formatLabelGes,
   indicadoresComplementares,
@@ -39,6 +45,7 @@ import {
   CABECALHO_PLANO,
   notaTabelaResultado,
   tabelaResultadoQuestionario,
+  textoPdfSeguro,
 } from "./aep-conteudo";
 
 // Mantido aqui por compatibilidade: outros módulos e testes importam do PDF.
@@ -88,8 +95,8 @@ export type AepPdfOptions = {
    */
   justificativasP?: Record<string, Partial<Record<Perigo, string>>>;
   /**
-   * Efetivo total por GES (rótulo do GES → nº de trabalhadores). O cadastro de
-   * setores ainda não guarda esse número: sem ele, o PDF imprime "[Preencher]".
+   * Efetivo total por GES (rótulo do GES → nº de trabalhadores). Sem ele a
+   * célula fica "—" e o item entra no checklist de pré-emissão.
    */
   efetivoPorGes?: Record<string, number>;
   /** Avaliação de campo salva por GES. */
@@ -189,7 +196,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
       doc.setFontSize(size);
       rgb([40, 40, 40]);
       doc.setFont("helvetica", "normal");
-      const lines = doc.splitTextToSize(text, pageW - margin * 2);
+      const lines = doc.splitTextToSize(textoPdfSeguro(text), pageW - margin * 2);
       // A nota inteira fica junta: a última linha não pode sobrar sozinha no topo.
       ensure(lines.length * (size + 4) + 4);
       lines.forEach((ln: string) => {
@@ -204,7 +211,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
     const callout = (text: string, color: [number, number, number] = ACCENT) => {
       ensure(40);
       doc.setFontSize(9.5);
-      const lines = doc.splitTextToSize(text, pageW - margin * 2 - 20);
+      const lines = doc.splitTextToSize(textoPdfSeguro(text), pageW - margin * 2 - 20);
       const h = 14 + lines.length * 13;
       fillRgb(color);
       doc.setGState(new (doc as any).GState({ opacity: 0.08 }));
@@ -350,10 +357,10 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
     bullets([
       "Questionário anônimo, escala de 1 a 5, sobre fatores de risco da organização do trabalho (perigos). " +
         "Cada pergunta está ligada a um perigo do Guia MTE (2025).",
-      "Criticidade: direta = (média - 1) / 4 × 100; invertida = (5 - média) / 4 × 100. " +
-        "P vem da criticidade (seção 04) e é provisório: o responsável técnico confirma ou ajusta em campo " +
+      TEXTO_FORMULA_CRITICIDADE +
+        " P vem da criticidade (seção 04) e é provisório: o responsável técnico confirma ou ajusta em campo " +
         "pelas exigências da atividade e pelos controles existentes (NR-01, 1.5.4.4.5.3).",
-      "S é fixa por perigo; quando um perigo reúne itens de S diferentes, vale a maior (NR-01, 1.5.4.4.4.1). Resultado R = P × S.",
+      "S é fixa por perigo; quando um perigo reúne itens de S diferentes, vale a maior (NR-01, 1.5.4.4.4.1). Resultado R = P x S.",
       "Sintomas de saúde, satisfação geral e canal de denúncia não entram no risco: medem efeito ou proteção, não perigo." +
         (data.itensForaDoRisco > 0
           ? ` Nesta versão, ${data.itensForaDoRisco} pergunta(s) ficaram fora do cálculo por isso.`
@@ -397,6 +404,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
         if (h.column.index >= 2) h.cell.styles.halign = "center";
       },
       margin: { left: margin, right: margin },
+      showHead: "everyPage",
       // Linha de GES não se divide entre páginas (nome cortado no meio).
       rowPageBreak: "avoid",
     });
@@ -427,14 +435,14 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
       };
       autoTable(doc, {
         startY: y,
-        head: [["P \\ S", "S1", "S2", "S3", "S4", "S5"]],
+        head: [["P x S", "S1", "S2", "S3", "S4", "S5"]],
         body: [5, 4, 3, 2, 1].map((p) => [
           `P${p} — ${P_ROTULO[p]}`,
           ...[1, 2, 3, 4, 5].map((s) => String(p * s)),
         ]),
         headStyles: { fillColor: PRIMARY, textColor: 255, fontSize: 8, halign: "center" },
         styles: { fontSize: 8, cellPadding: 3, halign: "center" },
-        columnStyles: { 0: { halign: "left", fontStyle: "bold", cellWidth: 130 } },
+        columnStyles: { 0: { halign: "left", fontStyle: "bold", cellWidth: 148 } },
         didParseCell: (h) => {
           if (h.section === "body" && h.column.index >= 1) {
             const c = cores[nivelDoRisco(Number(h.cell.raw))];
@@ -448,7 +456,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
       y = (doc as any).lastAutoTable.finalY + 8;
       autoTable(doc, {
         startY: y,
-        head: [["R = P × S", "Nível", "Plano de ação", "Prazo máximo"]],
+        head: [["R = P x S", "Nível", "Plano de ação", "Prazo máximo"]],
         body: (
           [
             ["1 a 3", "Trivial"],
@@ -482,14 +490,23 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
         },
         margin: { left: margin, right: margin },
       });
+      y = (doc as any).lastAutoTable.finalY + 8;
+      autoTable(doc, {
+        startY: y,
+        head: [[...CABECALHO_FAIXAS_P]],
+        body: FAIXAS_P.map(([faixa, p]) => [faixa, p]),
+        headStyles: { fillColor: PRIMARY, textColor: 255, fontSize: 8 },
+        styles: { fontSize: 8, cellPadding: 3 },
+        columnStyles: {
+          0: { cellWidth: 160 },
+          1: { fontStyle: "bold" },
+        },
+        margin: { left: margin, right: margin },
+      });
       y = (doc as any).lastAutoTable.finalY + 6;
       paragraph(
-        "P (criticidade): 0–20% P1 · 21–40% P2 · 41–60% P3 · 61–80% P4 · 81–100% P5. " +
-          "Mais trabalhadores expostos antecipam o prazo (NR-01, 1.5.5.2.1.1).",
-        8,
-      );
-      paragraph(
-        "S: 3 = estresse ocupacional; 4 = transtornos psicológicos / DORT; 5 = adoecimento ou lesão grave.",
+        "Mais trabalhadores expostos antecipam o prazo (NR-01, 1.5.5.2.1.1). " +
+          "S: 3 = estresse ocupacional; 4 = transtornos psicológicos / DORT; 5 = adoecimento ou lesão grave.",
         8,
       );
     }
@@ -547,7 +564,8 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
         doc.setFont("helvetica", "normal");
         (doc as any).lastAutoTable.finalY = yNota + nota.length * 10;
       }
-      if (ajustesFeitos.length) {
+      const ajustesOk = ajustesImprimiveis(ajustesFeitos);
+      if (ajustesOk.length) {
         autoTable(doc, {
           startY: (doc as any).lastAutoTable.finalY + 12,
           head: [
@@ -556,25 +574,32 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
               "Perigo",
               "P do questionário",
               "P em campo",
+              "R",
+              "Nível",
               "Justificativa do responsável técnico (NR-01, 1.5.7.3.3)",
             ],
           ],
-          body: ajustesFeitos.map(({ g, l, justificativa }) => [
-            formatLabelGes(g.label),
-            l.perigo,
+          body: ajustesOk.map(({ g, l, justificativa }) => [
+            textoPdfSeguro(formatLabelGes(g.label)),
+            textoPdfSeguro(l.perigo),
             `P${l.pQuestionario}`,
-            `P${l.p} (R = ${l.r}, ${l.nivel})`,
-            justificativa,
+            `P${l.p}`,
+            String(l.r),
+            l.nivel,
+            textoPdfSeguro(justificativa),
           ]),
           headStyles: { fillColor: PRIMARY, textColor: 255, fontSize: 7.5 },
           styles: { fontSize: 7.2, cellPadding: 3, valign: "top", overflow: "linebreak" },
           columnStyles: {
-            0: { cellWidth: 120, fontStyle: "bold" },
-            1: { cellWidth: 125 },
-            2: { cellWidth: 60, halign: "center" },
-            3: { cellWidth: 95 },
+            0: { cellWidth: 110, fontStyle: "bold" },
+            1: { cellWidth: 130 },
+            2: { cellWidth: 58, halign: "center" },
+            3: { cellWidth: 52, halign: "center" },
+            4: { cellWidth: 28, halign: "center" },
+            5: { cellWidth: 70, halign: "center" },
           },
           rowPageBreak: "avoid",
+          showHead: "everyPage",
           margin: { left: margin, right: margin, top: margin + 20 },
         });
       }
@@ -629,6 +654,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
                 }
               }
             },
+            showHead: "everyPage",
             rowPageBreak: "avoid",
             margin: { left: margin, right: margin },
           });
@@ -660,7 +686,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
       doc.setFont("helvetica", "normal");
       doc.setFontSize(9.5);
       rgb([40, 40, 40]);
-      doc.text("Local e data: ________________________, ____/____/20__", margin, y);
+      doc.text(LOCAL_E_DATA_ASSINATURA, margin, y);
       y += 40;
       const larg = (pageW - margin * 2 - 40) / 2;
       const cx1 = margin + larg / 2;
