@@ -56,6 +56,20 @@ function linhasPerigo(perigos: PerigoInventario[], pendente: boolean): string[][
   ]);
 }
 
+/** Mesma quebra do desenho: o autoTable reserva a altura do título longo (ex.: difícil comunicação). */
+function linhasPerigoFonte(doc: jsPDF, bruto: string, maxW: number): { perigo: string[]; fonte: string[] } {
+  const quebra = bruto.indexOf("\n");
+  const titulo = quebra < 0 ? bruto : bruto.slice(0, quebra);
+  const resto = quebra < 0 ? "" : bruto.slice(quebra + 1);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(8);
+  const perigo = doc.splitTextToSize(titulo, Math.max(24, maxW)) as string[];
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(7);
+  const fonte = resto ? (doc.splitTextToSize(resto, Math.max(24, maxW)) as string[]) : [];
+  return { perigo, fonte };
+}
+
 function tabelaRiscos(
   doc: jsPDF,
   autoTable: AutoTable,
@@ -77,9 +91,9 @@ function tabelaRiscos(
       1: { cellWidth: largura * 0.15, halign: "left" },
       2: { cellWidth: largura * 0.15, halign: "left" },
       3: { cellWidth: largura * 0.12, halign: "left" },
-      4: { cellWidth: largura * 0.11, halign: "center", valign: "middle" },
-      5: { cellWidth: largura * 0.06, halign: "center", valign: "middle" },
-      6: { cellWidth: largura * 0.14, halign: "center", valign: "middle" },
+      4: { cellWidth: largura * 0.11, halign: "center", valign: "top" },
+      5: { cellWidth: largura * 0.06, halign: "center", valign: "top" },
+      6: { cellWidth: largura * 0.14, halign: "center", valign: "top" },
     },
     didParseCell: (h: {
       section: string;
@@ -87,6 +101,7 @@ function tabelaRiscos(
       cell: {
         raw: unknown;
         text?: string[];
+        width?: number;
         styles: {
           fillColor?: unknown;
           textColor?: unknown;
@@ -105,6 +120,10 @@ function tabelaRiscos(
         h.cell.styles.fontSize = 7;
       }
       if (h.column.index === 0 && String(h.cell.raw ?? "").includes("\n")) {
+        const w = Number(h.cell.width) || largura * 0.27;
+        const maxW = Math.max(24, w - 8);
+        const { perigo, fonte } = linhasPerigoFonte(doc, String(h.cell.raw ?? ""), maxW);
+        h.cell.text = [...perigo, ...fonte];
         // Altura fica com o texto; a cor some para o didDrawCell não duplicar.
         const fundo = corFundoCelula(h.cell.styles.fillColor);
         h.cell.styles.textColor = fundo;
@@ -133,24 +152,24 @@ function tabelaRiscos(
       const bruto = String(h.cell.raw ?? "");
       const quebra = bruto.indexOf("\n");
       if (quebra < 0) return;
-      const perigo = bruto.slice(0, quebra);
-      const fonte = bruto.slice(quebra + 1);
       const fundo = corFundoCelula(h.cell.styles.fillColor);
       doc.setFillColor(fundo[0], fundo[1], fundo[2]);
-      const pad = 3;
+      const pad = 4;
       doc.rect(h.cell.x + 0.4, h.cell.y + 0.4, h.cell.width - 0.8, h.cell.height - 0.8, "F");
-      const maxW = h.cell.width - pad * 2;
+      const maxW = Math.max(24, h.cell.width - pad * 2);
+      const { perigo, fonte } = linhasPerigoFonte(doc, bruto, maxW);
       doc.setFont("helvetica", "bold");
       doc.setFontSize(8);
       doc.setTextColor(PRIMARY[0], PRIMARY[1], PRIMARY[2]);
-      const linhasPerigoTxt = doc.splitTextToSize(perigo, maxW) as string[];
       let y = h.cell.y + pad + 7;
-      doc.text(linhasPerigoTxt, h.cell.x + pad, y);
-      y += linhasPerigoTxt.length * 9;
-      doc.setFont("helvetica", "normal");
-      doc.setFontSize(7);
-      doc.setTextColor(100, 100, 100);
-      doc.text(doc.splitTextToSize(fonte, maxW) as string[], h.cell.x + pad, y);
+      doc.text(perigo, h.cell.x + pad, y);
+      y += perigo.length * 9;
+      if (fonte.length) {
+        doc.setFont("helvetica", "normal");
+        doc.setFontSize(7);
+        doc.setTextColor(100, 100, 100);
+        doc.text(fonte, h.cell.x + pad, y);
+      }
     },
     didDrawPage: continuacao
       ? (h: { pageNumber: number }) => {

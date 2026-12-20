@@ -401,10 +401,30 @@ export function textoPareceMedida(texto: string): boolean {
   return textoPareceAcaoCorretiva(t);
 }
 
+/**
+ * Textos do modelo da Costura que não podem sair em outro GES (vazamento
+ * de rascunho antigo). Só na impressão — não regrava o banco.
+ */
+const MARCA_MODELO_COSTURA =
+  /costureira|especificações das peças|lotes de produção|água\/banheiro/i;
+
+export function vazouModeloCostura(texto: string | null | undefined): boolean {
+  return MARCA_MODELO_COSTURA.test(semPrefixoManter(texto ?? ""));
+}
+
 /** Coluna Medidas existentes: texto salvo, sem Manter; vazio → Nenhuma. */
-export function medidasExistentesImprimiveis(texto: string | null | undefined): string {
+export function medidasExistentesImprimiveis(
+  texto: string | null | undefined,
+  gesChave?: string | null,
+  perigo?: string | null,
+): string {
   const t = semPrefixoManter(texto ?? "");
   if (campoMedidasVazio(t) || textoPareceAcaoCorretiva(t)) return TEXTO_NENHUMA_MEDIDA;
+  const setor = setorDoGes(gesChave);
+  if (setor && setor !== "costura" && vazouModeloCostura(t)) {
+    const proprio = modeloDoGes(gesChave).medidas[perigo as Perigo];
+    return proprio?.trim() || TEXTO_NENHUMA_MEDIDA;
+  }
   return t;
 }
 

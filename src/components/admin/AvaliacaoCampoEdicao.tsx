@@ -25,6 +25,7 @@ import {
   MIN_JUSTIFICATIVA,
   PERIGOS_CAMPO,
   PLACEHOLDER_MEDIDAS_EXISTENTES,
+  avaliacaoDoGes,
   avaliacaoVazia,
   chaveRascunhoCampo,
   detalhePerigoVazio,
@@ -86,7 +87,12 @@ function avaliacaoAtual(
   gesChave: string,
 ): AvaliacaoCampoSetor {
   const chave = chaveRascunhoCampo(edicao.empresaId, edicao.campanhaId);
-  return mesclarAvaliacaoCampo(edicao.avaliacoes[gesChave], lerRascunho(chave)[gesChave], gesChave);
+  const rascunho = lerRascunho(chave);
+  return mesclarAvaliacaoCampo(
+    avaliacaoDoGes(edicao.avaliacoes, gesChave),
+    avaliacaoDoGes(rascunho, gesChave) ?? rascunho[gesChave],
+    gesChave,
+  );
 }
 
 function guardarSetor(edicao: EdicaoCampoInventario, setor: AvaliacaoCampoSetor) {
@@ -168,7 +174,7 @@ export function DialogoEditarSetor({
       ajustesP: base.ajustesP ?? {},
       processo: base.processo,
       exposicaoSetor: base.exposicao,
-      salvo: edicao.avaliacoes[gesChave],
+      salvo: avaliacaoDoGes(edicao.avaliacoes, gesChave),
     });
     const proximo: AvaliacaoCampoSetor = {
       ...base,
@@ -666,10 +672,10 @@ export function DialogoEditarPerigo({
               onClick={() => {
                 const nome = extra?.perigo ?? perigo.perigo;
                 const atual = extra ? extra.medidas : (detalhe.medidas ?? "");
+                const salva = avaliacaoDoGes(edicao.avaliacoes, gesChave);
                 const salvo = extra
-                  ? edicao.avaliacoes[gesChave]?.perigos.find((p) => p.perigo === extra.perigo)
-                      ?.medidas
-                  : edicao.avaliacoes[gesChave]?.ajustesP?.[nome as Perigo]?.medidas;
+                  ? salva?.perigos.find((p) => p.perigo === extra.perigo)?.medidas
+                  : salva?.ajustesP?.[nome as Perigo]?.medidas;
                 const r = aplicarModeloMedidasExistentes({
                   perigo: nome,
                   atual,
@@ -678,9 +684,8 @@ export function DialogoEditarPerigo({
                 });
                 const expAtual = extra ? extra.exposicao : (detalhe.exposicao ?? "");
                 const expSalvo = extra
-                  ? edicao.avaliacoes[gesChave]?.perigos.find((p) => p.perigo === extra.perigo)
-                      ?.exposicao
-                  : edicao.avaliacoes[gesChave]?.ajustesP?.[nome as Perigo]?.exposicao;
+                  ? salva?.perigos.find((p) => p.perigo === extra.perigo)?.exposicao
+                  : salva?.ajustesP?.[nome as Perigo]?.exposicao;
                 const expModelo = modeloDoGes(gesChave).exposicao;
                 const aplicaExp =
                   campoMedidasVazio(expAtual) && campoMedidasVazio(expSalvo);

@@ -28,6 +28,8 @@ import {
   type Nivel,
 } from "@/lib/aep-calculo";
 import {
+  avaliacaoDoGes,
+  valorPorChaveGes,
   type AvaliacoesCampo,
   type PerigoCampo,
 } from "@/lib/avaliacao-campo";
@@ -80,7 +82,7 @@ export function formatLabelGes(label: string): string {
 
 /** Efetivo do GES (trabalhadores, não respostas), ou `null` se não informado. */
 export function efetivoDoGes(label: string, efetivo?: Record<string, number>): number | null {
-  const v = efetivo?.[label];
+  const v = valorPorChaveGes(efetivo, label);
   return typeof v === "number" && Number.isFinite(v) && v > 0 ? v : null;
 }
 
@@ -127,6 +129,7 @@ export type LinhaResultadoGes = {
 export function tabelaResultadoQuestionario(
   data: AepDataset,
   efetivoPorGes?: Record<string, number>,
+  avaliacoes?: AvaliacoesCampo,
 ): { colunas: Array<readonly [string, string]>; linhas: LinhaResultadoGes[] } {
   const colunas = COLUNAS_DOMINIO.filter(([id]) =>
     data.estatisticaQuestionario.some((l) => l.dominios?.some((d) => d.dominio === id)),
@@ -139,9 +142,12 @@ export function tabelaResultadoQuestionario(
   const linhas = data.estatisticaQuestionario.map((l): LinhaResultadoGes => {
     const agrupado = l.label.startsWith(`${ROTULO_DEMAIS_SETORES}:`);
     // Efetivo é o nº de trabalhadores do GES (cadastro), não de respostas.
-    const efetivo = agrupado
-      ? CELULA_AUSENTE
-      : String(efetivoDoGes(l.label, efetivoPorGes) ?? CELULA_AUSENTE);
+    const deCampo = avaliacaoDoGes(avaliacoes, l.label)?.expostos;
+    const nEfetivo =
+      typeof deCampo === "number" && Number.isFinite(deCampo) && deCampo > 0
+        ? deCampo
+        : efetivoDoGes(l.label, efetivoPorGes);
+    const efetivo = agrupado ? CELULA_AUSENTE : String(nEfetivo ?? CELULA_AUSENTE);
     if (!l.dominios) {
       return {
         label: l.label,
@@ -382,8 +388,9 @@ export function calcularInventario(
 ): InventarioCalculado {
   const dims = data.fatoresGerais.map((f) => f.dim);
   const gesInventario = data.gesInventario.map((g) => {
-    if (!g.perigos || !ajustesP?.[g.label]) return g;
-    const recalculado = perigosDoGrupo(g.respostas, dims, ajustesP[g.label]);
+    const pDoGes = valorPorChaveGes(ajustesP, g.label);
+    if (!g.perigos || !pDoGes) return g;
+    const recalculado = perigosDoGrupo(g.respostas, dims, pDoGes);
     return {
       ...g,
       perigos: semPerigosOfensivos(recalculado),
@@ -395,7 +402,7 @@ export function calcularInventario(
       .map((l) => ({
         g,
         l,
-        justificativa: (justificativasP?.[g.label]?.[l.perigo] ?? "").trim(),
+        justificativa: (valorPorChaveGes(justificativasP, g.label)?.[l.perigo] ?? "").trim(),
       })),
   );
   // Relato de assédio e de eventos violentos: uma linha cada, da empresa toda,
@@ -437,7 +444,7 @@ export function pendenciasEmissaoAep(
     visto.add(detalhe);
     out.push({ tipo, detalhe });
   };
-  const resultado = tabelaResultadoQuestionario(data, efetivoPorGes);
+  const resultado = tabelaResultadoQuestionario(data, efetivoPorGes, avaliacoes);
   for (const l of resultado.linhas) {
     if (l.efetivo === CELULA_AUSENTE) {
       push("efetivo", `Efetivo total: ${l.rotulo.replace(/\n/g, " ")}`);
@@ -525,13 +532,13 @@ function fonteDoQuestionario(l: LinhaPerigo): string {
   return [...porIndicio.entries()].map(([indicio, pct]) => `${indicio} ${fmtPct(pct)}`).join("; ");
 }
 
-function linhaCampo(p: PerigoCampo): PerigoInventario {
+function linhaCampo(p: PerigoCampo, gesChave?: string): PerigoInventario {
   const r = p.p * p.s;
   return {
     perigo: p.perigo,
     fonte: p.fonte.trim(),
     agravos: AGRAVOS[p.perigo],
-    medidas: medidasExistentesImprimiveis(p.medidas),
+    medidas: medidasExistentesImprimiveis(p.medidas, gesChave, p.perigo),
     exposicao: exposicaoImprimivel(p.exposicao, r),
     p: p.p,
     s: p.s,
@@ -565,14 +572,14 @@ export function blocosInventario(
   avaliacoes: AvaliacoesCampo = {},
 ): InventarioSecao05 {
   const setores = inv.gesInventario.map((g): BlocoSetorInventario => {
-    const campo = avaliacoes[g.label];
+    const campo = avaliacaoDoGes(avaliacoes, g.label);
     const efetivo = campo?.expostos ?? efetivoDoGes(g.label, efetivoPorGes);
     const processo = traco(campo?.processo);
     const expostos = efetivo != null ? String(efetivo) : "—";
     const setor = formatLabelGes(g.label).replace(/\n/g, " ");
 
     if (!g.perigos) {
-      const perigos = (campo?.perigos ?? []).map((p) => linhaCampo(p));
+      const perigos = (campo?.perigos ?? []).map((p) => linhaCampo(p, g.label));
       return {
         label: g.label,
         setor,
@@ -592,7 +599,11 @@ export function blocosInventario(
         perigo: l.perigo,
         fonte: extra?.fonte.trim() || fonteDoQuestionario(l),
         agravos: l.agravos,
-        medidas: medidasExistentesImprimiveis(extra?.medidas || detalhe?.medidas),
+        medidas: medidasExistentesImprimiveis(
+          extra?.medidas || detalhe?.medidas,
+          g.label,
+          l.perigo,
+        ),
         exposicao: exposicaoImprimivel(
           extra?.exposicao || detalhe?.exposicao || campo?.exposicao,
           l.r,
@@ -607,7 +618,7 @@ export function blocosInventario(
       };
     });
     if (campo) {
-      for (const extra of porPerigo.values()) perigos.push(linhaCampo(extra));
+      for (const extra of porPerigo.values()) perigos.push(linhaCampo(extra, g.label));
     }
     return {
       label: g.label,

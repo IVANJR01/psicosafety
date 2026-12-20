@@ -27,8 +27,14 @@ import {
   modeloDoGes,
   semPrefixoManter,
   setorDoGes,
+  vazouModeloCostura,
 } from "@/lib/medidas-aep";
-import { avaliacaoVazia, efetivoDasAvaliacoes, type AvaliacoesCampo } from "@/lib/avaliacao-campo";
+import {
+  avaliacaoDoGes,
+  avaliacaoVazia,
+  efetivoDasAvaliacoes,
+  type AvaliacoesCampo,
+} from "@/lib/avaliacao-campo";
 import type { Resposta } from "@/lib/storage";
 
 const SOBRECARGA = "Excesso de demandas no trabalho (sobrecarga)";
@@ -55,14 +61,14 @@ function grupo(setor: string, n: number, demandas: number) {
 }
 
 function montar() {
-  const setores = ["Costura", "Loja"];
+  const setores = ["Costura", "Loja", "Limpeza"];
   return buildAepDataset({
     empresa: null,
     empresaNome: "Empresa Fictícia",
     setorFiltro: "",
     campanhaNome: "",
     responsavelTecnico: "",
-    respostas: [...grupo("Costura", 6, 5), ...grupo("Loja", 4, 2)],
+    respostas: [...grupo("Costura", 6, 5), ...grupo("Loja", 4, 2), ...grupo("Limpeza", 3, 2)],
     agruparPorGes: true,
     gesPorSetor: Object.fromEntries(
       setores.map((s, i) => [gesMapKey("FIC", s), String(i + 1).padStart(2, "0")]),
@@ -90,6 +96,49 @@ describe("NR-01: medidas existentes × plano de ação", () => {
     );
     expect(medidasExistentesParaGravar("Manter pausas já existentes")).toBe("pausas já existentes");
     expect(medidasExistentesParaGravar("Nenhuma medida implementada")).toBe("");
+  });
+
+  it("GES 05 Limpeza não imprime rascunho vazado da Costura", () => {
+    const clareza =
+      "as atribuições definidas por função (costureira/auxiliar), a orientação inicial na admissão e o repasse de especificações das peças pela supervisão.";
+    const sobrecarga =
+      "o controle de jornada e banco de horas, o respeito ao intervalo intrajornada e a distribuição de lotes de produção acompanhada pela supervisão.";
+    expect(vazouModeloCostura(clareza)).toBe(true);
+    expect(vazouModeloCostura(sobrecarga)).toBe(true);
+    expect(
+      medidasExistentesImprimiveis(clareza, "GES 05 — LIMPEZA", "Baixa clareza de papel/função"),
+    ).toBe(MODELOS_SETOR.limpeza.medidas["Baixa clareza de papel/função"]);
+    expect(
+      medidasExistentesImprimiveis(clareza, "GES 05 — LIMPEZA", "Baixa clareza de papel/função"),
+    ).not.toMatch(/costureira|especificações das peças/i);
+    expect(medidasExistentesImprimiveis(clareza, "GES 02 — COSTURA", "Baixa clareza de papel/função")).toMatch(
+      /costureira/i,
+    );
+    expect(medidasExistentesImprimiveis(sobrecarga, "GES 05 — LIMPEZA", SOBRECARGA)).toContain(
+      "higienização",
+    );
+    expect(medidasExistentesImprimiveis("", "GES 05 — LIMPEZA", SOBRECARGA)).toBe(TEXTO_NENHUMA_MEDIDA);
+  });
+
+  it("cabeçalho do GES acha efetivo/processo mesmo com traço diferente na chave", () => {
+    const ds = montar();
+    const rotulo = ds.gesInventario.find((g) => /Limpeza/.test(g.label))!.label;
+    const chaveSalva = rotulo.replace(/[—–]/g, "-");
+    expect(chaveSalva).not.toBe(rotulo);
+    const avaliacaoCampo: AvaliacoesCampo = {
+      [chaveSalva]: {
+        ...avaliacaoVazia(chaveSalva),
+        processo: "Higienização de piso, sanitários e áreas comuns",
+        expostos: 2,
+      },
+    };
+    expect(avaliacaoDoGes(avaliacaoCampo, rotulo)?.expostos).toBe(2);
+    const efetivo = efetivoDasAvaliacoes(avaliacaoCampo);
+    const limpeza = blocosInventario(calcularInventario(ds), efetivo, avaliacaoCampo).setores.find((s) =>
+      /Limpeza/.test(s.label),
+    )!;
+    expect(limpeza.expostos).toBe("2");
+    expect(limpeza.processo).toBe("Higienização de piso, sanitários e áreas comuns");
   });
 
   it("modelos de medidas existentes não usam Manter nem verbo de ação", () => {
@@ -392,6 +441,85 @@ describe("NR-01: medidas existentes × plano de ação", () => {
       .findIndex((t) => t.body.some((l) => /Loja/.test(l[0])));
     expect(riscos[idx]?.body.find((l) => l[0].includes(SOBRECARGA))?.[2]).toBe(sobrecargaLoja.medidas);
     expect(riscos[idx]?.body.find((l) => l[0].includes(SOBRECARGA))?.[3]).toBe(EXEMPLO_EXPOSICAO);
+  });
+
+  it("PDF da Limpeza não imprime costureira/peças; cabeçalho usa a chave equivalente", async () => {
+    const ds = montar();
+    const rotulo = ds.gesInventario.find((g) => /Limpeza/.test(g.label))!.label;
+    const chaveSalva = rotulo.replace(/[—–]/g, "-");
+    const clareza = "Baixa clareza de papel/função";
+    const avaliacaoCampo: AvaliacoesCampo = {
+      [chaveSalva]: {
+        ...avaliacaoVazia(chaveSalva),
+        processo: MODELOS_SETOR.limpeza.processo,
+        expostos: 2,
+        ajustesP: {
+          [clareza]: {
+            justificativa: "",
+            medidas:
+              "Atribuições definidas por função (costureira/auxiliar); orientação inicial na admissão e repasse de especificações das peças pela supervisão.",
+          },
+        },
+      },
+    };
+    const web = blocosInventario(
+      calcularInventario(ds),
+      efetivoDasAvaliacoes(avaliacaoCampo),
+      avaliacaoCampo,
+    ).setores.find((s) => /Limpeza/.test(s.label))!;
+    expect(web.expostos).toBe("2");
+    expect(web.processo).toBe(MODELOS_SETOR.limpeza.processo);
+    expect(web.perigos.find((p) => p.perigo === clareza)?.medidas).toBe(
+      MODELOS_SETOR.limpeza.medidas[clareza],
+    );
+    expect(web.perigos.find((p) => p.perigo === clareza)?.medidas).not.toMatch(/costureira/i);
+
+    const tabelas: Array<{ head: string[]; body: string[][] }> = [];
+    const orig = pdfLoader.carregarJsPdf;
+    const spy = vi.spyOn(pdfLoader, "carregarJsPdf").mockImplementation(async () => {
+      const { jsPDF: Real, autoTable } = await orig();
+      class J extends Real {
+        constructor(o?: ConstructorParameters<typeof Real>[0]) {
+          super(o);
+          this.save = (() => this) as unknown as J["save"];
+        }
+      }
+      const tabela = ((doc: never, o: { head?: string[][]; body?: unknown }) => {
+        tabelas.push({ head: o.head?.[0] ?? [], body: (o.body ?? []) as string[][] });
+        return (autoTable as (d: never, x: unknown) => unknown)(doc, o);
+      }) as unknown as typeof autoTable;
+      return { jsPDF: J as unknown as typeof Real, autoTable: tabela };
+    });
+    try {
+      await gerarRelatorioAEPpdf(ds, {
+        throwOnError: true,
+        incluirGraficos: false,
+        avaliacaoCampo,
+        efetivoPorGes: efetivoDasAvaliacoes(avaliacaoCampo),
+      });
+    } finally {
+      spy.mockRestore();
+    }
+    const setorPdf = tabelas.find(
+      (t) => t.head.includes("Processo, ambiente ou atividade") && t.body.some((l) => /Limpeza/.test(l[0])),
+    );
+    expect(setorPdf?.body[0][1]).toBe("2");
+    expect(setorPdf?.body[0][2]).toBe(MODELOS_SETOR.limpeza.processo);
+    expect(tabelas.find((t) => t.head.includes("Efetivo total"))?.body.find((l) => /Limpeza/.test(l[0]))?.[2]).toBe(
+      "2",
+    );
+    const riscos = tabelas.filter((t) => t.head.includes("Perigo e fonte"));
+    const idx = tabelas
+      .filter((t) => t.head.includes("Processo, ambiente ou atividade"))
+      .findIndex((t) => t.body.some((l) => /Limpeza/.test(l[0])));
+    const linha = riscos[idx]?.body.find((l) => l[0].includes(clareza));
+    expect(linha?.[2]).toContain("auxiliar de limpeza");
+    expect(linha?.[2]).not.toMatch(/costureira|especificações das peças/i);
+    const dificil = riscos.flatMap((t) => t.body).filter((l) => /difícil comunicação/.test(l[0]));
+    expect(dificil.length).toBeGreaterThan(0);
+    expect(dificil.every((l) => (l[0].match(/Trabalho em condições de difícil comunicação/g) ?? []).length === 1)).toBe(
+      true,
+    );
   });
 
   it("botão Aplicar modelo do setor existe e o inventário não puxa recomendações do plano", () => {

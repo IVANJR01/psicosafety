@@ -197,6 +197,48 @@ export function lerPerigosCampo(valor: unknown): PerigoCampo[] {
   });
 }
 
+/** Compara rótulo do GES ignorando caixa, acento, NBSP e traço. */
+export function normalizarChaveGesCampo(v: string | null | undefined): string {
+  return String(v ?? "")
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .replace(/[\u00a0\u202f]/g, " ")
+    .replace(/[—–−]/g, "-")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+}
+
+export function valorPorChaveGes<T>(
+  mapa: Record<string, T> | undefined,
+  label: string,
+): T | undefined {
+  if (!mapa) return undefined;
+  if (Object.prototype.hasOwnProperty.call(mapa, label)) return mapa[label];
+  const alvo = normalizarChaveGesCampo(label);
+  const hits = Object.entries(mapa).filter(([k]) => normalizarChaveGesCampo(k) === alvo);
+  return hits[0]?.[1];
+}
+
+/** Avaliação salva do GES, mesmo se a chave diferir só por traço/caixa. */
+export function avaliacaoDoGes(
+  avaliacoes: AvaliacoesCampo | undefined,
+  label: string,
+): AvaliacaoCampoSetor | undefined {
+  if (!avaliacoes) return undefined;
+  const direta = valorPorChaveGes(avaliacoes, label);
+  if (direta) return direta;
+  const num = /ges\s*(\d+)/i.exec(normalizarChaveGesCampo(label));
+  if (!num) return undefined;
+  const n = num[1].replace(/^0+/, "") || "0";
+  const porNumero = Object.values(avaliacoes).filter((a) => {
+    const m = /ges\s*(\d+)/i.exec(normalizarChaveGesCampo(a.gesChave));
+    return (m?.[1].replace(/^0+/, "") || "0") === n;
+  });
+  if (porNumero.length !== 1) return undefined;
+  return porNumero.find((a) => a.processo.trim() || a.expostos != null) ?? porNumero[0];
+}
+
 /** Efetivo salvo em campo, no formato que a seção 03 já usa. */
 export function efetivoDasAvaliacoes(avaliacoes: AvaliacoesCampo): Record<string, number> {
   const out: Record<string, number> = {};

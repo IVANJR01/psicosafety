@@ -1679,6 +1679,7 @@ function Relatorio() {
               <AepResultadoGes
                 data={aepTela.data}
                 efetivoPorGes={efetivoDasAvaliacoes(avaliacoesCampo)}
+                avaliacaoCampo={avaliacoesCampo}
               />
             ) : (
               <AepIndisponivel motivo={aepTela.motivo} />

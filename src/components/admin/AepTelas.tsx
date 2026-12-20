@@ -251,11 +251,13 @@ export function MatrizCriterios() {
 export function AepResultadoGes({
   data,
   efetivoPorGes,
+  avaliacaoCampo,
 }: {
   data: AepDataset;
   efetivoPorGes?: Record<string, number>;
+  avaliacaoCampo?: AvaliacoesCampo;
 }) {
-  const { colunas, linhas } = tabelaResultadoQuestionario(data, efetivoPorGes);
+  const { colunas, linhas } = tabelaResultadoQuestionario(data, efetivoPorGes, avaliacaoCampo);
   return (
     <Card>
       <CardContent className="pt-6 space-y-3">
