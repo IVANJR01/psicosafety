@@ -374,5 +374,6 @@ describe("checklist de pré-emissão", () => {
     ).toBe(true);
     expect(exposicaoImprimivel("8", 8)).toBe("—");
     expect(exposicaoImprimivel("8 horas/dia")).toBe("8 horas/dia");
+    expect(exposicaoImprimivel("Manter controle de jornada")).toBe("—");
   });
 });

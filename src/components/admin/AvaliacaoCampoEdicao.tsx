@@ -34,11 +34,18 @@ import {
   type AvaliacaoCampoSetor,
   type AvaliacoesCampo,
   type AjustePCampo,
+  type AjustesPSetor,
   type PerigoCampo,
 } from "@/lib/avaliacao-campo";
 import { salvarAvaliacaoCampo } from "@/lib/avaliacao-campo-db";
 import { formatarErroSupabase } from "@/lib/supabase-erro";
 import type { PerigoInventario } from "@/lib/exports/aep-conteudo";
+import {
+  PLACEHOLDER_EXPOSICAO,
+  aplicarModeloMedidasExistentes,
+  aplicarModeloMedidasNoSetor,
+  medidasExistentesParaGravar,
+} from "@/lib/medidas-aep";
 
 export type EdicaoCampoInventario = {
   empresaId: string;
@@ -82,13 +89,47 @@ function guardarSetor(edicao: EdicaoCampoInventario, setor: AvaliacaoCampoSetor)
   gravarRascunho(chave, { ...lerRascunho(chave), [setor.gesChave]: setor });
 }
 
+function avisarModelo(aplicados: number, recusados: number) {
+  if (aplicados && recusados) {
+    toast.success(
+      `Modelo aplicado em ${aplicados} campo(s) vazio(s). Campos já salvos pelo técnico não foram alterados.`,
+    );
+  } else if (aplicados) {
+    toast.success(`Modelo aplicado em ${aplicados} campo(s) vazio(s). Salve para gravar.`);
+  } else if (recusados) {
+    toast.message("Campos já preenchidos pelo técnico não foram alterados.");
+  } else {
+    toast.message("Não há modelo de medidas para os perigos deste setor.");
+  }
+}
+
+function normalizarMedidasDoSetor(setor: AvaliacaoCampoSetor): AvaliacaoCampoSetor {
+  const ajustesP: AjustesPSetor = {};
+  for (const [perigo, detalhe] of Object.entries(setor.ajustesP ?? {})) {
+    if (!detalhe) continue;
+    ajustesP[perigo as Perigo] = {
+      ...detalhe,
+      medidas: medidasExistentesParaGravar(detalhe.medidas),
+    };
+  }
+  return {
+    ...setor,
+    ajustesP,
+    perigos: setor.perigos.map((p) => ({
+      ...p,
+      medidas: medidasExistentesParaGravar(p.medidas),
+    })),
+  };
+}
+
 async function persistir(
   edicao: EdicaoCampoInventario,
   setor: AvaliacaoCampoSetor,
 ): Promise<void> {
-  await salvarAvaliacaoCampo(edicao.empresaId, edicao.campanhaId, setor);
+  const gravar = normalizarMedidasDoSetor(setor);
+  await salvarAvaliacaoCampo(edicao.empresaId, edicao.campanhaId, gravar);
   limparRascunhoSetor(chaveRascunhoCampo(edicao.empresaId, edicao.campanhaId), setor.gesChave);
-  edicao.onSalvo({ ...edicao.avaliacoes, [setor.gesChave]: setor });
+  edicao.onSalvo({ ...edicao.avaliacoes, [setor.gesChave]: gravar });
 }
 
 export function DialogoEditarSetor({
@@ -96,11 +137,15 @@ export function DialogoEditarSetor({
   gesChave,
   edicao,
   onClose,
+  perigosInventario = [],
+  aplicarModeloAoAbrir = false,
 }: {
   open: boolean;
   gesChave: string;
   edicao: EdicaoCampoInventario;
   onClose: () => void;
+  perigosInventario?: string[];
+  aplicarModeloAoAbrir?: boolean;
 }) {
   const [form, setForm] = useState<AvaliacaoCampoSetor>(avaliacaoVazia(gesChave));
   const [salvando, setSalvando] = useState(false);
@@ -108,13 +153,39 @@ export function DialogoEditarSetor({
   const [erro, setErro] = useState("");
   const [destaque, setDestaque] = useState<string | null>(null);
 
+  const aplicarModelo = (base: AvaliacaoCampoSetor, avisar: boolean) => {
+    const r = aplicarModeloMedidasNoSetor({
+      perigos: perigosInventario.length
+        ? perigosInventario
+        : base.perigos.map((p) => p.perigo),
+      extras: base.perigos,
+      ajustesP: base.ajustesP ?? {},
+      salvo: edicao.avaliacoes[gesChave],
+    });
+    const proximo: AvaliacaoCampoSetor = {
+      ...base,
+      gesChave,
+      ajustesP: r.ajustesP as AjustesPSetor,
+      perigos: r.extras,
+    };
+    if (avisar) avisarModelo(r.aplicados, r.recusados);
+    return { proximo, aplicados: r.aplicados };
+  };
+
   useEffect(() => {
     if (!open) return;
-    setForm(avaliacaoAtual(edicao, gesChave));
+    const atual = avaliacaoAtual(edicao, gesChave);
+    if (aplicarModeloAoAbrir) {
+      const { proximo } = aplicarModelo(atual, true);
+      guardarSetor(edicao, proximo);
+      setForm(proximo);
+    } else {
+      setForm(atual);
+    }
     setStatus(null);
     setErro("");
     setDestaque(null);
-  }, [open, gesChave, edicao.empresaId, edicao.campanhaId]);
+  }, [open, gesChave, edicao.empresaId, edicao.campanhaId, aplicarModeloAoAbrir]);
 
   const atualizar = (patch: Partial<AvaliacaoCampoSetor>) => {
     setForm((atual) => {
@@ -278,7 +349,7 @@ export function DialogoEditarSetor({
               <div className="space-y-1">
                 <Label>Exposição</Label>
                 <Input
-                  placeholder="Duração, frequência ou intensidade"
+                  placeholder={PLACEHOLDER_EXPOSICAO}
                   value={p.exposicao}
                   onChange={(e) => atualizarPerigo(i, { exposicao: e.target.value })}
                 />
@@ -300,6 +371,16 @@ export function DialogoEditarSetor({
           <div className="flex flex-wrap items-center gap-2">
             <Button type="button" variant="outline" onClick={adicionar}>
               + Adicionar perigo de campo
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                const { proximo } = aplicarModelo(form, true);
+                atualizar({ ajustesP: proximo.ajustesP, perigos: proximo.perigos });
+              }}
+            >
+              Aplicar modelo do setor
             </Button>
             <Button type="button" onClick={salvar} disabled={salvando}>
               {salvando ? "Salvando…" : "Salvar avaliação"}
@@ -486,13 +567,14 @@ export function DialogoEditarPerigo({
               }
             />
             <p className="text-xs text-muted-foreground">
-              O que a empresa já possui hoje. Deixe em branco se não houver.
+              O que já existe hoje (NR-01), sem o prefixo Manter e sem texto de ação corretiva.
+              Em branco = Nenhuma medida implementada.
             </p>
           </div>
           <div className="space-y-1">
             <Label>Exposição</Label>
             <Input
-              placeholder="Duração, frequência ou intensidade"
+              placeholder={PLACEHOLDER_EXPOSICAO}
               value={extra ? extra.exposicao : (detalhe.exposicao ?? "")}
               onChange={(e) =>
                 extra
@@ -564,6 +646,27 @@ export function DialogoEditarPerigo({
         </div>
         <DialogFooter className="flex-col items-stretch gap-2 sm:flex-col">
           <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                const nome = extra?.perigo ?? perigo.perigo;
+                const atual = extra ? extra.medidas : (detalhe.medidas ?? "");
+                const salvo = extra
+                  ? edicao.avaliacoes[gesChave]?.perigos.find((p) => p.perigo === extra.perigo)
+                      ?.medidas
+                  : edicao.avaliacoes[gesChave]?.ajustesP?.[nome as Perigo]?.medidas;
+                const r = aplicarModeloMedidasExistentes({ perigo: nome, atual, salvo });
+                if (r.aplicou) {
+                  extra
+                    ? atualizarExtra({ medidas: r.texto })
+                    : atualizarDetalhe({ medidas: r.texto });
+                }
+                avisarModelo(r.aplicou ? 1 : 0, r.recusou ? 1 : 0);
+              }}
+            >
+              Aplicar modelo do setor
+            </Button>
             <Button type="button" onClick={salvar} disabled={salvando}>
               {salvando ? "Salvando…" : "Salvar avaliação"}
             </Button>

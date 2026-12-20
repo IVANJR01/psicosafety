@@ -268,6 +268,7 @@ describe("telas sem textos antigos", () => {
     expect(relatorio).not.toContain("Avaliação de campo por setor");
     const telas = readFileSync("src/components/admin/AepTelas.tsx", "utf8");
     expect(telas).toContain("Editar setor");
+    expect(telas).toContain("Aplicar modelo do setor");
     expect(telas).toContain("Editar");
     const edicao = readFileSync("src/components/admin/AvaliacaoCampoEdicao.tsx", "utf8");
     expect(edicao).toContain("PLACEHOLDER_MEDIDAS_EXISTENTES");

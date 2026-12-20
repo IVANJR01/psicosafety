@@ -40,6 +40,12 @@ import {
 } from "@/lib/plano-acao";
 import { getRecomendacoesPorFaixa } from "@/lib/recomendacoes";
 import {
+  acoesPlanoDoPerigo,
+  medidasExistentesImprimiveis,
+  textoPareceMedida,
+  tituloAcaoSemManter,
+} from "@/lib/medidas-aep";
+import {
   type AepDataset,
   type GesInventario,
   type Nivel5,
@@ -217,12 +223,13 @@ export function justificativaImprimivel(texto: string): boolean {
   return true;
 }
 
-/** Exposição descritiva. Número isolado (o R = 8 vazando) não é exposição. */
+/** Exposição: só duração/frequência/jornada. Número isolado (R vazando) e medidas saem. */
 export function exposicaoImprimivel(texto: string | null | undefined, r?: number | null): string {
   const t = (texto ?? "").replace(/\s+/g, " ").trim();
   if (!t) return CELULA_AUSENTE;
   if (/^\d+([.,]\d+)?$/.test(t)) return CELULA_AUSENTE;
   if (r != null && t === String(r)) return CELULA_AUSENTE;
+  if (textoPareceMedida(t)) return CELULA_AUSENTE;
   return t;
 }
 
@@ -447,7 +454,7 @@ function linhaCampo(p: PerigoCampo): PerigoInventario {
     perigo: p.perigo,
     fonte: p.fonte.trim(),
     agravos: AGRAVOS[p.perigo],
-    medidas: traco(p.medidas),
+    medidas: medidasExistentesImprimiveis(p.medidas),
     exposicao: exposicaoImprimivel(p.exposicao, r),
     p: p.p,
     s: p.s,
@@ -508,7 +515,7 @@ export function blocosInventario(
         perigo: l.perigo,
         fonte: extra?.fonte.trim() || fonteDoQuestionario(l),
         agravos: l.agravos,
-        medidas: traco(extra?.medidas || detalhe?.medidas),
+        medidas: medidasExistentesImprimiveis(extra?.medidas || detalhe?.medidas),
         exposicao: exposicaoImprimivel(
           extra?.exposicao || detalhe?.exposicao || campo?.exposicao,
           l.r,
@@ -726,16 +733,21 @@ export function linhasPlano(inv: InventarioCalculado, acoes: AcoesPlano = {}): L
     )
     .forEach(({ g, l }) => {
       const dom = l.itens[0]?.item.dominio ?? "";
+      const doModelo = acoesPlanoDoPerigo(l.perigo);
       const sugeridas = ordenarMedidasOrganizacionaisPrimeiro(
         getRecomendacoesPorFaixa(dom, l.nivel.toUpperCase() as Nivel5),
-      );
+      )
+        .map((a) => a.titulo)
+        .filter(tituloAcaoSemManter);
       out.push({
         ges: formatLabelGes(g.label),
         gesChave: g.label,
         perigo: l.perigo,
-        medidas: sugeridas.length
-          ? sugeridas.slice(0, 2).map((a) => a.titulo)
-          : ["Verificar condições de trabalho e controles em campo"],
+        medidas: doModelo?.length
+          ? doModelo
+          : sugeridas.length
+            ? sugeridas.slice(0, 2)
+            : ["Revisar condições de trabalho e controles em campo"],
         prazo: PRAZO[l.nivel],
         nivelTexto: `${l.nivel}\nR = ${l.r}`,
         nivel: l.nivel,

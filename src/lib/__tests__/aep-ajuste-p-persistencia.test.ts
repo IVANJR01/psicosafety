@@ -160,7 +160,7 @@ describe("ajuste de P persistido", () => {
     const inv = calcularInventario(ds);
     const semCampo = blocosInventario(inv).setores.find((s) => s.label === rotulo)!;
     const vazio = semCampo.perigos.find((p) => p.perigo === SOBRECARGA)!;
-    expect(vazio.medidas).toBe("—");
+    expect(vazio.medidas).toBe("Nenhuma medida implementada");
     const plano = linhasPlano(inv).flatMap((l) => l.medidas);
     expect(plano.length).toBeGreaterThan(0);
     expect(plano).not.toContain("—");
