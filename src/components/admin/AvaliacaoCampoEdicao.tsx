@@ -41,12 +41,15 @@ import { salvarAvaliacaoCampo } from "@/lib/avaliacao-campo-db";
 import { formatarErroSupabase } from "@/lib/supabase-erro";
 import type { PerigoInventario } from "@/lib/exports/aep-conteudo";
 import {
+  AJUDA_EFETIVO_TOTAL,
   AJUDA_EXPOSICAO,
   AJUDA_MEDIDAS_EXISTENTES,
   PLACEHOLDER_EXPOSICAO,
   aplicarModeloMedidasExistentes,
   aplicarModeloMedidasNoSetor,
+  campoMedidasVazio,
   medidasExistentesParaGravar,
+  modeloDoGes,
 } from "@/lib/medidas-aep";
 
 export type EdicaoCampoInventario = {
@@ -157,16 +160,21 @@ export function DialogoEditarSetor({
 
   const aplicarModelo = (base: AvaliacaoCampoSetor, avisar: boolean) => {
     const r = aplicarModeloMedidasNoSetor({
+      gesChave,
       perigos: perigosInventario.length
         ? perigosInventario
         : base.perigos.map((p) => p.perigo),
       extras: base.perigos,
       ajustesP: base.ajustesP ?? {},
+      processo: base.processo,
+      exposicaoSetor: base.exposicao,
       salvo: edicao.avaliacoes[gesChave],
     });
     const proximo: AvaliacaoCampoSetor = {
       ...base,
       gesChave,
+      processo: r.processo,
+      exposicao: r.exposicaoSetor,
       ajustesP: r.ajustesP as AjustesPSetor,
       perigos: r.extras,
     };
@@ -281,10 +289,7 @@ export function DialogoEditarSetor({
                 })
               }
             />
-            <p className="text-xs text-muted-foreground">
-              Número de expostos. Sai no PDF no cabeçalho do setor e na coluna
-              Efetivo total (seção 03).
-            </p>
+            <p className="text-xs text-muted-foreground">{AJUDA_EFETIVO_TOTAL}</p>
           </div>
           {form.perigos.map((p, i) => (
             <div key={`${p.perigo}-${i}`} className="rounded-md border p-3 space-y-2">
@@ -665,13 +670,35 @@ export function DialogoEditarPerigo({
                   ? edicao.avaliacoes[gesChave]?.perigos.find((p) => p.perigo === extra.perigo)
                       ?.medidas
                   : edicao.avaliacoes[gesChave]?.ajustesP?.[nome as Perigo]?.medidas;
-                const r = aplicarModeloMedidasExistentes({ perigo: nome, atual, salvo });
-                if (r.aplicou) {
+                const r = aplicarModeloMedidasExistentes({
+                  perigo: nome,
+                  atual,
+                  salvo,
+                  gesChave,
+                });
+                const expAtual = extra ? extra.exposicao : (detalhe.exposicao ?? "");
+                const expSalvo = extra
+                  ? edicao.avaliacoes[gesChave]?.perigos.find((p) => p.perigo === extra.perigo)
+                      ?.exposicao
+                  : edicao.avaliacoes[gesChave]?.ajustesP?.[nome as Perigo]?.exposicao;
+                const expModelo = modeloDoGes(gesChave).exposicao;
+                const aplicaExp =
+                  campoMedidasVazio(expAtual) && campoMedidasVazio(expSalvo);
+                if (r.aplicou || aplicaExp) {
                   extra
-                    ? atualizarExtra({ medidas: r.texto })
-                    : atualizarDetalhe({ medidas: r.texto });
+                    ? atualizarExtra({
+                        ...(r.aplicou ? { medidas: r.texto } : {}),
+                        ...(aplicaExp ? { exposicao: expModelo } : {}),
+                      })
+                    : atualizarDetalhe({
+                        ...(r.aplicou ? { medidas: r.texto } : {}),
+                        ...(aplicaExp ? { exposicao: expModelo } : {}),
+                      });
                 }
-                avisarModelo(r.aplicou ? 1 : 0, r.recusou ? 1 : 0);
+                avisarModelo(
+                  (r.aplicou ? 1 : 0) + (aplicaExp ? 1 : 0),
+                  r.recusou ? 1 : 0,
+                );
               }}
             >
               Aplicar modelo do setor
