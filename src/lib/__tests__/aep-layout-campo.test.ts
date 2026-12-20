@@ -18,6 +18,7 @@ import {
   LOCAL_E_DATA_ASSINATURA,
   pendenciasEmissaoAep,
 } from "@/lib/exports/aep-conteudo";
+import { efetivoDasAvaliacoes, avaliacaoVazia } from "@/lib/avaliacao-campo";
 import type { Resposta } from "@/lib/storage";
 
 /* Layout enxuto de campo da AEP (NR-01 / NR-17). DADOS FICTÍCIOS. */
@@ -246,6 +247,42 @@ describe("seção 05: os 9 itens da NR-01 em colunas próprias", () => {
     expect(salva[6]).toMatch(/^(Trivial|Tolerável|Moderado|Substancial|Intolerável)$/);
     expect(texto).toContain("Higienização do piso e dos sanitários");
     expect(texto).not.toMatch(/Limpeza[\s\S]{0,80}Pendente de avaliação em campo/);
+  });
+
+  it("Editar setor: efetivo/expostos/processo saem nas seções 03 e 05 mesmo com traço diferente", async () => {
+    const rotulo = ds.gesInventario.find((g) => /Limpeza/.test(g.label))!.label;
+    const chave = rotulo.replace(/[—–]/g, "-");
+    expect(chave).not.toBe(rotulo);
+    const avaliacaoCampo = {
+      [chave]: {
+        ...avaliacaoVazia(chave),
+        processo: "Higienização de piso, sanitários e áreas comuns",
+        expostos: 2,
+      },
+    };
+    const { estatistica, setores } = await gerar(ds, {
+      avaliacaoCampo,
+      efetivoPorGes: efetivoDasAvaliacoes(avaliacaoCampo),
+    });
+    const col = estatistica.head.indexOf("Efetivo total");
+    expect(estatistica.body.find((l) => /Limpeza/.test(l[0]))?.[col]).toBe("2");
+    const limpeza = setores.find((s) => /Limpeza/.test(s.body[0][0]))!;
+    expect(limpeza.body[0][1]).toBe("2");
+    expect(limpeza.body[0][2]).toBe("Higienização de piso, sanitários e áreas comuns");
+    expect(limpeza.body[0][1]).not.toBe("—");
+    expect(limpeza.body[0][2]).not.toBe("—");
+  });
+
+  it("difícil comunicação fica numa só linha de 7 colunas, sem bloco vazio", async () => {
+    const { tabelas } = await gerar(ds);
+    const riscos = tabelas.filter((t) => t.head.includes("Perigo e fonte"));
+    const linhas = riscos.flatMap((t) => t.body).filter((l) => /difícil comunicação/.test(l[0]));
+    expect(linhas.length).toBeGreaterThan(0);
+    for (const l of linhas) {
+      expect(l).toHaveLength(7);
+      expect(l[0].split("Trabalho em condições de difícil comunicação").length - 1).toBe(1);
+      expect(l.every((c) => c !== undefined)).toBe(true);
+    }
   });
 
   it("nota de DORT e demais áreas da NR-17 abaixo da tabela", async () => {

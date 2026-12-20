@@ -380,7 +380,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
     // ============== 03. GES E RESULTADO DO QUESTIONÁRIO ==============
     sectionTitle("Caracterização dos GES e Resultado do Questionário", { samePageIfFits: 200 });
     // Linhas da seção 03: mesma fonte das telas de Relatórios (aep-conteudo).
-    const resultado = tabelaResultadoQuestionario(data, opts.efetivoPorGes);
+    const resultado = tabelaResultadoQuestionario(data, opts.efetivoPorGes, opts.avaliacaoCampo);
     const domCols = resultado.colunas;
     autoTable(doc, {
       startY: y,
