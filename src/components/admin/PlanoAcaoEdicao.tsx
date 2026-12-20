@@ -33,6 +33,7 @@ import {
 } from "@/lib/plano-acao";
 import { salvarAcaoPlano } from "@/lib/plano-acao-db";
 import { formatarErroSupabase } from "@/lib/supabase-erro";
+import { aplicarModeloAcoesPlano } from "@/lib/medidas-aep";
 
 export type EdicaoPlanoInventario = {
   empresaId: string;
@@ -213,6 +214,25 @@ export function DialogoEditarPlano({
         </div>
         <DialogFooter>
           <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                const id = chaveAcaoPlano(linha.gesChave, linha.perigo);
+                const r = aplicarModeloAcoesPlano({
+                  perigo: linha.perigo,
+                  atual: form.medidas,
+                  salvo: edicao.acoes[id]?.medidas,
+                });
+                if (r.aplicou) atualizar({ medidas: r.texto });
+                if (r.aplicou) toast.success("Modelo de ações aplicado. Salve para gravar.");
+                else if (r.recusou)
+                  toast.message("Ação já salva pelo técnico não foi alterada.");
+                else toast.message("Não há modelo de ações para este perigo.");
+              }}
+            >
+              Aplicar modelo do setor
+            </Button>
             <Button type="button" onClick={salvar} disabled={salvando}>
               {salvando ? "Salvando…" : "Salvar ação"}
             </Button>

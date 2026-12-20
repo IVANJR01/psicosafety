@@ -300,7 +300,10 @@ export function AepInventario({
   const pendencias = data
     ? pendenciasEmissaoAep(data, inv, efetivoPorGes, avaliacaoCampo)
     : [];
-  const [setorEditando, setSetorEditando] = useState<string | null>(null);
+  const [setorEditando, setSetorEditando] = useState<{
+    label: string;
+    aplicarModelo?: boolean;
+  } | null>(null);
   const [perigoEditando, setPerigoEditando] = useState<{
     ges: string;
     perigo: (typeof blocos.setores)[0]["perigos"][0];
@@ -334,12 +337,20 @@ export function AepInventario({
                 <div>{setor.processo}</div>
               </div>
               {edicao ? (
-                <div className="flex items-start justify-end">
+                <div className="flex flex-wrap items-start justify-end gap-1">
                   <Button
                     type="button"
                     variant="ghost"
                     size="sm"
-                    onClick={() => setSetorEditando(setor.label)}
+                    onClick={() => setSetorEditando({ label: setor.label, aplicarModelo: true })}
+                  >
+                    Aplicar modelo do setor
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setSetorEditando({ label: setor.label })}
                   >
                     Editar setor
                   </Button>
@@ -454,8 +465,13 @@ export function AepInventario({
       {edicao && setorEditando ? (
         <DialogoEditarSetor
           open
-          gesChave={setorEditando}
+          gesChave={setorEditando.label}
           edicao={edicao}
+          perigosInventario={
+            blocos.setores.find((s) => s.label === setorEditando.label)?.perigos.map((p) => p.perigo) ??
+            []
+          }
+          aplicarModeloAoAbrir={Boolean(setorEditando.aplicarModelo)}
           onClose={() => setSetorEditando(null)}
         />
       ) : null}

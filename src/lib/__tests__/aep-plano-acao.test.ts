@@ -70,6 +70,8 @@ describe("plano de ação editável", () => {
   it("ação salva substitui 'A definir com a empresa' nas células do PDF", () => {
     const inv = calcularInventario(ds);
     const sem = linhasPlano(inv).find((l) => l.perigo === SOBRECARGA && /Costura/.test(l.ges))!;
+    expect(sem.medidas.join(" ")).toMatch(/Revisar|Acompanhar|Aferir/);
+    expect(sem.medidas.some((m) => /^Manter\b/i.test(m))).toBe(false);
     expect(celulasPlano(sem).slice(-3)).toEqual(Array(3).fill("A definir com a empresa"));
     const acoes: AcoesPlano = {
       [chaveAcaoPlano(rotulo, SOBRECARGA)]: {

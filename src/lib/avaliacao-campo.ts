@@ -16,8 +16,7 @@ export type PerigoCampo = {
 export const MIN_JUSTIFICATIVA = 10;
 
 /** Placeholder das medidas que a empresa já tem — nunca vem do plano de ação. */
-export const PLACEHOLDER_MEDIDAS_EXISTENTES =
-  "Ex.: reuniões semanais, pausas programadas, canal de denúncia ou Nenhuma";
+export { PLACEHOLDER_MEDIDAS_EXISTENTES } from "@/lib/medidas-aep";
 
 export type AjustePCampo = {
   /** Presente só quando o P de campo é diferente do questionário. */
