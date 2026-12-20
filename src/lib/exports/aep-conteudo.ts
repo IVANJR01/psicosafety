@@ -733,7 +733,7 @@ export function linhasPlano(inv: InventarioCalculado, acoes: AcoesPlano = {}): L
     )
     .forEach(({ g, l }) => {
       const dom = l.itens[0]?.item.dominio ?? "";
-      const doModelo = acoesPlanoDoPerigo(l.perigo);
+      const doModelo = acoesPlanoDoPerigo(l.perigo, g.label);
       const sugeridas = ordenarMedidasOrganizacionaisPrimeiro(
         getRecomendacoesPorFaixa(dom, l.nivel.toUpperCase() as Nivel5),
       )

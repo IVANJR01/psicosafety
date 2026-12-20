@@ -221,6 +221,7 @@ export function DialogoEditarPlano({
                 const id = chaveAcaoPlano(linha.gesChave, linha.perigo);
                 const r = aplicarModeloAcoesPlano({
                   perigo: linha.perigo,
+                  gesChave: linha.gesChave,
                   atual: form.medidas,
                   salvo: edicao.acoes[id]?.medidas,
                 });

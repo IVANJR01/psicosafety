@@ -284,6 +284,7 @@ describe("telas sem textos antigos", () => {
     expect(edicao).toContain("AJUDA_EXPOSICAO");
     expect(edicao).toContain("AJUDA_MEDIDAS_EXISTENTES");
     expect(edicao).toContain("Efetivo total");
+    expect(edicao).toContain("AJUDA_EFETIVO_TOTAL");
     expect(edicao).toContain("Processo, ambiente ou atividade");
     expect(edicao).not.toMatch(/getRecomendacoesPorFaixa/);
   });
