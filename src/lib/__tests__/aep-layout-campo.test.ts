@@ -19,6 +19,7 @@ import {
   pendenciasEmissaoAep,
 } from "@/lib/exports/aep-conteudo";
 import { efetivoDasAvaliacoes, avaliacaoVazia } from "@/lib/avaliacao-campo";
+import { MODELOS_SETOR } from "@/lib/medidas-aep";
 import type { Resposta } from "@/lib/storage";
 
 /* Layout enxuto de campo da AEP (NR-01 / NR-17). DADOS FICTÍCIOS. */
@@ -189,7 +190,7 @@ describe("seção 05: os 9 itens da NR-01 em colunas próprias", () => {
     const { setores, tabelas, texto } = await gerar(ds);
     const costura = setores.find((s) => /Costura/.test(s.body[0][0]))!;
     expect(costura.body[0][1]).toBe("—");
-    expect(costura.body[0][2]).toBe("—");
+    expect(costura.body[0][2]).toBe(MODELOS_SETOR.costura.processo);
     expect(texto).not.toContain("[Descrever em campo]");
     expect(texto).not.toContain("total: [X]");
     expect(texto).not.toContain('[Informar controles ou "Nenhuma"]');
@@ -433,6 +434,9 @@ describe("checklist de pré-emissão", () => {
     const pend = pendenciasEmissaoAep(ds, inv);
     expect(pend.some((p) => p.tipo === "efetivo")).toBe(true);
     expect(pend.some((p) => p.tipo === "processo_expostos")).toBe(true);
+    expect(pend.filter((p) => p.tipo === "processo_expostos").every((p) => p.detalhe.startsWith("Expostos:"))).toBe(
+      true,
+    );
     expect(pend.some((p) => p.tipo === "assinatura")).toBe(true);
     expect(pend.find((p) => p.tipo === "assinatura")?.detalhe).toMatch(/Cidade\/UF/);
     expect(pend.map((p) => p.detalhe).join("\n")).not.toMatch(/\[Preencher\]|\/20__/);

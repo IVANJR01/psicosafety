@@ -25,6 +25,7 @@ import {
   medidasExistentesImprimiveis,
   medidasExistentesParaGravar,
   modeloDoGes,
+  processoImprimivel,
   semPrefixoManter,
   setorDoGes,
   vazouModeloCostura,
@@ -276,6 +277,88 @@ describe("NR-01: medidas existentes × plano de ação", () => {
         expect(acoes.join("\n"), `${setor} ${perigo}`).toMatch(/^Aferir/m);
       }
     }
+  });
+
+  it("cabeçalho vazio dos GES da Holanda recebe o processo do modelo, sem inventar efetivo", async () => {
+    expect(processoImprimivel("", "GES 01 — ADMINISTRATIVO")).toBe(MODELOS_SETOR.administrativo.processo);
+    expect(processoImprimivel("  ", "GES 03 — SEPARAÇÃO")).toBe(MODELOS_SETOR.separacao.processo);
+    expect(processoImprimivel("", "GES 04 — LOJA")).toBe(MODELOS_SETOR.loja.processo);
+    expect(processoImprimivel("", "GES 05 — LIMPEZA")).toBe(MODELOS_SETOR.limpeza.processo);
+    expect(processoImprimivel("", "GES 02 — COSTURA")).toBe(MODELOS_SETOR.costura.processo);
+    expect(processoImprimivel("Processo já salvo em campo", "GES 05 — LIMPEZA")).toBe(
+      "Processo já salvo em campo",
+    );
+    expect(processoImprimivel("", "GES 99 — Apoio")).toBe("");
+
+    const setoresHolanda = [
+      ["Administrativo", "01"],
+      ["Costura", "02"],
+      ["Separação", "03"],
+      ["Loja", "04"],
+      ["Limpeza", "05"],
+    ] as const;
+    const ds = buildAepDataset({
+      empresa: null,
+      empresaNome: "M G HOLANDA",
+      setorFiltro: "",
+      campanhaNome: "",
+      responsavelTecnico: "",
+      respostas: setoresHolanda.flatMap(([setor], i) => grupo(setor, i === 1 ? 6 : 3, 2)),
+      agruparPorGes: true,
+      gesPorSetor: Object.fromEntries(
+        setoresHolanda.map(([setor, ges]) => [gesMapKey("FIC", setor), ges]),
+      ),
+      gesCadastrados: setoresHolanda.map(([setor, ges]) => ({
+        codigoEmpresa: "FIC",
+        setor,
+        ges: `GES ${ges}`,
+      })),
+      dimensoes: DIMENSIONS,
+      rascunho: true,
+    });
+    const blocos = blocosInventario(calcularInventario(ds), undefined, {});
+    for (const s of blocos.setores) {
+      expect(s.processo, s.label).toBe(modeloDoGes(s.label).processo);
+      expect(s.processo, s.label).not.toBe("—");
+      expect(s.expostos, s.label).toBe("—");
+    }
+
+    const tabelas: Array<{ head: string[]; body: string[][] }> = [];
+    const orig = pdfLoader.carregarJsPdf;
+    const spy = vi.spyOn(pdfLoader, "carregarJsPdf").mockImplementation(async () => {
+      const { jsPDF: Real, autoTable } = await orig();
+      class J extends Real {
+        constructor(o?: ConstructorParameters<typeof Real>[0]) {
+          super(o);
+          this.save = (() => this) as unknown as J["save"];
+        }
+      }
+      const tabela = ((doc: never, o: { head?: string[][]; body?: unknown }) => {
+        tabelas.push({ head: o.head?.[0] ?? [], body: (o.body ?? []) as string[][] });
+        return (autoTable as (d: never, x: unknown) => unknown)(doc, o);
+      }) as unknown as typeof autoTable;
+      return { jsPDF: J as unknown as typeof Real, autoTable: tabela };
+    });
+    try {
+      await gerarRelatorioAEPpdf(ds, { throwOnError: true, incluirGraficos: false });
+    } finally {
+      spy.mockRestore();
+    }
+    const setoresPdf = tabelas.filter((t) => t.head.includes("Processo, ambiente ou atividade"));
+    expect(setoresPdf.length).toBe(blocos.setores.length);
+    for (const t of setoresPdf) {
+      expect(t.body[0][1]).toBe("—");
+      expect(t.body[0][2]).not.toBe("—");
+    }
+    expect(setoresPdf.find((t) => /Administrativo/.test(t.body[0][0]))!.body[0][2]).toBe(
+      MODELOS_SETOR.administrativo.processo,
+    );
+    expect(setoresPdf.find((t) => /Costura/.test(t.body[0][0]))!.body[0][2]).toBe(MODELOS_SETOR.costura.processo);
+    expect(setoresPdf.find((t) => /Separação/.test(t.body[0][0]))!.body[0][2]).toBe(MODELOS_SETOR.separacao.processo);
+    expect(setoresPdf.find((t) => /Loja/.test(t.body[0][0]))!.body[0][2]).toBe(MODELOS_SETOR.loja.processo);
+    expect(setoresPdf.find((t) => /Limpeza/.test(t.body[0][0]))!.body[0][2]).toBe(MODELOS_SETOR.limpeza.processo);
+    const sec03 = tabelas.find((t) => t.head.includes("Efetivo total"))!;
+    expect(sec03.body.every((l) => l[2] === "—")).toBe(true);
   });
 
   it("inventário vazio mostra Nenhuma; salvo aparece igual na tela e no plano não copia", () => {
