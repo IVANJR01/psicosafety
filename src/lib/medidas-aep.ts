@@ -16,11 +16,20 @@ type AjusteComMedidas = {
 
 export const TEXTO_NENHUMA_MEDIDA = "Nenhuma medida implementada";
 
-export const PLACEHOLDER_MEDIDAS_EXISTENTES =
-  "O que já existe hoje, sem o prefixo Manter. Ex.: controle de jornada e pausas. Em branco = Nenhuma medida implementada";
+export const EXEMPLO_MEDIDAS_EXISTENTES =
+  "Controle de jornada e banco de horas; respeito ao intervalo intrajornada; distribuição de lotes de produção acompanhada pela supervisão";
 
-export const PLACEHOLDER_EXPOSICAO =
-  "Duração, frequência ou jornada — não misturar com medidas";
+export const EXEMPLO_EXPOSICAO = "Diária, 8h/dia (44h semanais), seg. a sex.";
+
+export const PLACEHOLDER_MEDIDAS_EXISTENTES = `Ex.: ${EXEMPLO_MEDIDAS_EXISTENTES}. Em branco = ${TEXTO_NENHUMA_MEDIDA}`;
+
+export const AJUDA_MEDIDAS_EXISTENTES =
+  "O que já existe hoje (NR-01), sem o prefixo Manter e sem verbo de ação (revisar, acompanhar, aferir). Em branco = Nenhuma medida implementada.";
+
+export const PLACEHOLDER_EXPOSICAO = `Ex.: ${EXEMPLO_EXPOSICAO}`;
+
+export const AJUDA_EXPOSICAO =
+  "Só duração, frequência ou jornada. Não misturar com medidas existentes nem com o plano de ação.";
 
 /** Controles já presentes no setor, sem verbo de ação corretiva. */
 export const MODELO_MEDIDAS_EXISTENTES: Partial<Record<Perigo, string>> = {

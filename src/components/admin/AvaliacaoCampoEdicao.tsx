@@ -41,6 +41,8 @@ import { salvarAvaliacaoCampo } from "@/lib/avaliacao-campo-db";
 import { formatarErroSupabase } from "@/lib/supabase-erro";
 import type { PerigoInventario } from "@/lib/exports/aep-conteudo";
 import {
+  AJUDA_EXPOSICAO,
+  AJUDA_MEDIDAS_EXISTENTES,
   PLACEHOLDER_EXPOSICAO,
   aplicarModeloMedidasExistentes,
   aplicarModeloMedidasNoSetor,
@@ -263,9 +265,12 @@ export function DialogoEditarSetor({
               value={form.processo}
               onChange={(e) => atualizar({ processo: e.target.value })}
             />
+            <p className="text-xs text-muted-foreground">
+              Sai no PDF no cabeçalho do setor, junto com o efetivo.
+            </p>
           </div>
           <div className="space-y-1">
-            <Label>Expostos</Label>
+            <Label>Efetivo total</Label>
             <Input
               type="number"
               min={0}
@@ -276,6 +281,10 @@ export function DialogoEditarSetor({
                 })
               }
             />
+            <p className="text-xs text-muted-foreground">
+              Número de expostos. Sai no PDF no cabeçalho do setor e na coluna
+              Efetivo total (seção 03).
+            </p>
           </div>
           {form.perigos.map((p, i) => (
             <div key={`${p.perigo}-${i}`} className="rounded-md border p-3 space-y-2">
@@ -345,6 +354,7 @@ export function DialogoEditarSetor({
                   value={p.medidas}
                   onChange={(e) => atualizarPerigo(i, { medidas: e.target.value })}
                 />
+                <p className="text-xs text-muted-foreground">{AJUDA_MEDIDAS_EXISTENTES}</p>
               </div>
               <div className="space-y-1">
                 <Label>Exposição</Label>
@@ -353,6 +363,7 @@ export function DialogoEditarSetor({
                   value={p.exposicao}
                   onChange={(e) => atualizarPerigo(i, { exposicao: e.target.value })}
                 />
+                <p className="text-xs text-muted-foreground">{AJUDA_EXPOSICAO}</p>
               </div>
               <Button
                 type="button"
@@ -566,10 +577,7 @@ export function DialogoEditarPerigo({
                   : atualizarDetalhe({ medidas: e.target.value })
               }
             />
-            <p className="text-xs text-muted-foreground">
-              O que já existe hoje (NR-01), sem o prefixo Manter e sem texto de ação corretiva.
-              Em branco = Nenhuma medida implementada.
-            </p>
+            <p className="text-xs text-muted-foreground">{AJUDA_MEDIDAS_EXISTENTES}</p>
           </div>
           <div className="space-y-1">
             <Label>Exposição</Label>
@@ -582,6 +590,7 @@ export function DialogoEditarPerigo({
                   : atualizarDetalhe({ exposicao: e.target.value })
               }
             />
+            <p className="text-xs text-muted-foreground">{AJUDA_EXPOSICAO}</p>
           </div>
           <div className="max-w-xs space-y-1">
             <Label>P em campo</Label>

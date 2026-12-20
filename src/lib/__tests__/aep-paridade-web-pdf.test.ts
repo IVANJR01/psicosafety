@@ -15,7 +15,15 @@ import {
   linhasPlano,
   tabelaResultadoQuestionario,
 } from "@/lib/exports/aep-conteudo";
+import { avaliacaoVazia, efetivoDasAvaliacoes } from "@/lib/avaliacao-campo";
+import {
+  EXEMPLO_EXPOSICAO,
+  EXEMPLO_MEDIDAS_EXISTENTES,
+  MODELO_MEDIDAS_EXISTENTES,
+} from "@/lib/medidas-aep";
 import type { Resposta } from "@/lib/storage";
+
+const SOBRECARGA = "Excesso de demandas no trabalho (sobrecarga)";
 
 /*
  * Paridade tela × PDF. As abas de Relatórios desenham as linhas de
@@ -110,6 +118,7 @@ async function pdf(
   return {
     texto: textos.join(" ").replace(/\s+/g, " "),
     sec03: achar("GES / Setores"),
+    setores: tabelas.filter((t) => t.head.includes("Processo, ambiente ou atividade")),
     sec05: tabelas.filter((t) => t.head.includes("Nível") && t.head.includes("P")),
     sec06: tabelas.find((t) => t.head.includes("Medidas propostas")),
   };
@@ -272,6 +281,10 @@ describe("telas sem textos antigos", () => {
     expect(telas).toContain("Editar");
     const edicao = readFileSync("src/components/admin/AvaliacaoCampoEdicao.tsx", "utf8");
     expect(edicao).toContain("PLACEHOLDER_MEDIDAS_EXISTENTES");
+    expect(edicao).toContain("AJUDA_EXPOSICAO");
+    expect(edicao).toContain("AJUDA_MEDIDAS_EXISTENTES");
+    expect(edicao).toContain("Efetivo total");
+    expect(edicao).toContain("Processo, ambiente ou atividade");
     expect(edicao).not.toMatch(/getRecomendacoesPorFaixa/);
   });
 
@@ -294,5 +307,65 @@ describe("telas sem textos antigos", () => {
       "indicadoresComplementares",
     ])
       expect(pdfSrc).toContain(fn);
+  });
+});
+
+describe("Editar setor: efetivo, processo e exposição iguais na tela e nos PDFs", async () => {
+  const ds = montar(RESPOSTAS);
+  const rotulo = ds.gesInventario.find((g) => /Costura/.test(g.label))!.label;
+  const processo = "Costura de peças em linha, com máquina reta e overloque";
+  const avaliacaoCampo = {
+    [rotulo]: {
+      ...avaliacaoVazia(rotulo),
+      processo,
+      expostos: 18,
+      ajustesP: {
+        [SOBRECARGA]: {
+          justificativa: "",
+          medidas: MODELO_MEDIDAS_EXISTENTES[SOBRECARGA]!,
+          exposicao: EXEMPLO_EXPOSICAO,
+        },
+      },
+    },
+  };
+  const efetivoPorGes = efetivoDasAvaliacoes(avaliacaoCampo);
+  const inv = calcularInventario(ds);
+  const blocos = blocosInventario(inv, efetivoPorGes, avaliacaoCampo);
+  const web = blocos.setores.find((s) => s.label === rotulo)!;
+  const perigo = web.perigos.find((p) => p.perigo === SOBRECARGA)!;
+  const aep = await pdf(ds, () =>
+    gerarRelatorioAEPpdf(ds, {
+      throwOnError: true,
+      avaliacaoCampo,
+      efetivoPorGes,
+    }),
+  );
+  const pgr = await pdf(ds, () =>
+    gerarInventarioPgrPdf(ds, inv, { salvar: false, avaliacaoCampo, efetivoPorGes }),
+  );
+
+  it("Efetivo total da seção 03 e processo/expostos do inventário vêm do Editar setor", () => {
+    expect(web.expostos).toBe("18");
+    expect(web.processo).toBe(processo);
+    expect(tabelaResultadoQuestionario(ds, efetivoPorGes).linhas.find((l) => l.label === rotulo)?.efetivo).toBe(
+      "18",
+    );
+    const setorAep = aep.setores.find((t) => t.body.some((l) => /Costura/.test(l[0])))!;
+    const setorPgr = pgr.setores.find((t) => t.body.some((l) => /Costura/.test(l[0])))!;
+    expect(setorAep.body[0]).toEqual([web.setor, web.expostos, web.processo]);
+    expect(setorPgr.body[0]).toEqual(setorAep.body[0]);
+    expect(aep.sec03.body.find((l) => /Costura/.test(l[0]))?.[2]).toBe("18");
+  });
+
+  it("Exposição aceita só jornada e medidas existentes saem sem Manter", () => {
+    expect(perigo.exposicao).toBe(EXEMPLO_EXPOSICAO);
+    expect(perigo.medidas).toContain(EXEMPLO_MEDIDAS_EXISTENTES);
+    expect(perigo.medidas).not.toMatch(/^Manter/i);
+    const linhaAep = aep.sec05.flatMap((t) => t.body).find((l) => l[0].includes(SOBRECARGA))!;
+    const linhaPgr = pgr.sec05.flatMap((t) => t.body).find((l) => l[0].includes(SOBRECARGA))!;
+    expect(linhaAep[2]).toBe(perigo.medidas);
+    expect(linhaAep[3]).toBe(EXEMPLO_EXPOSICAO);
+    expect(linhaPgr[2]).toBe(linhaAep[2]);
+    expect(linhaPgr[3]).toBe(linhaAep[3]);
   });
 });

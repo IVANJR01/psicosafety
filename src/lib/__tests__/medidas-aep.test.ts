@@ -12,6 +12,8 @@ import {
   linhasPlano,
 } from "@/lib/exports/aep-conteudo";
 import {
+  EXEMPLO_EXPOSICAO,
+  EXEMPLO_MEDIDAS_EXISTENTES,
   MODELO_ACOES_PLANO,
   MODELO_MEDIDAS_EXISTENTES,
   TEXTO_NENHUMA_MEDIDA,
@@ -22,7 +24,7 @@ import {
   medidasExistentesParaGravar,
   semPrefixoManter,
 } from "@/lib/medidas-aep";
-import { avaliacaoVazia, type AvaliacoesCampo } from "@/lib/avaliacao-campo";
+import { avaliacaoVazia, efetivoDasAvaliacoes, type AvaliacoesCampo } from "@/lib/avaliacao-campo";
 import type { Resposta } from "@/lib/storage";
 
 const SOBRECARGA = "Excesso de demandas no trabalho (sobrecarga)";
@@ -86,9 +88,22 @@ describe("NR-01: medidas existentes × plano de ação", () => {
     expect(medidasExistentesParaGravar("Nenhuma medida implementada")).toBe("");
   });
 
+  it("modelos de medidas existentes não usam Manter nem verbo de ação", () => {
+    expect(MODELO_MEDIDAS_EXISTENTES[SOBRECARGA]).toBe(`${EXEMPLO_MEDIDAS_EXISTENTES}.`);
+    for (const [perigo, texto] of Object.entries(MODELO_MEDIDAS_EXISTENTES)) {
+      expect(texto, perigo).not.toMatch(/^(?:Manter|Revisar|Acompanhar|Aferir)\b/i);
+      const acoes = MODELO_ACOES_PLANO[perigo as keyof typeof MODELO_ACOES_PLANO]!;
+      expect(acoes.join("\n")).toMatch(/^Revisar/m);
+      expect(acoes.join("\n")).toMatch(/^Acompanhar/m);
+      expect(acoes.join("\n")).toMatch(/^Aferir/m);
+      expect(acoes.some((a) => /^Manter\b/i.test(a))).toBe(false);
+    }
+  });
+
   it("exposição recusa medida copiada e número isolado de R", () => {
     expect(exposicaoImprimivel("8", 8)).toBe("—");
     expect(exposicaoImprimivel("8 horas/dia")).toBe("8 horas/dia");
+    expect(exposicaoImprimivel(EXEMPLO_EXPOSICAO)).toBe(EXEMPLO_EXPOSICAO);
     expect(exposicaoImprimivel(MODELO_MEDIDAS_EXISTENTES[SOBRECARGA])).toBe("—");
     expect(exposicaoImprimivel("Manter controle de jornada")).toBe("—");
     expect(exposicaoImprimivel("Jornada diurna, 8h, segunda a sexta")).toBe(
@@ -240,6 +255,7 @@ describe("NR-01: medidas existentes × plano de ação", () => {
         throwOnError: true,
         incluirGraficos: false,
         avaliacaoCampo,
+        efetivoPorGes: efetivoDasAvaliacoes(avaliacaoCampo),
       });
     } finally {
       spy.mockRestore();
@@ -249,6 +265,13 @@ describe("NR-01: medidas existentes × plano de ação", () => {
     expect(linha?.[2]).toBe(salvo);
     expect(linha?.[3]).toBe("Jornada diurna, 8h");
     expect(linha?.[2]).not.toBe(MODELO_MEDIDAS_EXISTENTES[SOBRECARGA]);
+    const setorPdf = tabelas.find(
+      (t) => t.head.includes("Processo, ambiente ou atividade") && t.body.some((l) => /Costura/.test(l[0])),
+    );
+    expect(setorPdf?.body[0][1]).toBe("18");
+    expect(setorPdf?.body[0][2]).toBe("Costura de peças em linha");
+    const sec03 = tabelas.find((t) => t.head.includes("Efetivo total"));
+    expect(sec03?.body.find((l) => /Costura/.test(l[0]))?.[2]).toBe("18");
   });
 
   it("botão Aplicar modelo do setor existe e o inventário não puxa recomendações do plano", () => {
