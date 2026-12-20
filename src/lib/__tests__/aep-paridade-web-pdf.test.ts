@@ -12,6 +12,7 @@ import {
   avisosPlano,
   calcularInventario,
   indicadoresComplementares,
+  linhaLocalEDataAssinatura,
   linhasPlano,
   tabelaResultadoQuestionario,
 } from "@/lib/exports/aep-conteudo";
@@ -368,5 +369,20 @@ describe("Editar setor: efetivo, processo e exposição iguais na tela e nos PDF
     expect(linhaAep[3]).toBe(EXEMPLO_EXPOSICAO);
     expect(linhaPgr[2]).toBe(linhaAep[2]);
     expect(linhaPgr[3]).toBe(linhaAep[3]);
+  });
+});
+
+describe("paridade: Local e data do encerramento", () => {
+  it("PDF imprime a mesma linha da fonte única", async () => {
+    const agora = new Date("2026-12-20T18:00:00.000Z");
+    const empresa = { cidade: "Fortaleza", estado: "CE" };
+    const esperado = linhaLocalEDataAssinatura(empresa, { agora });
+    expect(esperado).toBe("Local e data: Fortaleza/CE, 20/12/2026");
+    const ds = { ...montar(RESPOSTAS), empresa: empresa as never };
+    const aep = await pdf(ds, () =>
+      gerarRelatorioAEPpdf(ds, { throwOnError: true, dataEmissao: agora }),
+    );
+    expect(aep.texto).toContain(esperado);
+    expect(aep.texto).not.toContain("____/____/________");
   });
 });

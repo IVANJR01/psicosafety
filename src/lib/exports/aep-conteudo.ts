@@ -195,8 +195,83 @@ export const FAIXAS_P: ReadonlyArray<readonly [string, string]> = [
 
 export const CABECALHO_FAIXAS_P = ["Faixa de criticidade", "P"] as const;
 
+/** Fuso da data de emissão da AEP (não o da coleta). */
+export const TZ_EMISSAO_AEP = "America/Fortaleza";
+
+/** Cópia em branco — só quando o técnico pede impressão para assinar à mão. */
 export const LOCAL_E_DATA_ASSINATURA =
   "Local e data: ________________________, ____/____/________";
+
+const LOCAL_ASSINATURA_EM_BRANCO = "________________________";
+
+type CadastroLocalAssinatura = {
+  cidade?: string | null;
+  estado?: string | null;
+  endereco?: string | null;
+} | null;
+
+function normalizarUf(estado?: string | null): string {
+  const t = String(estado ?? "").trim();
+  if (!t) return "";
+  return /^[A-Za-z]{2}$/.test(t) ? t.toUpperCase() : t;
+}
+
+/** "Rua X, Centro, Fortaleza - CE" → "Fortaleza/CE". */
+function localDoEndereco(endereco?: string | null): string {
+  const t = String(endereco ?? "").trim();
+  if (!t) return "";
+  const m = t.match(/([A-Za-zÀ-ÿ][A-Za-zÀ-ÿ .']+?)\s*[-–/,]\s*([A-Za-z]{2})\s*$/);
+  if (!m) return "";
+  return `${m[1].trim()}/${m[2].toUpperCase()}`;
+}
+
+/**
+ * Cidade/UF do cadastro da empresa. Sem cidade, tenta o município no fim do
+ * endereço (o “município configurado”). Não inventa local.
+ */
+export function formatarLocalAssinaturaAep(empresa?: CadastroLocalAssinatura): string {
+  const cidade = String(empresa?.cidade ?? "").trim();
+  const uf = normalizarUf(empresa?.estado);
+  if (cidade && uf) return `${cidade}/${uf}`;
+  if (cidade) return cidade;
+  return localDoEndereco(empresa?.endereco);
+}
+
+/** Interpreta ISO, `DD/MM/AAAA` ou Date; senão, agora. */
+export function dataEmissaoAep(quando?: Date | string | null): Date {
+  if (quando instanceof Date && !Number.isNaN(quando.getTime())) return quando;
+  const t = String(quando ?? "").trim();
+  if (t) {
+    const br = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(t);
+    if (br) return new Date(`${br[3]}-${br[2]}-${br[1]}T12:00:00-03:00`);
+    const d = new Date(t);
+    if (!Number.isNaN(d.getTime())) return d;
+  }
+  return new Date();
+}
+
+/** `DD/MM/AAAA` em `America/Fortaleza`, `pt-BR`. */
+export function formatarDataEmissaoAep(quando: Date | string | null = new Date()): string {
+  return new Intl.DateTimeFormat("pt-BR", {
+    timeZone: TZ_EMISSAO_AEP,
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+  }).format(dataEmissaoAep(quando));
+}
+
+/**
+ * Linha do encerramento. Padrão: `<Cidade/UF>, DD/MM/AAAA`. Sem município no
+ * cadastro, o local fica sublinhado e a data de emissão entra mesmo assim.
+ */
+export function linhaLocalEDataAssinatura(
+  empresa?: CadastroLocalAssinatura,
+  opts?: { emBranco?: boolean; agora?: Date | string | null },
+): string {
+  if (opts?.emBranco) return LOCAL_E_DATA_ASSINATURA;
+  const local = formatarLocalAssinaturaAep(empresa) || LOCAL_ASSINATURA_EM_BRANCO;
+  return `Local e data: ${local}, ${formatarDataEmissaoAep(opts?.agora ?? new Date())}`;
+}
 
 /**
  * Helvetica/WinAnsi do jsPDF não tem × nem alguns traços: viravam lixo (`rR=`, `Tc`).
@@ -387,7 +462,9 @@ export function pendenciasEmissaoAep(
       );
     }
   }
-  push("assinatura", "Data de assinatura no encerramento");
+  if (!formatarLocalAssinaturaAep(data.empresa)) {
+    push("assinatura", "Cidade/UF da empresa (cadastro) para o local de assinatura");
+  }
   return out;
 }
 

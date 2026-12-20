@@ -33,7 +33,7 @@ import {
   TEXTO_FORMULA_CRITICIDADE,
   FAIXAS_P,
   CABECALHO_FAIXAS_P,
-  LOCAL_E_DATA_ASSINATURA,
+  linhaLocalEDataAssinatura,
   avisosPlano,
   ajustesImprimiveis,
   calcularInventario,
@@ -113,6 +113,13 @@ export type AepPdfOptions = {
       status: string;
     }>
   >;
+  /**
+   * true = linha "Local e data" em branco, para assinar à mão.
+   * Padrão false: preenche Cidade/UF + data de emissão (America/Fortaleza).
+   */
+  dataAssinaturaEmBranco?: boolean;
+  /** Data de emissão (testes). Sem ela, vale `responsavelTec.dataEmissao` ou agora. */
+  dataEmissao?: Date | string;
 };
 
 export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions = {}) {
@@ -686,7 +693,14 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
       doc.setFont("helvetica", "normal");
       doc.setFontSize(9.5);
       rgb([40, 40, 40]);
-      doc.text(LOCAL_E_DATA_ASSINATURA, margin, y);
+      doc.text(
+        linhaLocalEDataAssinatura(e, {
+          emBranco: opts.dataAssinaturaEmBranco === true,
+          agora: opts.dataEmissao ?? rt?.dataEmissao,
+        }),
+        margin,
+        y,
+      );
       y += 40;
       const larg = (pageW - margin * 2 - 40) / 2;
       const cx1 = margin + larg / 2;
