@@ -210,7 +210,9 @@ describe("PDF do AEP conforme o Guia MTE", () => {
     expect(t).toContain(
       "S: 3 = estresse ocupacional; 4 = transtornos psicológicos / DORT; 5 = adoecimento ou lesão grave.",
     );
-    expect(t).toContain("(5 - média) / 4 × 100");
+    expect(t).toContain("((5 - média) / 4) x 100");
+    expect(t).toContain("100% = máximo da escala");
+    expect(t).not.toContain("\u00d7");
   });
 });
 

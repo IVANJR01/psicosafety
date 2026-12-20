@@ -8,6 +8,12 @@ import {
   type AepPdfOptions,
 } from "@/lib/exports/aep-pdf";
 import { buildAepDataset, gesMapKey } from "@/lib/exports/aep-data";
+import {
+  calcularInventario,
+  exposicaoImprimivel,
+  justificativaImprimivel,
+  pendenciasEmissaoAep,
+} from "@/lib/exports/aep-conteudo";
 import type { Resposta } from "@/lib/storage";
 
 /* Layout enxuto de campo da AEP (NR-01 / NR-17). DADOS FICTÍCIOS. */
@@ -127,11 +133,12 @@ describe("seção 01: CNPJ e CNAE formatados", () => {
 describe("seção 03: efetivo e indicadores complementares", () => {
   const ds = montar(base());
 
-  it("coluna Efetivo total: [Preencher] sem cadastro; número quando informado", async () => {
+  it("coluna Efetivo total: traço sem cadastro; número quando informado", async () => {
     const sem = await gerar(ds);
     const col = sem.estatistica.head.indexOf("Efetivo total");
     expect(col).toBe(2);
-    expect(sem.estatistica.body.every((l) => l[col] === "[Preencher]")).toBe(true);
+    expect(sem.estatistica.body.every((l) => l[col] === "—")).toBe(true);
+    expect(sem.texto).not.toContain("[Preencher]");
 
     const rotuloCostura = ds.gesInventario.find((g) => /Costura/.test(g.label))!.label;
     const com = await gerar(ds, { efetivoPorGes: { [rotuloCostura]: 25 } });
@@ -289,8 +296,83 @@ describe("seção 06: acompanhamento e aferição separados", () => {
 describe("seção 07: local e data", () => {
   it("linha acima das assinaturas", async () => {
     const { texto } = await gerar(montar(base()));
-    const i = texto.indexOf("Local e data: ________________________, ____/____/20__");
+    expect(texto).not.toContain("/20__");
+    const i = texto.indexOf("Local e data: ________________________, ____/____/________");
     expect(i).toBeGreaterThan(texto.indexOf("ENCERRAMENTO, ASSINATURAS E GUARDA"));
     expect(i).toBeLessThan(texto.indexOf("Responsável técnico — elaboração"));
+  });
+});
+
+describe("fórmulas, faixas de P e exposição sem vazamento de R", () => {
+  it("seção 02 usa x 100 e 100% = máximo, sem o sinal ×", async () => {
+    const { texto, tabelas } = await gerar(montar(base()));
+    expect(texto).toContain("((média - 1) / 4) x 100");
+    expect(texto).toContain("((5 - média) / 4) x 100");
+    expect(texto).toContain("100% = máximo da escala");
+    expect(texto).not.toContain("\u00d7");
+    expect(texto).not.toMatch(/rR\s*=|\bTc\b/);
+    const faixas = tabelas.find((t) => t.head.includes("Faixa de criticidade"));
+    expect(faixas?.body.map((l) => l[1])).toEqual([
+      "P1 — Rara",
+      "P2 — Pouco provável",
+      "P3 — Possível",
+      "P4 — Provável",
+      "P5 — Muito provável",
+    ]);
+    expect(tabelas.some((t) => t.head[0] === "P x S")).toBe(true);
+  });
+
+  it("número isolado (R) não ocupa a coluna Exposição", async () => {
+    const ds = montar(base());
+    const rotulo = ds.gesInventario.find((g) => /Costura/.test(g.label))!.label;
+    const { tabelas } = await gerar(ds, {
+      avaliacaoCampo: {
+        [rotulo]: {
+          gesChave: rotulo,
+          processo: "Costura de peças",
+          expostos: 18,
+          medidas: "",
+          exposicao: "8",
+          perigos: [],
+          ajustesP: {
+            "Excesso de demandas no trabalho (sobrecarga)": {
+              p: 2,
+              justificativa: "Medida em campo",
+              medidas: "Controle de jornada",
+              exposicao: "8",
+            },
+          },
+        },
+      },
+    });
+    const riscos = tabelas.filter((t) => t.head.includes("Perigo e fonte"));
+    const setores = tabelas.filter((t) => t.head.includes("Processo, ambiente ou atividade"));
+    const idx = setores.findIndex((s) => /Costura/.test(s.body[0][0]));
+    const sobrecarga = riscos[idx].body.find((l) => /Excesso de demandas/.test(l[0]))!;
+    expect(sobrecarga[3]).toBe("—");
+    expect(sobrecarga[3]).not.toBe("8");
+  });
+});
+
+describe("checklist de pré-emissão", () => {
+  it("lista efetivo, processo/expostos, justificativa genérica e data", () => {
+    const ds = montar(base());
+    const inv = calcularInventario(ds);
+    const pend = pendenciasEmissaoAep(ds, inv);
+    expect(pend.some((p) => p.tipo === "efetivo")).toBe(true);
+    expect(pend.some((p) => p.tipo === "processo_expostos")).toBe(true);
+    expect(pend.some((p) => p.tipo === "assinatura")).toBe(true);
+    expect(pend.map((p) => p.detalhe).join("\n")).not.toMatch(/\[Preencher\]|\/20__/);
+  });
+
+  it("justificativaImprimivel recusa genérico e rR=/Tc; exposicaoImprimivel recusa 8", () => {
+    expect(justificativaImprimivel("Medida em campo")).toBe(false);
+    expect(justificativaImprimivel("Verificado em campo")).toBe(false);
+    expect(justificativaImprimivel("rR= Tc")).toBe(false);
+    expect(
+      justificativaImprimivel("Visita em 10/11: metas trocadas sem aviso, relatado por toda a equipe."),
+    ).toBe(true);
+    expect(exposicaoImprimivel("8", 8)).toBe("—");
+    expect(exposicaoImprimivel("8 horas/dia")).toBe("8 horas/dia");
   });
 });

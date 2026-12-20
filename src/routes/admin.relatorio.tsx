@@ -86,7 +86,11 @@ import { CorrigirFuncoesDialog } from "@/components/admin/CorrigirFuncoesDialog"
 import { CorrigirSetorDialog } from "@/components/admin/CorrigirSetorDialog";
 import { RespostasOcultasCard } from "@/components/admin/RespostasOcultasCard";
 import type { AepDataset } from "@/lib/exports/aep-data";
-import { calcularInventario, type InventarioCalculado } from "@/lib/exports/aep-conteudo";
+import {
+  calcularInventario,
+  pendenciasEmissaoAep,
+  type InventarioCalculado,
+} from "@/lib/exports/aep-conteudo";
 import {
   ajustesDasAvaliacoes,
   efetivoDasAvaliacoes,
@@ -1023,12 +1027,51 @@ function Relatorio() {
                   ? await carregarAcoesPlano(dataset.empresa.id, campanhaIdPdf)
                   : {};
                 const ajustesSalvos = ajustesDasAvaliacoes(avaliacaoCampoPdf);
+                const efetivoPdf = efetivoDasAvaliacoes(avaliacaoCampoPdf);
+                const invPdf = calcularInventario(
+                  dataset,
+                  ajustesSalvos.ajustes,
+                  ajustesSalvos.justificativas,
+                );
+                const pendencias = pendenciasEmissaoAep(
+                  dataset,
+                  invPdf,
+                  efetivoPdf,
+                  avaliacaoCampoPdf,
+                ).filter((p) => p.tipo !== "assinatura");
+                if (
+                  pendencias.length > 0 &&
+                  !(await confirmar({
+                    titulo: "Campos pendentes na AEP",
+                    descricao: (
+                      <>
+                        <p className="mb-2">
+                          O PDF não imprime [Preencher] nem ano incompleto (/20). Ainda falta:
+                        </p>
+                        <ul className="list-disc pl-4 space-y-1">
+                          {pendencias.map((p) => (
+                            <li key={p.detalhe}>{p.detalhe}</li>
+                          ))}
+                        </ul>
+                        <p className="mt-2 text-muted-foreground">
+                          A data de assinatura fica em branco no encerramento, para preencher à
+                          mão.
+                        </p>
+                      </>
+                    ),
+                    confirmar: "Gerar mesmo assim",
+                  }))
+                ) {
+                  toast.dismiss(loadingId);
+                  toast.info("Exportação cancelada. Nenhum arquivo foi gerado.");
+                  return;
+                }
                 await gerarRelatorioAEPpdf(dataset, {
                   ajustesP: ajustesSalvos.ajustes,
                   justificativasP: ajustesSalvos.justificativas,
                   avaliacaoCampo: avaliacaoCampoPdf,
                   acoesPlano: acoesPlanoPdf,
-                  efetivoPorGes: efetivoDasAvaliacoes(avaliacaoCampoPdf),
+                  efetivoPorGes: efetivoPdf,
                   incluirGraficos: true,
                   incluirPlanoAcao: true,
                   incluirAnexos: true,
@@ -1639,6 +1682,7 @@ function Relatorio() {
           {aepTela.ok ? (
             <>
               <AepInventario
+                data={aepTela.data}
                 inv={aepTela.inv}
                 avaliacaoCampo={avaliacoesCampo}
                 efetivoPorGes={efetivoDasAvaliacoes(avaliacoesCampo)}

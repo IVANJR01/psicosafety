@@ -134,8 +134,8 @@ export function tabelaResultadoQuestionario(
     const agrupado = l.label.startsWith(`${ROTULO_DEMAIS_SETORES}:`);
     // Efetivo é o nº de trabalhadores do GES (cadastro), não de respostas.
     const efetivo = agrupado
-      ? "[Preencher]"
-      : String(efetivoDoGes(l.label, efetivoPorGes) ?? "[Preencher]");
+      ? CELULA_AUSENTE
+      : String(efetivoDoGes(l.label, efetivoPorGes) ?? CELULA_AUSENTE);
     if (!l.dominios) {
       return {
         label: l.label,
@@ -167,9 +167,64 @@ export function tabelaResultadoQuestionario(
   return { colunas, linhas };
 }
 
+/** Célula sem dado de campo: traço, nunca "[Preencher]". */
+export const CELULA_AUSENTE = "—";
+
 export const NOTA_TABELA_RESULTADO =
-  "Valores = criticidade média do domínio (0% = sem risco percebido; 100% = máximo). " +
+  "Valores = criticidade média do domínio. 0% = nenhum risco percebido na escala; 100% = máximo da escala. " +
   "n/a = domínio não medido nesta versão. Funções e quantidades com até 3 respostas são omitidas por sigilo.";
+
+/** Fórmulas da seção 02, em ASCII (o × do Helvetica saía corrompido no PDF). */
+export const TEXTO_FORMULA_CRITICIDADE =
+  "Criticidade direta = ((média - 1) / 4) x 100; invertida = ((5 - média) / 4) x 100. " +
+  "0% = nenhum risco percebido na escala; 100% = máximo da escala.";
+
+export const FAIXAS_P: ReadonlyArray<readonly [string, string]> = [
+  ["0% a 20%", "P1 — Rara"],
+  ["21% a 40%", "P2 — Pouco provável"],
+  ["41% a 60%", "P3 — Possível"],
+  ["61% a 80%", "P4 — Provável"],
+  ["81% a 100%", "P5 — Muito provável"],
+];
+
+export const CABECALHO_FAIXAS_P = ["Faixa de criticidade", "P"] as const;
+
+export const LOCAL_E_DATA_ASSINATURA =
+  "Local e data: ________________________, ____/____/________";
+
+/**
+ * Helvetica/WinAnsi do jsPDF não tem × nem alguns traços: viravam lixo (`rR=`, `Tc`).
+ */
+export function textoPdfSeguro(s: string): string {
+  return s
+    .replace(/\u00d7/g, "x")
+    .replace(/\u2715/g, "x")
+    .replace(/\u22c5/g, "x")
+    .replace(/[\u2012\u2013\u2014\u2212]/g, "-")
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "");
+}
+
+const JUSTIFICATIVA_GENERICA =
+  /^(medidas?|ajust(e|ado)|verificad[oa]|verificando|vericado)\s+em\s+campo\.?$/i;
+const JUSTIFICATIVA_CORROMPIDA = /rR\s*=|\bTc\b/;
+
+/** Justificativa completa o bastante para ir ao PDF (não genérica nem truncada). */
+export function justificativaImprimivel(texto: string): boolean {
+  const t = texto.replace(/\s+/g, " ").trim();
+  if (t.length < 24) return false;
+  if (JUSTIFICATIVA_GENERICA.test(t)) return false;
+  if (JUSTIFICATIVA_CORROMPIDA.test(t)) return false;
+  return true;
+}
+
+/** Exposição descritiva. Número isolado (o R = 8 vazando) não é exposição. */
+export function exposicaoImprimivel(texto: string | null | undefined, r?: number | null): string {
+  const t = (texto ?? "").replace(/\s+/g, " ").trim();
+  if (!t) return CELULA_AUSENTE;
+  if (/^\d+([.,]\d+)?$/.test(t)) return CELULA_AUSENTE;
+  if (r != null && t === String(r)) return CELULA_AUSENTE;
+  return t;
+}
 
 export function notaTabelaResultado(data: AepDataset): string {
   return (
@@ -276,6 +331,59 @@ export function calcularInventario(
   return { gesInventario, ajustesFeitos, linhasRelato };
 }
 
+/** Só ajustes com justificativa completa — genérico/truncado/corrompido fica de fora. */
+export function ajustesImprimiveis(ajustes: AjusteFeito[]): AjusteFeito[] {
+  return ajustes.filter((a) => justificativaImprimivel(a.justificativa));
+}
+
+export type PendenciaEmissao = {
+  tipo: "efetivo" | "processo_expostos" | "assinatura" | "justificativa";
+  detalhe: string;
+};
+
+/** O que ainda falta preencher antes de emitir a AEP (não bloqueia o PDF). */
+export function pendenciasEmissaoAep(
+  data: AepDataset,
+  inv: InventarioCalculado,
+  efetivoPorGes?: Record<string, number>,
+  avaliacoes: AvaliacoesCampo = {},
+): PendenciaEmissao[] {
+  const out: PendenciaEmissao[] = [];
+  const visto = new Set<string>();
+  const push = (tipo: PendenciaEmissao["tipo"], detalhe: string) => {
+    if (visto.has(detalhe)) return;
+    visto.add(detalhe);
+    out.push({ tipo, detalhe });
+  };
+  const resultado = tabelaResultadoQuestionario(data, efetivoPorGes);
+  for (const l of resultado.linhas) {
+    if (l.efetivo === CELULA_AUSENTE) {
+      push("efetivo", `Efetivo total: ${l.rotulo.replace(/\n/g, " ")}`);
+    }
+  }
+  const blocos = blocosInventario(inv, efetivoPorGes, avaliacoes);
+  for (const s of blocos.setores) {
+    const processoVazio = !s.processo || s.processo === CELULA_AUSENTE;
+    const expostosVazio = !s.expostos || s.expostos === CELULA_AUSENTE;
+    if (processoVazio || expostosVazio) {
+      const falta = [processoVazio ? "Processo" : null, expostosVazio ? "Expostos" : null]
+        .filter(Boolean)
+        .join("/");
+      push("processo_expostos", `${falta}: ${s.setor}`);
+    }
+  }
+  for (const a of inv.ajustesFeitos) {
+    if (!justificativaImprimivel(a.justificativa)) {
+      push(
+        "justificativa",
+        `Justificativa de P incompleta: ${formatLabelGes(a.g.label).replace(/\n/g, " ")} — ${a.l.perigo}`,
+      );
+    }
+  }
+  push("assinatura", "Data de assinatura no encerramento");
+  return out;
+}
+
 export const PENDENTE_CAMPO_SIGILO = "Pendente de avaliação em campo (sigilo — n < 3)";
 export const TITULO_VERIFICACAO_SIGILOSA =
   "Verificação sigilosa — Comportamentos ofensivos (empresa toda)";
@@ -340,7 +448,7 @@ function linhaCampo(p: PerigoCampo): PerigoInventario {
     fonte: p.fonte.trim(),
     agravos: AGRAVOS[p.perigo],
     medidas: traco(p.medidas),
-    exposicao: traco(p.exposicao),
+    exposicao: exposicaoImprimivel(p.exposicao, r),
     p: p.p,
     s: p.s,
     nivel: nivelDoRisco(r),
@@ -401,7 +509,10 @@ export function blocosInventario(
         fonte: extra?.fonte.trim() || fonteDoQuestionario(l),
         agravos: l.agravos,
         medidas: traco(extra?.medidas || detalhe?.medidas),
-        exposicao: traco(extra?.exposicao || detalhe?.exposicao),
+        exposicao: exposicaoImprimivel(
+          extra?.exposicao || detalhe?.exposicao || campo?.exposicao,
+          l.r,
+        ),
         p: l.p,
         s: l.s,
         nivel: l.nivel,

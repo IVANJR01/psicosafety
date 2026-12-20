@@ -286,12 +286,30 @@ describe("justificativa do P ajustado em campo", () => {
       expect.stringContaining("Costura"),
       "Baixa clareza de papel/função",
       "P1",
-      "P4 (R = 12, Moderado)",
+      "P4",
+      "12",
+      "Moderado",
       texto,
     ]);
     const linha = inventario.find((l) => l[1] === "Baixa clareza de papel/função")!;
     expect(linha[5]).toBe("4\najustado");
     expect(linha[7]).toBe("Moderado");
+  });
+
+  it("justificativa genérica ou corrompida não entra na tabela", async () => {
+    const { justificativas, inventario } = await gerar(ds, {
+      ajustesP,
+      justificativasP: { [rotulo]: { "Baixa clareza de papel/função": "Medida em campo" } },
+    });
+    expect(justificativas ?? []).toHaveLength(0);
+    const linha = inventario.find((l) => l[1] === "Baixa clareza de papel/função")!;
+    expect(linha[5]).toBe("4\najustado");
+
+    const corrompida = await gerar(ds, {
+      ajustesP,
+      justificativasP: { [rotulo]: { "Baixa clareza de papel/função": "rR= Tc ajuste" } },
+    });
+    expect(corrompida.justificativas ?? []).toHaveLength(0);
   });
 });
 

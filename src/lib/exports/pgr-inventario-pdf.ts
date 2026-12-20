@@ -11,6 +11,7 @@ import { desenharInventarioSecao05 } from "./inventario-secao05-pdf";
 import {
   type InventarioCalculado,
   avisosPlano,
+  ajustesImprimiveis,
   blocosInventario,
   CABECALHO_PLANO,
   celulasPlano,
@@ -19,6 +20,7 @@ import {
   NOTA_DORT_NR17,
   NOTA_PLANO,
   SEM_ACAO_OBRIGATORIA,
+  textoPdfSeguro,
 } from "./aep-conteudo";
 
 const PRIMARY: [number, number, number] = [15, 23, 42];
@@ -109,7 +111,8 @@ export async function gerarInventarioPgrPdf(
   };
   paragrafo(NOTA_DORT_NR17, 8, "italic");
 
-  if (inv.ajustesFeitos.length) {
+  const ajustesOk = ajustesImprimiveis(inv.ajustesFeitos);
+  if (ajustesOk.length) {
     if (y + 40 > H - 45) {
       doc.addPage("a4", "landscape");
       y = margin + 10;
@@ -122,24 +125,31 @@ export async function gerarInventarioPgrPdf(
           "Perigo",
           "P do questionário",
           "P em campo",
+          "R",
+          "Nível",
           "Justificativa do responsável técnico (NR-01, 1.5.7.3.3)",
         ],
       ],
-      body: inv.ajustesFeitos.map(({ g, l, justificativa }) => [
-        formatLabelGes(g.label),
-        l.perigo,
+      body: ajustesOk.map(({ g, l, justificativa }) => [
+        textoPdfSeguro(formatLabelGes(g.label)),
+        textoPdfSeguro(l.perigo),
         `P${l.pQuestionario}`,
-        `P${l.p} (R = ${l.r}, ${l.nivel})`,
-        justificativa,
+        `P${l.p}`,
+        String(l.r),
+        l.nivel,
+        textoPdfSeguro(justificativa),
       ]),
       headStyles: { fillColor: PRIMARY, textColor: 255, fontSize: 7.5 },
       styles: { fontSize: 7.2, cellPadding: 3, valign: "top", overflow: "linebreak" },
       columnStyles: {
-        0: { cellWidth: 120, fontStyle: "bold" },
-        1: { cellWidth: 160 },
-        2: { cellWidth: 70, halign: "center" },
-        3: { cellWidth: 110 },
+        0: { cellWidth: 110, fontStyle: "bold" },
+        1: { cellWidth: 150 },
+        2: { cellWidth: 58, halign: "center" },
+        3: { cellWidth: 52, halign: "center" },
+        4: { cellWidth: 28, halign: "center" },
+        5: { cellWidth: 70, halign: "center" },
       },
+      showHead: "everyPage",
       rowPageBreak: "avoid",
       margin: { left: margin, right: margin, top: margin, bottom: 40 },
     });

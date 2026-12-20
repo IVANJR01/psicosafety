@@ -36,6 +36,13 @@ function garantirEspaco(doc: jsPDF, y: number, margem: number, minimo: number): 
   return margem + 16;
 }
 
+function corFundoCelula(fill: unknown): [number, number, number] {
+  if (Array.isArray(fill) && fill.length >= 3) {
+    return [Number(fill[0]), Number(fill[1]), Number(fill[2])];
+  }
+  return [255, 255, 255];
+}
+
 function linhasPerigo(perigos: PerigoInventario[], pendente: boolean): string[][] {
   if (pendente) return [[PENDENTE_CAMPO_SIGILO, "—", "—", "—", "—", "—", "—"]];
   return perigos.map((p) => [
@@ -55,12 +62,14 @@ function tabelaRiscos(
   body: string[][],
   startY: number,
   margin: number,
+  continuacao?: string,
 ) {
   const largura = doc.internal.pageSize.getWidth() - margin * 2;
   autoTable(doc, {
     startY,
     head: [[...CABECALHO_INVENTARIO]],
     body,
+    showHead: "everyPage",
     headStyles: { fillColor: ACCENT, textColor: 255, fontSize: 8, valign: "middle", halign: "center" },
     styles: { fontSize: 8, cellPadding: 4, valign: "top", overflow: "linebreak" },
     columnStyles: {
@@ -77,16 +86,28 @@ function tabelaRiscos(
       column: { index: number };
       cell: {
         raw: unknown;
-        styles: { fillColor?: unknown; textColor?: unknown; fontStyle?: string; fontSize?: number };
+        text?: string[];
+        styles: {
+          fillColor?: unknown;
+          textColor?: unknown;
+          fontStyle?: string;
+          fontSize?: number;
+          halign?: string;
+        };
       };
     }) => {
       if (h.section === "head" && h.column.index < 4) {
-        (h.cell.styles as { halign?: string }).halign = "left";
+        h.cell.styles.halign = "left";
         return;
       }
       if (h.section !== "body") return;
       if (h.column.index === 4 && String(h.cell.raw ?? "").includes(MARCA_P_AJUSTADO)) {
         h.cell.styles.fontSize = 7;
+      }
+      if (h.column.index === 0 && String(h.cell.raw ?? "").includes("\n")) {
+        // Altura fica com o texto; a cor some para o didDrawCell não duplicar.
+        const fundo = corFundoCelula(h.cell.styles.fillColor);
+        h.cell.styles.textColor = fundo;
       }
       if (h.column.index !== 6) return;
       const n5 = corNivel(h.cell.raw);
@@ -114,9 +135,8 @@ function tabelaRiscos(
       if (quebra < 0) return;
       const perigo = bruto.slice(0, quebra);
       const fonte = bruto.slice(quebra + 1);
-      const fill = h.cell.styles.fillColor;
-      if (Array.isArray(fill)) doc.setFillColor(fill[0], fill[1], fill[2]);
-      else doc.setFillColor(255, 255, 255);
+      const fundo = corFundoCelula(h.cell.styles.fillColor);
+      doc.setFillColor(fundo[0], fundo[1], fundo[2]);
       const pad = 3;
       doc.rect(h.cell.x + 0.4, h.cell.y + 0.4, h.cell.width - 0.8, h.cell.height - 0.8, "F");
       const maxW = h.cell.width - pad * 2;
@@ -132,8 +152,17 @@ function tabelaRiscos(
       doc.setTextColor(100, 100, 100);
       doc.text(doc.splitTextToSize(fonte, maxW) as string[], h.cell.x + pad, y);
     },
+    didDrawPage: continuacao
+      ? (h: { pageNumber: number }) => {
+          if (h.pageNumber < 2) return;
+          doc.setFont("helvetica", "italic");
+          doc.setFontSize(8);
+          doc.setTextColor(90, 90, 90);
+          doc.text(`Continuação — ${continuacao}`, margin, margin + 8);
+        }
+      : undefined,
     rowPageBreak: "avoid",
-    margin: { left: margin, right: margin, top: margin + 12, bottom: 36 },
+    margin: { left: margin, right: margin, top: margin + 22, bottom: 36 },
   });
 }
 
@@ -161,11 +190,13 @@ export function desenharInventarioSecao05(
 
   const largura = doc.internal.pageSize.getWidth() - margin * 2;
   for (const setor of inventario.setores) {
-    y = garantirEspaco(doc, y, margin, 72);
+    // Cabeçalho do GES + thead + ao menos uma linha de risco na mesma página.
+    y = garantirEspaco(doc, y, margin, 128);
     autoTable(doc, {
       startY: y,
       head: [[...CABECALHO_SETOR_INVENTARIO]],
       body: [[setor.setor, setor.expostos, setor.processo]],
+      showHead: "everyPage",
       headStyles: { fillColor: PRIMARY, textColor: 255, fontSize: 8 },
       styles: { fontSize: 8, cellPadding: 4, valign: "middle", overflow: "linebreak" },
       columnStyles: {
@@ -173,9 +204,17 @@ export function desenharInventarioSecao05(
         1: { cellWidth: largura * 0.14 },
         2: { cellWidth: largura * 0.52 },
       },
-      margin: { left: margin, right: margin, top: margin + 12, bottom: 36 },
+      rowPageBreak: "avoid",
+      margin: { left: margin, right: margin, top: margin + 22, bottom: 36 },
     });
-    tabelaRiscos(doc, autoTable, linhasPerigo(setor.perigos, setor.pendente), finalY(doc), margin);
+    tabelaRiscos(
+      doc,
+      autoTable,
+      linhasPerigo(setor.perigos, setor.pendente),
+      finalY(doc),
+      margin,
+      setor.setor,
+    );
     y = finalY(doc) + 10;
   }
 
