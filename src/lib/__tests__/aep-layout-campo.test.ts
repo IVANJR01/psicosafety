@@ -11,7 +11,11 @@ import { buildAepDataset, gesMapKey } from "@/lib/exports/aep-data";
 import {
   calcularInventario,
   exposicaoImprimivel,
+  formatarDataEmissaoAep,
+  formatarLocalAssinaturaAep,
   justificativaImprimivel,
+  linhaLocalEDataAssinatura,
+  LOCAL_E_DATA_ASSINATURA,
   pendenciasEmissaoAep,
 } from "@/lib/exports/aep-conteudo";
 import type { Resposta } from "@/lib/storage";
@@ -294,12 +298,43 @@ describe("seção 06: acompanhamento e aferição separados", () => {
 });
 
 describe("seção 07: local e data", () => {
-  it("linha acima das assinaturas", async () => {
-    const { texto } = await gerar(montar(base()));
+  const agora = new Date("2026-12-20T18:00:00.000Z");
+
+  it("fonte única: Cidade/UF e data America/Fortaleza; em branco só sob flag", () => {
+    expect(formatarLocalAssinaturaAep({ cidade: "Fortaleza", estado: "ce" })).toBe("Fortaleza/CE");
+    expect(
+      formatarLocalAssinaturaAep({ endereco: "Rua das Flores, 10, Centro, Juazeiro do Norte - CE" }),
+    ).toBe("Juazeiro do Norte/CE");
+    expect(formatarLocalAssinaturaAep({ cidade: "  ", estado: "" })).toBe("");
+    expect(formatarDataEmissaoAep(agora)).toBe("20/12/2026");
+    expect(formatarDataEmissaoAep("20/12/2026")).toBe("20/12/2026");
+    expect(
+      linhaLocalEDataAssinatura({ cidade: "Fortaleza", estado: "CE" }, { agora }),
+    ).toBe("Local e data: Fortaleza/CE, 20/12/2026");
+    expect(linhaLocalEDataAssinatura({ cidade: "Fortaleza", estado: "CE" }, { emBranco: true })).toBe(
+      LOCAL_E_DATA_ASSINATURA,
+    );
+    expect(linhaLocalEDataAssinatura(null, { agora })).toBe(
+      "Local e data: ________________________, 20/12/2026",
+    );
+  });
+
+  it("preenche cidade/UF e data de emissão acima das assinaturas", async () => {
+    const ds = montar(base(), { nome: "Fictícia", cidade: "Fortaleza", estado: "ce" });
+    const { texto } = await gerar(ds, { dataEmissao: agora });
+    expect(texto).toContain("Local e data: Fortaleza/CE, 20/12/2026");
+    expect(texto).not.toContain("____/____/________");
     expect(texto).not.toContain("/20__");
-    const i = texto.indexOf("Local e data: ________________________, ____/____/________");
+    const i = texto.indexOf("Local e data: Fortaleza/CE, 20/12/2026");
     expect(i).toBeGreaterThan(texto.indexOf("ENCERRAMENTO, ASSINATURAS E GUARDA"));
     expect(i).toBeLessThan(texto.indexOf("Responsável técnico — elaboração"));
+  });
+
+  it("flag em branco deixa a linha para assinatura manual", async () => {
+    const { texto } = await gerar(montar(base(), { cidade: "Fortaleza", estado: "CE" }), {
+      dataAssinaturaEmBranco: true,
+    });
+    expect(texto).toContain(LOCAL_E_DATA_ASSINATURA);
   });
 });
 
@@ -355,14 +390,19 @@ describe("fórmulas, faixas de P e exposição sem vazamento de R", () => {
 });
 
 describe("checklist de pré-emissão", () => {
-  it("lista efetivo, processo/expostos, justificativa genérica e data", () => {
+  it("lista efetivo, processo/expostos, justificativa genérica e cidade/UF", () => {
     const ds = montar(base());
     const inv = calcularInventario(ds);
     const pend = pendenciasEmissaoAep(ds, inv);
     expect(pend.some((p) => p.tipo === "efetivo")).toBe(true);
     expect(pend.some((p) => p.tipo === "processo_expostos")).toBe(true);
     expect(pend.some((p) => p.tipo === "assinatura")).toBe(true);
+    expect(pend.find((p) => p.tipo === "assinatura")?.detalhe).toMatch(/Cidade\/UF/);
     expect(pend.map((p) => p.detalhe).join("\n")).not.toMatch(/\[Preencher\]|\/20__/);
+    const comLocal = montar(base(), { nome: "Fictícia", cidade: "Fortaleza", estado: "CE" });
+    expect(pendenciasEmissaoAep(comLocal, calcularInventario(comLocal)).some((p) => p.tipo === "assinatura")).toBe(
+      false,
+    );
   });
 
   it("justificativaImprimivel recusa genérico e rR=/Tc; exposicaoImprimivel recusa 8", () => {

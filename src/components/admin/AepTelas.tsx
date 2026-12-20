@@ -38,6 +38,7 @@ import {
   SUBTITULO_INVENTARIO,
   TITULO_VERIFICACAO_SIGILOSA,
   notaTabelaResultado,
+  linhaLocalEDataAssinatura,
   pendenciasEmissaoAep,
   tabelaResultadoQuestionario,
   type InventarioCalculado,
@@ -66,19 +67,42 @@ function Multilinha({ texto, className }: { texto: string; className?: string })
 }
 
 /** Checklist visível antes de emitir: o PDF não imprime [Preencher] nem /20. */
-export function ChecklistPreEmissao({ pendencias }: { pendencias: PendenciaEmissao[] }) {
-  if (!pendencias.length) return null;
+export function ChecklistPreEmissao({
+  pendencias,
+  localEData,
+}: {
+  pendencias: PendenciaEmissao[];
+  localEData?: string;
+}) {
+  if (!pendencias.length && !localEData) return null;
   return (
-    <div className="flex gap-2 rounded-lg border border-amber-200 bg-amber-50/70 px-4 py-3 text-sm text-amber-950">
-      <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
-      <div className="space-y-1">
-        <p className="font-medium">Pré-emissão — ainda falta preencher</p>
-        <ul className="list-disc pl-4 text-xs space-y-0.5">
-          {pendencias.map((p) => (
-            <li key={p.detalhe}>{p.detalhe}</li>
-          ))}
-        </ul>
-      </div>
+    <div className="space-y-2">
+      {localEData ? (
+        <div className="flex gap-2 rounded-lg border bg-muted/30 px-4 py-3 text-sm">
+          <Info className="h-4 w-4 shrink-0 mt-0.5 text-muted-foreground" />
+          <div className="space-y-1 text-xs text-muted-foreground">
+            <p className="font-medium text-foreground">Encerramento do PDF</p>
+            <p>{localEData}</p>
+            <p>
+              Data no fuso America/Fortaleza. Para assinar à mão, marque “Imprimir local e data em
+              branco” na exportação.
+            </p>
+          </div>
+        </div>
+      ) : null}
+      {pendencias.length > 0 ? (
+        <div className="flex gap-2 rounded-lg border border-amber-200 bg-amber-50/70 px-4 py-3 text-sm text-amber-950">
+          <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
+          <div className="space-y-1">
+            <p className="font-medium">Pré-emissão — ainda falta preencher</p>
+            <ul className="list-disc pl-4 text-xs space-y-0.5">
+              {pendencias.map((p) => (
+                <li key={p.detalhe}>{p.detalhe}</li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -316,7 +340,10 @@ export function AepInventario({
         </h2>
         <p className="text-xs text-muted-foreground">{SUBTITULO_INVENTARIO}</p>
         <p className="text-xs text-muted-foreground">{NOTA_P_PROVISORIO}</p>
-        <ChecklistPreEmissao pendencias={pendencias} />
+        <ChecklistPreEmissao
+          pendencias={pendencias}
+          localEData={data ? linhaLocalEDataAssinatura(data.empresa) : undefined}
+        />
         {blocos.setores.map((setor) => (
           <div key={setor.label} className="rounded-lg border overflow-hidden">
             <div className="grid gap-2 bg-muted/40 px-4 py-3 md:grid-cols-[1.2fr_0.4fr_1.6fr_auto]">

@@ -5,6 +5,7 @@ import { ordemPtBr } from "@/lib/utils";
 import { ehGrupoAgrupado } from "@/lib/agrupamento-sigilo";
 import { useEffect, useMemo, useState } from "react";
 import { Card, CardContent } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -88,6 +89,7 @@ import { RespostasOcultasCard } from "@/components/admin/RespostasOcultasCard";
 import type { AepDataset } from "@/lib/exports/aep-data";
 import {
   calcularInventario,
+  linhaLocalEDataAssinatura,
   pendenciasEmissaoAep,
   type InventarioCalculado,
 } from "@/lib/exports/aep-conteudo";
@@ -243,6 +245,7 @@ function Relatorio() {
   const [setorSel, setSetorSel] = useState<string>(ALL);
   const [campanhaSel, setCampanhaSel] = useState<string>(ALL);
   const [gerandoPdf, setGerandoPdf] = useState(false);
+  const [dataAssinaturaEmBranco, setDataAssinaturaEmBranco] = useState(false);
   const [erroInfo, setErroInfo] = useState<AEPErrorInfo | null>(null);
   const [erroOpen, setErroOpen] = useState(false);
   const [pendentesFuncao, setPendentesFuncao] = useState<Resposta[]>([]);
@@ -701,6 +704,7 @@ function Relatorio() {
             e GES.
           </p>
         </div>
+        <div className="flex flex-col items-stretch gap-2 md:items-end">
         <div className="flex items-center gap-2 flex-wrap">
           <Button
             onClick={async () => {
@@ -1038,7 +1042,7 @@ function Relatorio() {
                   invPdf,
                   efetivoPdf,
                   avaliacaoCampoPdf,
-                ).filter((p) => p.tipo !== "assinatura");
+                ).filter((p) => !(dataAssinaturaEmBranco && p.tipo === "assinatura"));
                 if (
                   pendencias.length > 0 &&
                   !(await confirmar({
@@ -1054,8 +1058,9 @@ function Relatorio() {
                           ))}
                         </ul>
                         <p className="mt-2 text-muted-foreground">
-                          A data de assinatura fica em branco no encerramento, para preencher à
-                          mão.
+                          {dataAssinaturaEmBranco
+                            ? "A linha Local e data fica em branco no encerramento, para preencher à mão."
+                            : linhaLocalEDataAssinatura(dataset.empresa)}
                         </p>
                       </>
                     ),
@@ -1075,6 +1080,7 @@ function Relatorio() {
                   incluirGraficos: true,
                   incluirPlanoAcao: true,
                   incluirAnexos: true,
+                  dataAssinaturaEmBranco,
                   throwOnError: true,
                   controlesMap: controlesMap as any,
                   contextoReavaliacao:
@@ -1161,6 +1167,16 @@ function Relatorio() {
               <Download className="h-4 w-4 mr-1.5" /> Baixar respostas
             </Button>
           )}
+        </div>
+        {podeVerQualitativoSst ? (
+          <label className="flex items-center gap-2 text-xs text-muted-foreground cursor-pointer select-none">
+            <Checkbox
+              checked={dataAssinaturaEmBranco}
+              onCheckedChange={(v) => setDataAssinaturaEmBranco(v === true)}
+            />
+            Imprimir local e data em branco (assinatura manual)
+          </label>
+        ) : null}
         </div>
       </div>
 
