@@ -353,6 +353,22 @@ export function modeloDoGes(gesChave?: string | null): ModeloSetor {
   return MODELOS_SETOR[setorDoGes(gesChave) ?? "costura"];
 }
 
+/**
+ * Cabeçalho `Processo, ambiente ou atividade`: texto salvo, ou o rascunho do
+ * GES se o campo ainda estiver vazio. Só na impressão — não regrava o banco
+ * e não inventa efetivo. GES sem modelo conhecido fica em branco (o PDF
+ * mostra "—").
+ */
+export function processoImprimivel(
+  texto: string | null | undefined,
+  gesChave?: string | null,
+): string {
+  const t = (texto ?? "").replace(/\s+/g, " ").trim();
+  if (t && t !== "—" && t !== "-" && t !== "–") return t;
+  const setor = setorDoGes(gesChave);
+  return setor ? MODELOS_SETOR[setor].processo : "";
+}
+
 const PREFIXO_MANTER = /^(?:manter|anter)(?:\s+e\s+recordar)?\s+/i;
 const LIXO_APOS_MANTER = /^(?:práticas?\s+(?:do\s+plano|existentes)|e\s+recordar\s+práticas?(?:\s+do\s+plano)?)[:.\s]*$/i;
 const NENHUMA_RE = /^(?:—|-|–|nenhuma(?:\s+medida(?:\s+implementada)?)?\.?)$/i;

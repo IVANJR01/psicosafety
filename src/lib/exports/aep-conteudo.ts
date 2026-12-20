@@ -44,6 +44,7 @@ import { getRecomendacoesPorFaixa } from "@/lib/recomendacoes";
 import {
   acoesPlanoDoPerigo,
   medidasExistentesImprimiveis,
+  processoImprimivel,
   textoPareceMedida,
   tituloAcaoSemManter,
 } from "@/lib/medidas-aep";
@@ -574,7 +575,7 @@ export function blocosInventario(
   const setores = inv.gesInventario.map((g): BlocoSetorInventario => {
     const campo = avaliacaoDoGes(avaliacoes, g.label);
     const efetivo = campo?.expostos ?? efetivoDoGes(g.label, efetivoPorGes);
-    const processo = traco(campo?.processo);
+    const processo = traco(processoImprimivel(campo?.processo, g.label));
     const expostos = efetivo != null ? String(efetivo) : "—";
     const setor = formatLabelGes(g.label).replace(/\n/g, " ");
 
