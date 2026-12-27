@@ -81,6 +81,7 @@ import {
   dominiosNaoMedidos,
 } from "@/lib/exports/aep-data";
 import { carregarGesCadastradosDoModuloSetores } from "@/lib/exports/aep-ges-client";
+import { mensagemSemGesCadastrado } from "@/lib/exports/aep-ges-mensagens";
 import { gerarRelatorioAEPpdf } from "@/lib/exports/aep-pdf";
 import { AEPErrorDialog, type AEPErrorInfo } from "@/components/admin/AEPErrorDialog";
 import { CorrigirFuncoesDialog } from "@/components/admin/CorrigirFuncoesDialog";
@@ -897,12 +898,11 @@ function Relatorio() {
                   throw new Error(mensagemRecorteDaVersao(recorteVersao, pv.nomeVersao));
                 respostasParaDataset = recorteVersao.respostas;
 
+                etapa = "validacao_ges_cadastrados";
                 qtdGesCadastrados = gesCadFiltro.length;
                 console.log("[AEP-PDF] GES carregados:", qtdGesCadastrados);
                 if (gesCadFiltro.length === 0) {
-                  throw new Error(
-                    "Não há GES cadastrados para esta empresa. Cadastre os Grupos de Exposição Similar no módulo Setores antes de exportar.",
-                  );
+                  throw new Error(mensagemSemGesCadastrado(gesAtual.setoresSemGes));
                 }
 
                 etapa = "validacao_ges_respostas";

@@ -7,7 +7,7 @@ type EmpresaGesRef = { id?: string | null; codigo?: string | null };
 export async function carregarGesCadastradosDoModuloSetores(
   empresas: EmpresaGesRef[],
   codigoEmpresa?: string,
-): Promise<{ gesMap: GesMap; rows: GesCadastradoRow[] }> {
+): Promise<{ gesMap: GesMap; rows: GesCadastradoRow[]; setoresSemGes: string[] }> {
   let empresasFonte = codigoEmpresa
     ? empresas.filter((e) => String(e.codigo ?? "").trim() === codigoEmpresa)
     : empresas;
@@ -23,28 +23,34 @@ export async function carregarGesCadastradosDoModuloSetores(
   }
 
   const ids = empresasFonte.map((e) => e.id).filter(Boolean) as string[];
-  if (ids.length === 0) return { gesMap: {}, rows: [] };
+  if (ids.length === 0) return { gesMap: {}, rows: [], setoresSemGes: [] };
 
   const { data, error } = await supabase
     .from("empresa_setores")
     .select("empresa_id, nome, ges")
     .in("empresa_id", ids)
     .eq("status", "active")
-    .not("ges", "is", null)
     .order("nome");
   if (error) throw error;
 
   const empresaById = new Map(empresasFonte.map((e) => [e.id, String(e.codigo ?? "").trim()]));
   const gesMap: GesMap = {};
   const rows: GesCadastradoRow[] = [];
+  // Setores ativos sem código GES: não entram na AEP, mas são listados na
+  // mensagem de erro para o usuário saber o que preencher.
+  const setoresSemGes: string[] = [];
   (data ?? []).forEach((row: any) => {
     const codigo = empresaById.get(row.empresa_id);
     const setor = String(row.nome ?? "").trim();
     const ges = String(row.ges ?? "").trim();
-    if (!codigo || !setor || !ges) return;
+    if (!codigo || !setor) return;
+    if (!ges) {
+      setoresSemGes.push(setor);
+      return;
+    }
     gesMap[gesMapKey(codigo, setor)] = ges;
     rows.push({ codigoEmpresa: codigo, setor, ges });
   });
 
-  return { gesMap, rows };
+  return { gesMap, rows, setoresSemGes };
 }
