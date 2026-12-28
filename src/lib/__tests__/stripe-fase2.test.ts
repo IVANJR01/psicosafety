@@ -351,12 +351,13 @@ beforeEach(montar);
 // ---------------------------------------------------------------------------
 // Configuração: só modo teste
 // ---------------------------------------------------------------------------
-describe("configuração — somente modo TESTE", () => {
-  it("identifica o modo pela chave e bloqueia chave live nesta fase", () => {
+describe("configuração — modo pela chave", () => {
+  it("identifica o modo pela chave (teste e live liberados)", () => {
     expect(modoDaChave("sk_test_ficticia")).toBe("test");
     expect(modoDaChave("rk_test_ficticia")).toBe("test");
     expect(lerConfiguracaoStripe({ STRIPE_SECRET_KEY: "sk_test_ficticia" }).modo).toBe("test");
-    expect(() => lerConfiguracaoStripe({ STRIPE_SECRET_KEY: "sk_live_ficticia" })).toThrow(
+    expect(lerConfiguracaoStripe({ STRIPE_SECRET_KEY: "sk_live_ficticia" }).modo).toBe("live");
+    expect(() => lerConfiguracaoStripe({ STRIPE_SECRET_KEY: "pk_live_ficticia" })).toThrow(
       ConfiguracaoStripeError,
     );
     expect(() => lerConfiguracaoStripe({})).toThrow(/não configurada/);
