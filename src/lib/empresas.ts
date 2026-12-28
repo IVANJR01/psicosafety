@@ -1,4 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
+import { erroComMensagemDeLimite } from "@/lib/entitlement";
 
 export type SetorRow = { id: string; nome: string; ges?: string | null; status?: string };
 export type FuncaoRow = { id: string; nome: string; setor_id: string | null };
@@ -181,7 +182,7 @@ export async function createEmpresa(nome: string, extra?: Partial<Empresa>): Pro
       .select()
       .single();
     if (!error && data) return hydrateEmpresa(data);
-    if (error && !String(error.message).includes("duplicate")) throw error;
+    if (error && !String(error.message).includes("duplicate")) throw erroComMensagemDeLimite(error);
   }
   throw new Error("Não foi possível gerar um código único");
 }
