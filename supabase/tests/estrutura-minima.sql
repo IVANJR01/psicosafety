@@ -7,7 +7,9 @@
 -- Simula o Supabase: papéis anon/authenticated/service_role e auth.uid(),
 -- que lê o usuário da configuração local `request.jwt.claim.sub`.
 
-CREATE EXTENSION IF NOT EXISTS pgcrypto;
+-- Como no Supabase: pgcrypto no esquema extensions (extensions.hmac).
+CREATE SCHEMA IF NOT EXISTS extensions;
+CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA extensions;
 
 DO $$ BEGIN
   CREATE ROLE anon NOLOGIN;
@@ -76,7 +78,8 @@ CREATE TABLE public.empresas (
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
   owner_user_id uuid,
-  archived_at timestamptz
+  archived_at timestamptz,
+  logo_url text
 );
 
 CREATE TABLE public.campanhas (
@@ -306,6 +309,471 @@ CREATE OR REPLACE FUNCTION public.atualizar_funcao_resposta(p_id uuid, p_funcao 
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public' AS $$ BEGIN RAISE EXCEPTION 'versao antiga'; END $$;
 CREATE OR REPLACE FUNCTION public.unificar_setores(p_origem uuid, p_destino uuid)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public' AS $$ BEGIN RAISE EXCEPTION 'versao antiga'; END $$;
+
+
+-- ---------------------------------------------------------------------------
+-- Contratos reais de produção que a migration do Modelo A substitui ou usa.
+-- Corpos copiados de pg_get_functiondef no banco de produção (28/12/2026),
+-- para o teste partir do que existe de verdade (inclusive a
+-- arquivar_empresa(text) só de admin e a coleta pelo código da empresa).
+-- ---------------------------------------------------------------------------
+CREATE TABLE public.app_secrets (key text PRIMARY KEY, value text NOT NULL);
+ALTER TABLE public.app_secrets ENABLE ROW LEVEL SECURITY;
+-- Segredo FICTÍCIO, só deste banco local.
+INSERT INTO public.app_secrets VALUES ('link_signing_secret', 'segredo-ficticio-de-teste');
+
+CREATE TABLE public.questionario_versoes (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  codigo text NOT NULL,
+  nome text NOT NULL,
+  descricao text,
+  vigente boolean NOT NULL DEFAULT false,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE public.questionario_versoes ENABLE ROW LEVEL SECURITY;
+INSERT INTO public.questionario_versoes (codigo, nome, vigente) VALUES ('v-teste', 'Versão de teste', true);
+
+CREATE OR REPLACE FUNCTION public._get_secret(p_key text)
+ RETURNS text
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+  SELECT value FROM public.app_secrets WHERE key = p_key LIMIT 1;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.respostas_nunca_apagar()
+ RETURNS trigger
+ LANGUAGE plpgsql
+AS $function$
+begin
+  raise exception 'Respostas coletadas não podem ser apagadas. Use "ocultar".'
+    using errcode = '42501';
+end;
+$function$;
+CREATE TRIGGER trg_respostas_nunca_apagar BEFORE DELETE ON public.respostas FOR EACH ROW EXECUTE FUNCTION respostas_nunca_apagar();
+
+CREATE OR REPLACE FUNCTION public.respostas_validar_funcao()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SET search_path TO 'public'
+AS $function$
+BEGIN
+  IF NEW.setor IS NOT NULL AND length(trim(NEW.setor)) > 0
+     AND (NEW.funcao IS NULL OR length(trim(NEW.funcao)) = 0) THEN
+    RAISE EXCEPTION 'funcao_obrigatoria' USING ERRCODE = 'P0001';
+  END IF;
+  RETURN NEW;
+END;
+$function$;
+CREATE TRIGGER trg_respostas_validar_funcao BEFORE INSERT OR UPDATE OF setor, funcao ON public.respostas FOR EACH ROW EXECUTE FUNCTION respostas_validar_funcao();
+
+CREATE OR REPLACE FUNCTION public.arquivar_empresa(p_codigo text)
+ RETURNS boolean
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_empresa_id uuid;
+BEGIN
+  IF NOT public.has_role(auth.uid(), 'admin'::public.app_role) THEN
+    RAISE EXCEPTION 'permissao_negada_admin' USING ERRCODE = '42501';
+  END IF;
+
+  SELECT id INTO v_empresa_id
+  FROM public.empresas
+  WHERE lower(codigo) = lower(trim(p_codigo))
+    AND archived_at IS NULL
+  FOR UPDATE;
+
+  IF v_empresa_id IS NULL THEN
+    RAISE EXCEPTION 'empresa_nao_encontrada_ou_ja_arquivada' USING ERRCODE = 'P0002';
+  END IF;
+
+  UPDATE public.campanhas
+  SET ativa = false, updated_at = now()
+  WHERE empresa_id = v_empresa_id;
+
+  UPDATE public.empresas
+  SET archived_at = now(), updated_at = now()
+  WHERE id = v_empresa_id;
+
+  RETURN true;
+END;
+$function$;
+REVOKE ALL ON FUNCTION public.arquivar_empresa(text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.arquivar_empresa(text) TO authenticated, service_role;
+
+CREATE OR REPLACE FUNCTION public.gerar_link_assinado(p_codigo text, p_validade_dias integer DEFAULT 7)
+ RETURNS TABLE(exp bigint, sig text)
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_secret text;
+  v_exp bigint;
+  v_payload text;
+BEGIN
+  IF NOT public.has_role(auth.uid(), 'admin'::app_role) THEN
+    RAISE EXCEPTION 'permissao_negada' USING ERRCODE = 'P0001';
+  END IF;
+  IF p_codigo IS NULL OR length(trim(p_codigo)) = 0 THEN
+    RAISE EXCEPTION 'codigo_invalido' USING ERRCODE = 'P0001';
+  END IF;
+  IF p_validade_dias <= 0 OR p_validade_dias > 365 THEN
+    RAISE EXCEPTION 'validade_invalida' USING ERRCODE = 'P0001';
+  END IF;
+  v_secret := public._get_secret('link_signing_secret');
+  v_exp := (extract(epoch from (now() + (p_validade_dias || ' days')::interval)) * 1000)::bigint;
+  v_payload := lower(trim(p_codigo)) || '|' || v_exp::text;
+  RETURN QUERY SELECT
+    v_exp,
+    encode(extensions.hmac(v_payload::bytea, v_secret::bytea, 'sha256'), 'hex');
+END;
+$function$;
+REVOKE ALL ON FUNCTION public.gerar_link_assinado(text, integer) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.gerar_link_assinado(text, integer) TO authenticated, service_role;
+
+CREATE OR REPLACE FUNCTION public.inserir_resposta_admin(p_codigo text, p_setor text, p_funcao text, p_answers jsonb, p_created_at timestamp with time zone DEFAULT NULL::timestamp with time zone)
+ RETURNS uuid
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_empresa_id uuid;
+  v_nome text;
+  v_id uuid;
+  v_when timestamptz := COALESCE(p_created_at, now());
+BEGIN
+  IF NOT public.has_role(auth.uid(), 'admin'::app_role) THEN
+    RAISE EXCEPTION 'permissao_negada' USING ERRCODE = 'P0001';
+  END IF;
+  IF jsonb_typeof(p_answers) <> 'object' THEN
+    RAISE EXCEPTION 'answers_invalidas' USING ERRCODE = 'P0001';
+  END IF;
+  SELECT id, nome INTO v_empresa_id, v_nome
+  FROM public.empresas WHERE lower(codigo) = lower(trim(p_codigo)) LIMIT 1;
+  IF v_empresa_id IS NULL THEN
+    RAISE EXCEPTION 'empresa_nao_encontrada' USING ERRCODE = 'P0001';
+  END IF;
+  INSERT INTO public.respostas (empresa_id, codigo_empresa, nome_empresa, setor, funcao, answers, created_at)
+  VALUES (
+    v_empresa_id, trim(p_codigo), v_nome,
+    NULLIF(trim(coalesce(p_setor, '')), ''),
+    NULLIF(trim(coalesce(p_funcao, '')), ''),
+    p_answers, v_when
+  ) RETURNING id INTO v_id;
+  RETURN v_id;
+END;
+$function$;
+REVOKE ALL ON FUNCTION public.inserir_resposta_admin(text, text, text, jsonb, timestamptz) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.inserir_resposta_admin(text, text, text, jsonb, timestamptz) TO authenticated, service_role;
+
+CREATE OR REPLACE FUNCTION public.submeter_resposta_publica(p_codigo text, p_setor text, p_funcao text, p_answers jsonb, p_exp bigint DEFAULT NULL::bigint)
+ RETURNS uuid
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_empresa_id uuid;
+  v_nome text;
+  v_id uuid;
+  v_versao_id uuid;
+BEGIN
+  IF p_exp IS NOT NULL AND p_exp > 0
+     AND p_exp < (extract(epoch FROM now()) * 1000)::bigint THEN
+    RAISE EXCEPTION 'link_expirado' USING ERRCODE = 'P0001';
+  END IF;
+  IF p_codigo IS NULL OR length(trim(p_codigo)) = 0 THEN
+    RAISE EXCEPTION 'codigo_invalido' USING ERRCODE = 'P0001';
+  END IF;
+  IF jsonb_typeof(p_answers) <> 'object' THEN
+    RAISE EXCEPTION 'answers_invalidas' USING ERRCODE = 'P0001';
+  END IF;
+
+  SELECT id INTO v_versao_id
+  FROM public.questionario_versoes
+  WHERE vigente = true
+  LIMIT 1;
+  IF v_versao_id IS NULL THEN
+    RAISE EXCEPTION 'versao_questionario_vigente_nao_encontrada' USING ERRCODE = 'P0001';
+  END IF;
+
+  SELECT id, nome INTO v_empresa_id, v_nome
+  FROM public.empresas
+  WHERE lower(codigo) = lower(trim(p_codigo))
+    AND archived_at IS NULL
+  LIMIT 1;
+  IF v_empresa_id IS NULL THEN
+    RAISE EXCEPTION 'empresa_nao_encontrada' USING ERRCODE = 'P0001';
+  END IF;
+
+  INSERT INTO public.respostas (
+    empresa_id, codigo_empresa, nome_empresa, setor, funcao, answers, versao_id
+  ) VALUES (
+    v_empresa_id, trim(p_codigo), v_nome,
+    NULLIF(trim(coalesce(p_setor, '')), ''),
+    NULLIF(trim(coalesce(p_funcao, '')), ''),
+    p_answers, v_versao_id
+  )
+  RETURNING id INTO v_id;
+
+  RETURN v_id;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.submeter_resposta_assinada(p_codigo text, p_exp bigint, p_sig text, p_setor text, p_funcao text, p_answers jsonb)
+ RETURNS uuid
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_secret text;
+  v_payload text;
+  v_expected text;
+  v_empresa_id uuid;
+  v_nome text;
+  v_id uuid;
+  v_versao_id uuid;
+BEGIN
+  IF p_codigo IS NULL OR length(trim(p_codigo)) = 0 THEN
+    RAISE EXCEPTION 'codigo_invalido' USING ERRCODE = 'P0001';
+  END IF;
+  IF p_exp IS NULL OR p_sig IS NULL OR length(p_sig) <> 64 THEN
+    RAISE EXCEPTION 'assinatura_invalida' USING ERRCODE = 'P0001';
+  END IF;
+  IF p_exp < (extract(epoch FROM now()) * 1000)::bigint THEN
+    RAISE EXCEPTION 'link_expirado' USING ERRCODE = 'P0001';
+  END IF;
+  IF jsonb_typeof(p_answers) <> 'object' THEN
+    RAISE EXCEPTION 'answers_invalidas' USING ERRCODE = 'P0001';
+  END IF;
+
+  v_secret := public._get_secret('link_signing_secret');
+  v_payload := lower(trim(p_codigo)) || '|' || p_exp::text;
+  v_expected := encode(extensions.hmac(v_payload::bytea, v_secret::bytea, 'sha256'), 'hex');
+  IF v_expected <> lower(p_sig) THEN
+    RAISE EXCEPTION 'assinatura_invalida' USING ERRCODE = 'P0001';
+  END IF;
+
+  SELECT id INTO v_versao_id
+  FROM public.questionario_versoes
+  WHERE vigente = true
+  LIMIT 1;
+  IF v_versao_id IS NULL THEN
+    RAISE EXCEPTION 'versao_questionario_vigente_nao_encontrada' USING ERRCODE = 'P0001';
+  END IF;
+
+  SELECT id, nome INTO v_empresa_id, v_nome
+  FROM public.empresas
+  WHERE lower(codigo) = lower(trim(p_codigo))
+    AND archived_at IS NULL
+  LIMIT 1;
+  IF v_empresa_id IS NULL THEN
+    RAISE EXCEPTION 'empresa_nao_encontrada' USING ERRCODE = 'P0001';
+  END IF;
+
+  INSERT INTO public.respostas (
+    empresa_id, codigo_empresa, nome_empresa, setor, funcao, answers, versao_id
+  ) VALUES (
+    v_empresa_id, trim(p_codigo), v_nome,
+    NULLIF(trim(coalesce(p_setor, '')), ''),
+    NULLIF(trim(coalesce(p_funcao, '')), ''),
+    p_answers, v_versao_id
+  )
+  RETURNING id INTO v_id;
+  RETURN v_id;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.submeter_resposta_campanha(p_codigo text, p_setor text, p_funcao text, p_answers jsonb)
+ RETURNS uuid
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_camp record;
+  v_empresa record;
+  v_id uuid;
+  v_versao_id uuid;
+  v_setor_norm text := NULLIF(trim(coalesce(p_setor, '')), '');
+  v_in_scope boolean;
+BEGIN
+  IF p_codigo IS NULL OR length(trim(p_codigo)) = 0 THEN
+    RAISE EXCEPTION 'codigo_invalido' USING ERRCODE = 'P0001';
+  END IF;
+  IF jsonb_typeof(p_answers) <> 'object' THEN
+    RAISE EXCEPTION 'answers_invalidas' USING ERRCODE = 'P0001';
+  END IF;
+
+  SELECT c.id, c.empresa_id, c.ativa, c.inicio, c.fim,
+         COALESCE(c.scope_mode::text, 'all_sectors') AS scope_mode
+  INTO v_camp
+  FROM public.campanhas c
+  JOIN public.empresas e ON e.id = c.empresa_id AND e.archived_at IS NULL
+  WHERE lower(c.codigo) = lower(trim(p_codigo))
+  LIMIT 1;
+
+  IF v_camp.id IS NULL THEN RAISE EXCEPTION 'campanha_nao_encontrada' USING ERRCODE = 'P0001'; END IF;
+  IF NOT v_camp.ativa THEN RAISE EXCEPTION 'campanha_inativa' USING ERRCODE = 'P0001'; END IF;
+  IF v_camp.inicio > now() THEN RAISE EXCEPTION 'campanha_nao_iniciada' USING ERRCODE = 'P0001'; END IF;
+  IF v_camp.fim IS NOT NULL AND v_camp.fim < now() THEN RAISE EXCEPTION 'campanha_encerrada' USING ERRCODE = 'P0001'; END IF;
+
+  IF v_camp.scope_mode = 'selected_sectors' THEN
+    IF v_setor_norm IS NULL THEN
+      RAISE EXCEPTION 'setor_fora_do_escopo' USING ERRCODE = 'P0001';
+    END IF;
+    SELECT EXISTS (
+      SELECT 1
+      FROM public.campaign_sectors cs
+      JOIN public.empresa_setores s ON s.id = cs.setor_id
+      WHERE cs.campaign_id = v_camp.id
+        AND lower(trim(s.nome)) = lower(v_setor_norm)
+    ) INTO v_in_scope;
+    IF NOT v_in_scope THEN
+      RAISE EXCEPTION 'setor_fora_do_escopo' USING ERRCODE = 'P0001';
+    END IF;
+  END IF;
+
+  SELECT id INTO v_versao_id
+  FROM public.questionario_versoes
+  WHERE vigente = true
+  LIMIT 1;
+  IF v_versao_id IS NULL THEN
+    RAISE EXCEPTION 'versao_questionario_vigente_nao_encontrada' USING ERRCODE = 'P0001';
+  END IF;
+
+  SELECT e.codigo, e.nome INTO v_empresa
+  FROM public.empresas e
+  WHERE e.id = v_camp.empresa_id
+    AND e.archived_at IS NULL;
+
+  INSERT INTO public.respostas (
+    empresa_id, codigo_empresa, nome_empresa, setor, funcao,
+    answers, campanha_id, versao_id
+  ) VALUES (
+    v_camp.empresa_id, v_empresa.codigo, v_empresa.nome,
+    v_setor_norm,
+    NULLIF(trim(coalesce(p_funcao, '')), ''),
+    p_answers, v_camp.id, v_versao_id
+  )
+  RETURNING id INTO v_id;
+  RETURN v_id;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.get_empresa_publica(p_codigo text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_empresa_id uuid;
+  v_campanha_id uuid := NULL;
+  v_campanha_codigo text := NULL;
+  v_scope_mode text := 'all_sectors';
+  v_emp public.empresas%ROWTYPE;
+  v_setores jsonb;
+  v_funcoes jsonb;
+BEGIN
+  IF p_codigo IS NULL OR length(trim(p_codigo)) = 0 THEN
+    RETURN NULL;
+  END IF;
+
+  SELECT id INTO v_empresa_id
+  FROM public.empresas
+  WHERE lower(codigo) = lower(trim(p_codigo))
+    AND archived_at IS NULL
+  LIMIT 1;
+
+  IF v_empresa_id IS NULL THEN
+    SELECT c.empresa_id, c.id, c.codigo, COALESCE(c.scope_mode::text, 'all_sectors')
+      INTO v_empresa_id, v_campanha_id, v_campanha_codigo, v_scope_mode
+    FROM public.campanhas c
+    JOIN public.empresas e ON e.id = c.empresa_id AND e.archived_at IS NULL
+    WHERE lower(c.codigo) = lower(trim(p_codigo))
+      AND c.ativa = true
+      AND (c.fim IS NULL OR c.fim > now())
+      AND c.inicio <= now()
+    LIMIT 1;
+
+    IF v_empresa_id IS NULL THEN
+      RETURN NULL;
+    END IF;
+  END IF;
+
+  SELECT * INTO v_emp
+  FROM public.empresas
+  WHERE id = v_empresa_id AND archived_at IS NULL;
+
+  IF v_emp.id IS NULL THEN
+    RETURN NULL;
+  END IF;
+
+  IF v_campanha_id IS NOT NULL AND v_scope_mode = 'selected_sectors' THEN
+    SELECT COALESCE(
+      jsonb_agg(jsonb_build_object('id', s.id, 'nome', s.nome) ORDER BY s.nome),
+      '[]'::jsonb
+    )
+    INTO v_setores
+    FROM public.empresa_setores s
+    JOIN public.campaign_sectors cs ON cs.setor_id = s.id
+    WHERE cs.campaign_id = v_campanha_id;
+
+    SELECT COALESCE(
+      jsonb_agg(jsonb_build_object('id', f.id, 'nome', f.nome, 'setor_id', f.setor_id) ORDER BY f.nome),
+      '[]'::jsonb
+    )
+    INTO v_funcoes
+    FROM public.empresa_funcoes f
+    WHERE f.empresa_id = v_empresa_id
+      AND (
+        f.setor_id IS NULL OR
+        f.setor_id IN (
+          SELECT setor_id FROM public.campaign_sectors WHERE campaign_id = v_campanha_id
+        )
+      );
+  ELSE
+    SELECT COALESCE(
+      jsonb_agg(jsonb_build_object('id', s.id, 'nome', s.nome) ORDER BY s.nome),
+      '[]'::jsonb
+    )
+    INTO v_setores
+    FROM public.empresa_setores s
+    WHERE s.empresa_id = v_empresa_id AND s.status = 'active';
+
+    SELECT COALESCE(
+      jsonb_agg(jsonb_build_object('id', f.id, 'nome', f.nome, 'setor_id', f.setor_id) ORDER BY f.nome),
+      '[]'::jsonb
+    )
+    INTO v_funcoes
+    FROM public.empresa_funcoes f
+    WHERE f.empresa_id = v_empresa_id;
+  END IF;
+
+  RETURN jsonb_build_object(
+    'id', v_emp.id,
+    'codigo', v_emp.codigo,
+    'nome', v_emp.nome,
+    'logo_url', v_emp.logo_url,
+    'campanha_codigo', v_campanha_codigo,
+    'setores', v_setores,
+    'funcoes', v_funcoes
+  );
+END;
+$function$;
+
+GRANT EXECUTE ON FUNCTION public.submeter_resposta_publica(text, text, text, jsonb, bigint) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.submeter_resposta_assinada(text, bigint, text, text, text, jsonb) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.submeter_resposta_campanha(text, text, text, jsonb) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.get_empresa_publica(text) TO anon, authenticated;
 
 GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
 -- Como em produção: anon e authenticated têm privilégio de tabela; quem

@@ -120,7 +120,7 @@ SELECT teste.confere(teste.conta($q$SELECT 1 FROM public.empresas$q$) = 2, 'A ve
 SELECT teste.confere(teste.linhas($q$UPDATE public.empresas SET nome = 'Empresa A1 editada' WHERE id = 'ea000000-0000-0000-0000-000000000001'$q$) = 1, 'A edita a propria');
 -- UPDATE direto não arquiva (política restritiva de produção); a função sim.
 SELECT teste.espera_erro($q$UPDATE public.empresas SET archived_at = now() WHERE id = 'ea000000-0000-0000-0000-000000000002'$q$, 'row-level security');
-SELECT public.arquivar_empresa('ea000000-0000-0000-0000-000000000002');
+SELECT public.arquivar_empresa('MAA2');
 SELECT teste.confere(teste.linhas($q$UPDATE public.empresas SET archived_at = NULL WHERE id = 'ea000000-0000-0000-0000-000000000002'$q$) = 0, 'A nao reativa (so admin)');
 SELECT teste.espera_erro($q$UPDATE public.empresas SET owner_user_id = '0000000b-0000-0000-0000-000000000000' WHERE id = 'ea000000-0000-0000-0000-000000000001'$q$, 'row-level security');
 SELECT teste.confere(teste.linhas($q$DELETE FROM public.empresas WHERE id = 'ea000000-0000-0000-0000-000000000001'$q$) = 0, 'A nao exclui');
@@ -165,9 +165,9 @@ INSERT INTO public.avaliacoes_ocupacionais (empresa_id) VALUES ('eb000000-0000-0
 INSERT INTO public.plano_acao_medidas (empresa_id) VALUES ('eb000000-0000-0000-0000-000000000001');
 RESET ROLE;
 -- Respostas e denúncias chegam pelo servidor / canal público.
-INSERT INTO public.respostas (id, empresa_id, codigo_empresa, nome_empresa, setor, answers, campanha_id) VALUES
-  ('7b000000-0000-0000-0000-000000000001', 'eb000000-0000-0000-0000-000000000001', 'MAB1', 'Empresa B1', 'Setor B1', '{}', 'cb000000-0000-0000-0000-000000000001'),
-  ('7a000000-0000-0000-0000-000000000001', 'ea000000-0000-0000-0000-000000000001', 'MAA1', 'Empresa A1', 'Setor A1', '{}', 'ca000000-0000-0000-0000-000000000001');
+INSERT INTO public.respostas (id, empresa_id, codigo_empresa, nome_empresa, setor, funcao, answers, campanha_id) VALUES
+  ('7b000000-0000-0000-0000-000000000001', 'eb000000-0000-0000-0000-000000000001', 'MAB1', 'Empresa B1', 'Setor B1', 'Função B', '{}', 'cb000000-0000-0000-0000-000000000001'),
+  ('7a000000-0000-0000-0000-000000000001', 'ea000000-0000-0000-0000-000000000001', 'MAA1', 'Empresa A1', 'Setor A1', 'Função A', '{}', 'ca000000-0000-0000-0000-000000000001');
 INSERT INTO public.denuncias (id, empresa_id, descricao) VALUES
   ('db000000-0000-0000-0000-000000000001', 'eb000000-0000-0000-0000-000000000001', 'Denúncia fictícia de B'),
   ('da000000-0000-0000-0000-000000000001', 'ea000000-0000-0000-0000-000000000001', 'Denúncia fictícia de A');
@@ -193,7 +193,7 @@ SELECT teste.confere(teste.conta($q$SELECT 1 FROM public.denuncias$q$) = 1, 'A l
 -- Alterar / arquivar B: nenhuma linha.
 SELECT teste.confere(teste.linhas($q$UPDATE public.empresas SET nome = 'invadida' WHERE id = 'eb000000-0000-0000-0000-000000000001'$q$) = 0, 'A nao altera B');
 SELECT teste.confere(teste.linhas($q$UPDATE public.empresas SET archived_at = now() WHERE id = 'eb000000-0000-0000-0000-000000000001'$q$) = 0, 'A nao arquiva B');
-SELECT teste.espera_erro($q$SELECT public.arquivar_empresa('eb000000-0000-0000-0000-000000000001')$q$, 'permissao_negada');
+SELECT teste.espera_erro($q$SELECT public.arquivar_empresa('MAB1')$q$, 'permissao_negada');
 SELECT teste.confere(teste.linhas($q$UPDATE public.campanhas SET ativa = false WHERE id = 'cb000000-0000-0000-0000-000000000001'$q$) = 0, 'A nao altera campanha de B');
 SELECT teste.confere(teste.linhas($q$UPDATE public.empresa_setores SET nome = 'x' WHERE empresa_id = 'eb000000-0000-0000-0000-000000000001'$q$) = 0, 'A nao altera setor de B');
 SELECT teste.confere(teste.linhas($q$DELETE FROM public.empresa_setores WHERE empresa_id = 'eb000000-0000-0000-0000-000000000001'$q$) = 0, 'A nao exclui setor de B');
@@ -419,7 +419,7 @@ SELECT teste.confere(teste.conta($q$SELECT 1 FROM public.empresa_setores$q$) = 1
 -- Nada operacional.
 SELECT teste.espera_erro($q$INSERT INTO public.empresas (codigo, nome, owner_user_id) VALUES ('MAG2', 'Nova', '00000009-0000-0000-0000-000000000000')$q$, 'ASSINATURA_NAO_ATIVA');
 SELECT teste.espera_erro($q$UPDATE public.empresas SET nome = 'Editada' WHERE id = 'e9000000-0000-0000-0000-000000000001'$q$, 'ASSINATURA_NAO_ATIVA');
-SELECT teste.espera_erro($q$SELECT public.arquivar_empresa('e9000000-0000-0000-0000-000000000001')$q$, 'ASSINATURA_NAO_ATIVA');
+SELECT teste.espera_erro($q$SELECT public.arquivar_empresa('MAG1')$q$, 'ASSINATURA_NAO_ATIVA');
 SELECT teste.espera_erro($q$INSERT INTO public.campanhas (empresa_id, nome, codigo) VALUES ('e9000000-0000-0000-0000-000000000001', 'Nova', 'MACG3')$q$, 'ASSINATURA_NAO_ATIVA');
 SELECT teste.espera_erro($q$UPDATE public.campanhas SET ativa = true WHERE id = 'c9000000-0000-0000-0000-000000000002'$q$, 'ASSINATURA_NAO_ATIVA');
 SELECT teste.espera_erro($q$UPDATE public.campanhas SET nome = 'Editada' WHERE id = 'c9000000-0000-0000-0000-000000000001'$q$, 'ASSINATURA_NAO_ATIVA');

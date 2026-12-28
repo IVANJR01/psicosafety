@@ -23,11 +23,16 @@
 --     ligam a registros da MESMA empresa; a empresa de um registro não muda.
 --   * As três funções que exigiam o papel consultor passam a exigir ser dono
 --     (ou admin) e assinatura em dia.
---   * arquivar_empresa(id): o dono (ou admin) arquiva; não exclui nada.
+--   * arquivar_empresa(p_codigo): a MESMA função de produção (sem segunda
+--     versão), agora também para o dono com assinatura em dia; continua
+--     desativando as campanhas da empresa; não exclui nada.
+--   * Coleta: toda resposta do questionário passa por campanha vigente,
+--     assinatura em dia do dono e quota (com trava contra envios
+--     simultâneos). O código da empresa não autoriza coleta sozinho.
 --
 -- O que NÃO FAZ: não altera perfis, papéis, planos, assinaturas, empresas,
--- campanhas ou respostas existentes; não mexe nas contas antigas; não muda a
--- inserção de respostas (continua só pelas funções do servidor).
+-- campanhas ou respostas existentes; não mexe nas contas antigas; não muda
+-- a importação de respostas do admin (inserir_resposta_admin).
 
 -- ---------------------------------------------------------------------------
 -- Pré-condição: a trava comercial do entitlement precisa existir.
@@ -37,8 +42,11 @@ BEGIN
   IF to_regprocedure('public._gravacao_isenta()') IS NULL
      OR to_regprocedure('public._entitlement_calcular(uuid)') IS NULL
      OR NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'trg_empresas_limite_do_plano')
-     OR NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'trg_campanhas_limite_do_plano') THEN
-    RAISE EXCEPTION 'PRE_CONDICAO: aplique antes 20261229100000_entitlement_limites.sql (trava de assinatura).';
+     OR NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'trg_campanhas_limite_do_plano')
+     OR to_regprocedure('public._get_secret(text)') IS NULL
+     OR to_regclass('public.questionario_versoes') IS NULL
+     OR to_regprocedure('extensions.hmac(bytea,bytea,text)') IS NULL THEN
+    RAISE EXCEPTION 'PRE_CONDICAO: falta 20261229100000_entitlement_limites.sql ou um objeto de produção (_get_secret, questionario_versoes, extensions.hmac).';
   END IF;
 END $$;
 
@@ -552,27 +560,494 @@ CREATE POLICY "Historico de unificacao: dono le" ON public.setor_merge_history F
   );
 
 -- ---------------------------------------------------------------------------
--- Arquivar empresa. Pela RLS, UPDATE direto não consegue arquivar: a política
--- restritiva "Only active empresas visible" barra a linha nova (já era assim
--- em produção). Esta função faz o arquivamento pelo dono (com assinatura em
--- dia, pelo gatilho) ou pelo admin. Reativar continua só pelo servidor.
+-- Arquivar empresa: UMA função, a mesma assinatura que já existe em produção
+-- (arquivar_empresa(p_codigo text) → boolean), agora também para o dono.
+--
+-- Produção (antes): só admin; arquiva pelo código e desativa TODAS as
+-- campanhas da empresa. Isso continua igual para o admin.
+-- Agora: o dono também pode, só da própria empresa e com assinatura em dia.
+-- Para quem não é admin, empresa de outra conta, inexistente ou já
+-- arquivada dá o mesmo erro (permissao_negada), sem revelar se o código
+-- existe. Reativar continua fora do alcance do cliente (só o servidor).
+-- A política restritiva "Only active empresas visible" impede arquivar por
+-- UPDATE direto; por isso o arquivamento é sempre por esta função.
 -- ---------------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION public.arquivar_empresa(_empresa_id uuid)
-RETURNS void
+-- Uma versão de teste desta branch chegou a ter arquivar_empresa(uuid): não
+-- pode existir junto (chamada ambígua). Nunca foi aplicada em produção.
+DROP FUNCTION IF EXISTS public.arquivar_empresa(uuid);
+
+CREATE OR REPLACE FUNCTION public.arquivar_empresa(p_codigo text)
+RETURNS boolean
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path TO 'public'
 AS $$
+DECLARE
+  v_empresa_id uuid;
+  v_owner uuid;
+  v_admin boolean := public.has_role(auth.uid(), 'admin'::public.app_role);
 BEGIN
-  IF NOT (public.has_role(auth.uid(), 'admin'::app_role) OR public.e_dono_da_empresa(_empresa_id)) THEN
-    RAISE EXCEPTION 'permissao_negada' USING ERRCODE = 'P0001';
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'permissao_negada' USING ERRCODE = '42501';
   END IF;
-  UPDATE public.empresas SET archived_at = now()
-  WHERE id = _empresa_id AND archived_at IS NULL;
-END $$;
 
-REVOKE ALL ON FUNCTION public.arquivar_empresa(uuid) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.arquivar_empresa(uuid) TO authenticated;
+  SELECT id, owner_user_id INTO v_empresa_id, v_owner
+  FROM public.empresas
+  WHERE lower(codigo) = lower(trim(p_codigo))
+    AND archived_at IS NULL
+  FOR UPDATE;
+
+  IF NOT v_admin THEN
+    IF v_empresa_id IS NULL OR v_owner IS DISTINCT FROM auth.uid() THEN
+      RAISE EXCEPTION 'permissao_negada' USING ERRCODE = '42501';
+    END IF;
+    -- Sem assinatura em dia, a conta é somente leitura.
+    PERFORM public._exigir_conta_operante(v_empresa_id);
+  ELSIF v_empresa_id IS NULL THEN
+    RAISE EXCEPTION 'empresa_nao_encontrada_ou_ja_arquivada' USING ERRCODE = 'P0002';
+  END IF;
+
+  -- Igual a produção: arquivar encerra a coleta de todas as campanhas.
+  UPDATE public.campanhas
+  SET ativa = false, updated_at = now()
+  WHERE empresa_id = v_empresa_id;
+
+  UPDATE public.empresas
+  SET archived_at = now(), updated_at = now()
+  WHERE id = v_empresa_id;
+
+  RETURN true;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.arquivar_empresa(text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.arquivar_empresa(text) TO authenticated, service_role;
+
+-- ---------------------------------------------------------------------------
+-- COLETA DE RESPOSTAS: sempre por campanha, com assinatura e quota.
+--
+-- Cadeia obrigatória: conta → empresa → campanha → resposta.
+-- O código da empresa só serve para ACHAR a campanha vigente da empresa;
+-- sozinho não autoriza coleta. Todas as entradas públicas
+-- (submeter_resposta_campanha, _publica e _assinada) passam por
+-- _registrar_resposta, que valida, no banco e no momento do envio:
+--   1. campanha existe, ativa, dentro do período, empresa não arquivada;
+--   2. a empresa vem da campanha (o navegador não escolhe empresa);
+--   3. setor dentro do escopo da campanha;
+--   4. o DONO da empresa está com assinatura em dia (ativa ou tolerância);
+--      sem assinatura, cancelada ou bloqueada → COLETA_BLOQUEADA, mesmo com
+--      a campanha marcada como ativa;
+--   5. com limites_ativos ligado, quota do ciclo disponível → senão
+--      QUOTA_ESGOTADA. Uma trava por conta serializa envios simultâneos.
+-- Exceções: empresa sem dono (legado administrado pelo admin) e empresa do
+-- admin não passam pela regra comercial. A importação do admin
+-- (inserir_resposta_admin) não muda. Nenhuma resposta existente é tocada.
+-- O questionário verifica a mesma regra ANTES de começar
+-- (get_empresa_publica), para o trabalhador não preencher à toa.
+-- ---------------------------------------------------------------------------
+
+-- Campanha a usar para um código: código de empresa → campanha vigente mais
+-- recente da empresa; código de campanha → a própria campanha.
+CREATE OR REPLACE FUNCTION public._campanha_do_codigo(p_codigo text)
+RETURNS uuid
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path TO 'public'
+AS $$
+DECLARE
+  v_empresa_id uuid;
+  v_campanha_id uuid;
+BEGIN
+  IF p_codigo IS NULL OR length(trim(p_codigo)) = 0 THEN
+    RETURN NULL;
+  END IF;
+
+  SELECT id INTO v_empresa_id
+  FROM public.empresas
+  WHERE lower(codigo) = lower(trim(p_codigo))
+    AND archived_at IS NULL
+  LIMIT 1;
+
+  IF v_empresa_id IS NOT NULL THEN
+    SELECT c.id INTO v_campanha_id
+    FROM public.campanhas c
+    WHERE c.empresa_id = v_empresa_id
+      AND c.ativa
+      AND c.inicio <= now()
+      AND (c.fim IS NULL OR c.fim > now())
+    ORDER BY c.inicio DESC, c.created_at DESC
+    LIMIT 1;
+    RETURN v_campanha_id;
+  END IF;
+
+  SELECT c.id INTO v_campanha_id
+  FROM public.campanhas c
+  JOIN public.empresas e ON e.id = c.empresa_id AND e.archived_at IS NULL
+  WHERE lower(c.codigo) = lower(trim(p_codigo))
+  LIMIT 1;
+  RETURN v_campanha_id;
+END;
+$$;
+
+-- Motivo para NÃO coletar agora (NULL = pode coletar).
+CREATE OR REPLACE FUNCTION public._motivo_bloqueio_coleta(_empresa_id uuid)
+RETURNS text
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path TO 'public'
+AS $$
+DECLARE
+  v_owner uuid;
+  v_ent jsonb;
+BEGIN
+  SELECT owner_user_id INTO v_owner FROM public.empresas WHERE id = _empresa_id;
+  IF v_owner IS NULL THEN
+    RETURN NULL; -- empresa sem dono: legado administrado pelo admin
+  END IF;
+  v_ent := public._entitlement_calcular(v_owner);
+  IF v_ent->>'situacao' = 'admin' THEN
+    RETURN NULL;
+  END IF;
+  IF v_ent->>'situacao' NOT IN ('ativa', 'tolerancia') THEN
+    RETURN 'COLETA_BLOQUEADA';
+  END IF;
+  IF coalesce((v_ent->>'aplica_limites')::boolean, false)
+     AND coalesce((v_ent->>'respostas_restantes')::integer, 0) <= 0 THEN
+    RETURN 'QUOTA_ESGOTADA';
+  END IF;
+  RETURN NULL;
+END;
+$$;
+
+-- Único ponto que grava resposta vinda do questionário.
+CREATE OR REPLACE FUNCTION public._registrar_resposta(
+  _campanha_id uuid, _setor text, _funcao text, _answers jsonb
+)
+RETURNS uuid
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO 'public'
+AS $$
+DECLARE
+  v_camp record;
+  v_id uuid;
+  v_versao_id uuid;
+  v_setor_norm text := NULLIF(trim(coalesce(_setor, '')), '');
+  v_in_scope boolean;
+  v_motivo text;
+BEGIN
+  IF jsonb_typeof(_answers) IS DISTINCT FROM 'object' THEN
+    RAISE EXCEPTION 'answers_invalidas' USING ERRCODE = 'P0001';
+  END IF;
+
+  SELECT c.id, c.empresa_id, c.ativa, c.inicio, c.fim,
+         COALESCE(c.scope_mode::text, 'all_sectors') AS scope_mode,
+         e.codigo AS empresa_codigo, e.nome AS empresa_nome,
+         e.owner_user_id AS owner
+  INTO v_camp
+  FROM public.campanhas c
+  JOIN public.empresas e ON e.id = c.empresa_id AND e.archived_at IS NULL
+  WHERE c.id = _campanha_id;
+
+  IF v_camp.id IS NULL THEN RAISE EXCEPTION 'campanha_nao_encontrada' USING ERRCODE = 'P0001'; END IF;
+  IF NOT v_camp.ativa THEN RAISE EXCEPTION 'campanha_inativa' USING ERRCODE = 'P0001'; END IF;
+  IF v_camp.inicio > now() THEN RAISE EXCEPTION 'campanha_nao_iniciada' USING ERRCODE = 'P0001'; END IF;
+  IF v_camp.fim IS NOT NULL AND v_camp.fim < now() THEN RAISE EXCEPTION 'campanha_encerrada' USING ERRCODE = 'P0001'; END IF;
+
+  IF v_camp.scope_mode = 'selected_sectors' THEN
+    IF v_setor_norm IS NULL THEN
+      RAISE EXCEPTION 'setor_fora_do_escopo' USING ERRCODE = 'P0001';
+    END IF;
+    SELECT EXISTS (
+      SELECT 1
+      FROM public.campaign_sectors cs
+      JOIN public.empresa_setores s ON s.id = cs.setor_id
+      WHERE cs.campaign_id = v_camp.id
+        AND lower(trim(s.nome)) = lower(v_setor_norm)
+    ) INTO v_in_scope;
+    IF NOT v_in_scope THEN
+      RAISE EXCEPTION 'setor_fora_do_escopo' USING ERRCODE = 'P0001';
+    END IF;
+  END IF;
+
+  SELECT id INTO v_versao_id
+  FROM public.questionario_versoes
+  WHERE vigente = true
+  LIMIT 1;
+  IF v_versao_id IS NULL THEN
+    RAISE EXCEPTION 'versao_questionario_vigente_nao_encontrada' USING ERRCODE = 'P0001';
+  END IF;
+
+  -- Trava por conta: dois envios ao mesmo tempo (mesma ou outra campanha da
+  -- mesma conta) entram em fila e o segundo já vê o primeiro na contagem.
+  IF v_camp.owner IS NOT NULL THEN
+    PERFORM pg_advisory_xact_lock(hashtext('coleta_quota'), hashtext(v_camp.owner::text));
+  END IF;
+  v_motivo := public._motivo_bloqueio_coleta(v_camp.empresa_id);
+  IF v_motivo = 'COLETA_BLOQUEADA' THEN
+    RAISE EXCEPTION 'COLETA_BLOQUEADA: a conta responsável não está com assinatura em dia.'
+      USING ERRCODE = 'P0001';
+  ELSIF v_motivo = 'QUOTA_ESGOTADA' THEN
+    RAISE EXCEPTION 'QUOTA_ESGOTADA: as respostas do ciclo acabaram.' USING ERRCODE = 'P0001';
+  END IF;
+
+  INSERT INTO public.respostas (
+    empresa_id, codigo_empresa, nome_empresa, setor, funcao,
+    answers, campanha_id, versao_id
+  ) VALUES (
+    v_camp.empresa_id, v_camp.empresa_codigo, v_camp.empresa_nome,
+    v_setor_norm,
+    NULLIF(trim(coalesce(_funcao, '')), ''),
+    _answers, v_camp.id, v_versao_id
+  )
+  RETURNING id INTO v_id;
+  RETURN v_id;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public._campanha_do_codigo(text) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public._motivo_bloqueio_coleta(uuid) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public._registrar_resposta(uuid, text, text, jsonb) FROM PUBLIC, anon, authenticated;
+
+-- Link de campanha: mesmo contrato de produção (mesmos parâmetros e erros).
+CREATE OR REPLACE FUNCTION public.submeter_resposta_campanha(p_codigo text, p_setor text, p_funcao text, p_answers jsonb)
+RETURNS uuid
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO 'public'
+AS $$
+DECLARE
+  v_campanha_id uuid;
+BEGIN
+  IF p_codigo IS NULL OR length(trim(p_codigo)) = 0 THEN
+    RAISE EXCEPTION 'codigo_invalido' USING ERRCODE = 'P0001';
+  END IF;
+  IF jsonb_typeof(p_answers) IS DISTINCT FROM 'object' THEN
+    RAISE EXCEPTION 'answers_invalidas' USING ERRCODE = 'P0001';
+  END IF;
+  SELECT c.id INTO v_campanha_id
+  FROM public.campanhas c
+  JOIN public.empresas e ON e.id = c.empresa_id AND e.archived_at IS NULL
+  WHERE lower(c.codigo) = lower(trim(p_codigo))
+  LIMIT 1;
+  IF v_campanha_id IS NULL THEN
+    RAISE EXCEPTION 'campanha_nao_encontrada' USING ERRCODE = 'P0001';
+  END IF;
+  RETURN public._registrar_resposta(v_campanha_id, p_setor, p_funcao, p_answers);
+END;
+$$;
+
+-- Link pelo código (empresa ou campanha), sem assinatura: só vale se houver
+-- campanha vigente; a regra comercial é a da campanha.
+CREATE OR REPLACE FUNCTION public.submeter_resposta_publica(p_codigo text, p_setor text, p_funcao text, p_answers jsonb, p_exp bigint DEFAULT NULL::bigint)
+RETURNS uuid
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO 'public'
+AS $$
+DECLARE
+  v_campanha_id uuid;
+BEGIN
+  IF p_exp IS NOT NULL AND p_exp > 0
+     AND p_exp < (extract(epoch FROM now()) * 1000)::bigint THEN
+    RAISE EXCEPTION 'link_expirado' USING ERRCODE = 'P0001';
+  END IF;
+  IF p_codigo IS NULL OR length(trim(p_codigo)) = 0 THEN
+    RAISE EXCEPTION 'codigo_invalido' USING ERRCODE = 'P0001';
+  END IF;
+  IF jsonb_typeof(p_answers) IS DISTINCT FROM 'object' THEN
+    RAISE EXCEPTION 'answers_invalidas' USING ERRCODE = 'P0001';
+  END IF;
+  v_campanha_id := public._campanha_do_codigo(p_codigo);
+  IF v_campanha_id IS NULL THEN
+    RAISE EXCEPTION 'COLETA_SEM_CAMPANHA: não há campanha vigente para este código.'
+      USING ERRCODE = 'P0001';
+  END IF;
+  RETURN public._registrar_resposta(v_campanha_id, p_setor, p_funcao, p_answers);
+END;
+$$;
+
+-- Link assinado (HMAC + validade): a assinatura continua obrigatória e
+-- conferida como em produção; depois, a mesma regra da campanha.
+CREATE OR REPLACE FUNCTION public.submeter_resposta_assinada(p_codigo text, p_exp bigint, p_sig text, p_setor text, p_funcao text, p_answers jsonb)
+RETURNS uuid
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO 'public'
+AS $$
+DECLARE
+  v_secret text;
+  v_payload text;
+  v_expected text;
+  v_campanha_id uuid;
+BEGIN
+  IF p_codigo IS NULL OR length(trim(p_codigo)) = 0 THEN
+    RAISE EXCEPTION 'codigo_invalido' USING ERRCODE = 'P0001';
+  END IF;
+  IF p_exp IS NULL OR p_sig IS NULL OR length(p_sig) <> 64 THEN
+    RAISE EXCEPTION 'assinatura_invalida' USING ERRCODE = 'P0001';
+  END IF;
+  IF p_exp < (extract(epoch FROM now()) * 1000)::bigint THEN
+    RAISE EXCEPTION 'link_expirado' USING ERRCODE = 'P0001';
+  END IF;
+  IF jsonb_typeof(p_answers) IS DISTINCT FROM 'object' THEN
+    RAISE EXCEPTION 'answers_invalidas' USING ERRCODE = 'P0001';
+  END IF;
+
+  v_secret := public._get_secret('link_signing_secret');
+  v_payload := lower(trim(p_codigo)) || '|' || p_exp::text;
+  v_expected := encode(extensions.hmac(v_payload::bytea, v_secret::bytea, 'sha256'), 'hex');
+  IF v_expected <> lower(p_sig) THEN
+    RAISE EXCEPTION 'assinatura_invalida' USING ERRCODE = 'P0001';
+  END IF;
+
+  v_campanha_id := public._campanha_do_codigo(p_codigo);
+  IF v_campanha_id IS NULL THEN
+    RAISE EXCEPTION 'COLETA_SEM_CAMPANHA: não há campanha vigente para este código.'
+      USING ERRCODE = 'P0001';
+  END IF;
+  RETURN public._registrar_resposta(v_campanha_id, p_setor, p_funcao, p_answers);
+END;
+$$;
+
+-- Abertura do questionário (anônima). Mesmo retorno de produção, mais:
+--   campanha_codigo  — também quando o link é o código da empresa;
+--   coleta_disponivel / motivo — a mesma regra do envio, verificada antes
+--   de o trabalhador começar a responder.
+CREATE OR REPLACE FUNCTION public.get_empresa_publica(p_codigo text)
+RETURNS jsonb
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path TO 'public'
+AS $$
+DECLARE
+  v_campanha_id uuid;
+  v_camp record;
+  v_emp public.empresas%ROWTYPE;
+  v_setores jsonb;
+  v_funcoes jsonb;
+  v_motivo text;
+BEGIN
+  IF p_codigo IS NULL OR length(trim(p_codigo)) = 0 THEN
+    RETURN NULL;
+  END IF;
+
+  SELECT * INTO v_emp
+  FROM public.empresas
+  WHERE lower(codigo) = lower(trim(p_codigo))
+    AND archived_at IS NULL
+  LIMIT 1;
+
+  v_campanha_id := public._campanha_do_codigo(p_codigo);
+  IF v_campanha_id IS NOT NULL THEN
+    SELECT c.id, c.codigo, c.empresa_id, c.ativa, c.inicio, c.fim,
+           COALESCE(c.scope_mode::text, 'all_sectors') AS scope_mode
+    INTO v_camp
+    FROM public.campanhas c
+    WHERE c.id = v_campanha_id;
+    -- Link de campanha fora do período ou inativa: como em produção, nada.
+    IF v_emp.id IS NULL AND NOT (
+      v_camp.ativa AND v_camp.inicio <= now() AND (v_camp.fim IS NULL OR v_camp.fim > now())
+    ) THEN
+      RETURN NULL;
+    END IF;
+    IF v_emp.id IS NULL THEN
+      SELECT * INTO v_emp FROM public.empresas
+      WHERE id = v_camp.empresa_id AND archived_at IS NULL;
+    END IF;
+  END IF;
+
+  IF v_emp.id IS NULL THEN
+    RETURN NULL;
+  END IF;
+
+  IF v_campanha_id IS NULL THEN
+    v_motivo := 'COLETA_SEM_CAMPANHA';
+  ELSE
+    v_motivo := public._motivo_bloqueio_coleta(v_emp.id);
+  END IF;
+
+  IF v_motivo IS NOT NULL THEN
+    RETURN jsonb_build_object(
+      'id', v_emp.id,
+      'codigo', v_emp.codigo,
+      'nome', v_emp.nome,
+      'logo_url', v_emp.logo_url,
+      'campanha_codigo', NULL,
+      'setores', '[]'::jsonb,
+      'funcoes', '[]'::jsonb,
+      'coleta_disponivel', false,
+      'motivo', v_motivo
+    );
+  END IF;
+
+  IF v_camp.scope_mode = 'selected_sectors' THEN
+    SELECT COALESCE(
+      jsonb_agg(jsonb_build_object('id', s.id, 'nome', s.nome) ORDER BY s.nome),
+      '[]'::jsonb
+    )
+    INTO v_setores
+    FROM public.empresa_setores s
+    JOIN public.campaign_sectors cs ON cs.setor_id = s.id
+    WHERE cs.campaign_id = v_camp.id;
+
+    SELECT COALESCE(
+      jsonb_agg(jsonb_build_object('id', f.id, 'nome', f.nome, 'setor_id', f.setor_id) ORDER BY f.nome),
+      '[]'::jsonb
+    )
+    INTO v_funcoes
+    FROM public.empresa_funcoes f
+    WHERE f.empresa_id = v_emp.id
+      AND (
+        f.setor_id IS NULL OR
+        f.setor_id IN (
+          SELECT setor_id FROM public.campaign_sectors WHERE campaign_id = v_camp.id
+        )
+      );
+  ELSE
+    SELECT COALESCE(
+      jsonb_agg(jsonb_build_object('id', s.id, 'nome', s.nome) ORDER BY s.nome),
+      '[]'::jsonb
+    )
+    INTO v_setores
+    FROM public.empresa_setores s
+    WHERE s.empresa_id = v_emp.id AND s.status = 'active';
+
+    SELECT COALESCE(
+      jsonb_agg(jsonb_build_object('id', f.id, 'nome', f.nome, 'setor_id', f.setor_id) ORDER BY f.nome),
+      '[]'::jsonb
+    )
+    INTO v_funcoes
+    FROM public.empresa_funcoes f
+    WHERE f.empresa_id = v_emp.id;
+  END IF;
+
+  RETURN jsonb_build_object(
+    'id', v_emp.id,
+    'codigo', v_emp.codigo,
+    'nome', v_emp.nome,
+    'logo_url', v_emp.logo_url,
+    'campanha_codigo', v_camp.codigo,
+    'setores', v_setores,
+    'funcoes', v_funcoes,
+    'coleta_disponivel', true,
+    'motivo', NULL
+  );
+END;
+$$;
+
+-- Mesmos privilégios de produção para as entradas públicas.
+REVOKE ALL ON FUNCTION public.submeter_resposta_campanha(text, text, text, jsonb) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.submeter_resposta_publica(text, text, text, jsonb, bigint) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.submeter_resposta_assinada(text, bigint, text, text, text, jsonb) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.get_empresa_publica(text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.submeter_resposta_campanha(text, text, text, jsonb) TO anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.submeter_resposta_publica(text, text, text, jsonb, bigint) TO anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.submeter_resposta_assinada(text, bigint, text, text, text, jsonb) TO anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.get_empresa_publica(text) TO anon, authenticated, service_role;
 
 -- ---------------------------------------------------------------------------
 -- Funções que exigiam o papel consultor: agora admin OU dono da empresa,

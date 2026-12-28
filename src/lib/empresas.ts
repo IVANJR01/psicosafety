@@ -14,6 +14,8 @@ export type Empresa = {
   setoresFull?: SetorRow[];
   funcoesFull?: FuncaoRow[];
   campanhaCodigo?: string;
+  /** Só no caminho público: false quando o banco já sabe que não vai aceitar respostas. */
+  coletaDisponivel?: boolean;
   logo_url?: string | null;
   cnpj?: string | null;
   razao_social?: string | null;
@@ -149,6 +151,7 @@ export async function getEmpresa(codigo: string): Promise<Empresa | null> {
     logo_url: d.logo_url ?? null,
   };
   if (d.campanha_codigo) emp.campanhaCodigo = d.campanha_codigo;
+  if (d.coleta_disponivel === false) emp.coletaDisponivel = false;
   return emp;
 }
 

@@ -11,6 +11,7 @@ import { Progress } from "@/components/ui/progress";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { DIMENSIONS, loadDimensions, type Answers, type Dimension } from "@/lib/copsoq";
 import { getEmpresa, saveResposta } from "@/lib/storage";
+import { MENSAGEM_COLETA_INDISPONIVEL } from "@/lib/respostas";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/q/$codigo/")({
@@ -56,6 +57,20 @@ function EmpresaInvalida() {
         <Button asChild className="mt-6">
           <Link to="/">Início</Link>
         </Button>
+      </div>
+    </div>
+  );
+}
+
+/** O banco avisou antes de começar: sem campanha vigente, conta sem
+ *  assinatura em dia ou respostas do ciclo esgotadas. O motivo comercial
+ *  não é mostrado ao trabalhador. */
+function ColetaIndisponivel() {
+  return (
+    <div className="min-h-screen grid place-items-center px-4">
+      <div className="max-w-md text-center" role="alert">
+        <h1 className="text-2xl font-semibold">Questionário indisponível</h1>
+        <p className="mt-2 text-muted-foreground">{MENSAGEM_COLETA_INDISPONIVEL}</p>
       </div>
     </div>
   );
@@ -192,6 +207,9 @@ function Questionario() {
         msg === "Campanha ainda não iniciada"
       ) {
         toast.error(msg + ". Solicite um novo link à sua empresa.");
+      } else if (msg === MENSAGEM_COLETA_INDISPONIVEL) {
+        // O rascunho continua guardado: dá para enviar depois, se liberar.
+        toast.error(msg);
       } else {
         toast.error("Erro ao enviar respostas. Tente novamente.");
       }
@@ -237,6 +255,9 @@ function Questionario() {
   }
   if (expirado) {
     return <LinkExpirado />;
+  }
+  if (empresa.coletaDisponivel === false) {
+    return <ColetaIndisponivel />;
   }
 
   return (

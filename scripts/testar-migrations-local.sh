@@ -18,6 +18,9 @@ createdb -U "${PGUSER:-postgres}" "$DB"
 trap 'dropdb -U "${PGUSER:-postgres}" --if-exists "$DB"' EXIT
 
 psql_db -f "$RAIZ/supabase/tests/estrutura-minima.sql"
+# Prova do comportamento ATUAL de produção, antes das migrations (desfeito).
+echo "→ testes antes-da-migration.test.sql"
+psql_db -f "$RAIZ/supabase/tests/antes-da-migration.test.sql"
 for m in \
   20261228120000_stripe_fase2_assinaturas.sql \
   20261228150000_central_planos.sql \
@@ -30,7 +33,7 @@ done
 psql_db -f "$RAIZ/supabase/migrations/20261229100000_entitlement_limites.sql"
 psql_db -f "$RAIZ/supabase/migrations/20261229120000_modelo_a_proprietario.sql"
 
-for t in entitlement.test.sql catalogo-global.test.sql modelo-a.test.sql; do
+for t in entitlement.test.sql catalogo-global.test.sql modelo-a.test.sql coleta.test.sql; do
   echo "→ testes $t"
   psql_db -f "$RAIZ/supabase/tests/$t"
 done
@@ -74,4 +77,54 @@ if [ "$r1" != 1 ] || [ "$t1" != 1 ] || [ "$r2" != 1 ] || [ "$t2" != 25 ]; then
   echo "FALHOU: concorrência" >&2; exit 1
 fi
 echo "OK: concorrência"
+
+# ---------------------------------------------------------------------------
+# Concorrência da QUOTA DE RESPOSTAS: envios anônimos simultâneos, em duas
+# campanhas da mesma conta Starter (100). Cada sessão segura a transação
+# 0,5 s depois de gravar; sem a trava por conta, todas veriam vaga livre.
+# ---------------------------------------------------------------------------
+echo "→ testes de concorrência da quota de respostas"
+psql_db <<'SQL'
+INSERT INTO public.profiles (email, user_id, account_type, status) VALUES
+  ('r1@exemplo.test', '00000081-0000-0000-0000-000000000000', 'empresa_direta', 'active'),
+  ('r2@exemplo.test', '00000082-0000-0000-0000-000000000000', 'empresa_direta', 'active');
+INSERT INTO public.assinaturas (user_id, modo, stripe_customer_id, stripe_subscription_id, plan_id, status, current_period_start, current_period_end) VALUES
+  ('00000081-0000-0000-0000-000000000000', 'test', 'cus_r1', 'sub_r1', '00000000-0000-0000-0000-00000000c001', 'active', now() - interval '1 day', now() + interval '29 days'),
+  ('00000082-0000-0000-0000-000000000000', 'test', 'cus_r2', 'sub_r2', '00000000-0000-0000-0000-00000000c001', 'active', now() - interval '1 day', now() + interval '29 days');
+INSERT INTO public.empresas (id, codigo, nome, owner_user_id) VALUES
+  ('e0810000-0000-0000-0000-000000000001', 'CONC-R1', 'Concorrência 1', '00000081-0000-0000-0000-000000000000'),
+  ('e0820000-0000-0000-0000-000000000001', 'CONC-R2', 'Concorrência 2', '00000082-0000-0000-0000-000000000000');
+INSERT INTO public.campanhas (empresa_id, nome, codigo, inicio) VALUES
+  ('e0810000-0000-0000-0000-000000000001', 'R1 a', 'CONC-R1A', now() - interval '1 hour'),
+  ('e0810000-0000-0000-0000-000000000001', 'R1 b', 'CONC-R1B', now() - interval '1 hour'),
+  ('e0820000-0000-0000-0000-000000000001', 'R2 a', 'CONC-R2A', now() - interval '1 hour'),
+  ('e0820000-0000-0000-0000-000000000001', 'R2 b', 'CONC-R2B', now() - interval '1 hour');
+-- R1 com 99 respostas (1 vaga); R2 com 95 (5 vagas).
+INSERT INTO public.respostas (empresa_id, codigo_empresa, nome_empresa, answers)
+  SELECT 'e0810000-0000-0000-0000-000000000001', 'CONC-R1', 'x', '{}' FROM generate_series(1, 99);
+INSERT INTO public.respostas (empresa_id, codigo_empresa, nome_empresa, answers)
+  SELECT 'e0820000-0000-0000-0000-000000000001', 'CONC-R2', 'x', '{}' FROM generate_series(1, 95);
+UPDATE public.config_cobranca SET limites_ativos = true;
+SQL
+
+responder() { # $1.. = códigos de campanha, um envio por código, todos juntos
+  local pids=() ok=0 c
+  for c in "$@"; do
+    psql -X -q -U "${PGUSER:-postgres}" -d "$DB" -c "BEGIN; SET LOCAL ROLE anon; SELECT public.submeter_resposta_campanha('$c', NULL, NULL, '{}'); SELECT pg_sleep(0.5); COMMIT;" >/dev/null 2>&1 &
+    pids+=($!)
+  done
+  for p in "${pids[@]}"; do if wait "$p"; then ok=$((ok + 1)); fi; done
+  echo "$ok"
+}
+total_de() { psql_db -tAc "SELECT count(*) FROM public.respostas WHERE codigo_empresa = '$1'"; }
+
+q1=$(responder CONC-R1A CONC-R1B)
+q2=$(responder CONC-R2A CONC-R2B CONC-R2A CONC-R2B CONC-R2A CONC-R2B CONC-R2A CONC-R2B CONC-R2A CONC-R2B)
+t1=$(total_de CONC-R1); t2=$(total_de CONC-R2)
+echo "Quota 100, 99 usadas, 2 envios simultâneos (2 campanhas) → $q1 aceito(s); total $t1 (esperado 1/100)"
+echo "Quota 100, 95 usadas, 10 envios simultâneos (2 campanhas) → $q2 aceito(s); total $t2 (esperado 5/100)"
+if [ "$q1" != 1 ] || [ "$t1" != 100 ] || [ "$q2" != 5 ] || [ "$t2" != 100 ]; then
+  echo "FALHOU: concorrência da quota de respostas" >&2; exit 1
+fi
+echo "OK: concorrência da quota de respostas"
 
