@@ -75,6 +75,21 @@ export async function listRespostasEmpresa(empresaId: string): Promise<Resposta[
   return semOcultas(data, await idsRespostasOcultas(supabase as any)).map(mapRow);
 }
 
+/** Mensagem única para o respondente quando a coleta não está liberada. */
+export const MENSAGEM_COLETA_INDISPONIVEL =
+  "Coleta indisponível no momento. Fale com o responsável pela pesquisa.";
+
+/**
+ * O banco recusa a resposta quando não há campanha vigente, quando a conta
+ * responsável não está com assinatura em dia ou quando a quota acabou. O
+ * trabalhador não precisa (nem deve) saber o motivo comercial.
+ */
+function erroDeColeta(msg: string): void {
+  if (/COLETA_SEM_CAMPANHA|COLETA_BLOQUEADA|QUOTA_ESGOTADA/.test(msg)) {
+    throw new Error(MENSAGEM_COLETA_INDISPONIVEL);
+  }
+}
+
 export async function saveResposta(r: {
   codigoEmpresa: string;
   nomeEmpresa: string;
@@ -85,28 +100,9 @@ export async function saveResposta(r: {
   sig?: string;
   campanhaCodigo?: string;
 }): Promise<void> {
-  // 1) Código de campanha → RPC com vigência server-side
-  if (r.campanhaCodigo) {
-    const { error } = await supabase.rpc("submeter_resposta_campanha" as any, {
-      p_codigo: r.campanhaCodigo,
-      p_setor: r.setor || null,
-      p_funcao: r.cargo || null,
-      p_answers: r.answers as any,
-    });
-    if (error) {
-      const msg = String(error.message);
-      if (msg.includes("campanha_nao_encontrada")) throw new Error("Campanha não encontrada");
-      if (msg.includes("campanha_inativa")) throw new Error("Campanha inativa");
-      if (msg.includes("campanha_nao_iniciada")) throw new Error("Campanha ainda não iniciada");
-      if (msg.includes("campanha_encerrada")) throw new Error("Campanha encerrada");
-      if (msg.includes("setor_fora_do_escopo"))
-        throw new Error("Este setor/GES não faz parte do escopo desta campanha.");
-      throw error;
-    }
-    return;
-  }
-
-  // 2) Link assinado (HMAC) → RPC valida assinatura no servidor
+  // 1) Link assinado (HMAC) → RPC valida assinatura e validade no servidor.
+  //    Vem antes da campanha: o código da empresa agora também traz a
+  //    campanha vigente, e a validade do link não pode ser pulada.
   if (r.sig && r.exp) {
     const { error } = await supabase.rpc("submeter_resposta_assinada" as any, {
       p_codigo: r.codigoEmpresa,
@@ -118,9 +114,33 @@ export async function saveResposta(r: {
     });
     if (error) {
       const msg = String(error.message);
+      erroDeColeta(msg);
       if (msg.includes("link_expirado")) throw new Error("Link expirado");
       if (msg.includes("assinatura_invalida")) throw new Error("Link inválido");
       if (msg.includes("empresa_nao_encontrada")) throw new Error("Empresa não encontrada");
+      throw error;
+    }
+    return;
+  }
+
+  // 2) Código de campanha → RPC com vigência, assinatura da conta e quota
+  //    verificadas no servidor
+  if (r.campanhaCodigo) {
+    const { error } = await supabase.rpc("submeter_resposta_campanha" as any, {
+      p_codigo: r.campanhaCodigo,
+      p_setor: r.setor || null,
+      p_funcao: r.cargo || null,
+      p_answers: r.answers as any,
+    });
+    if (error) {
+      const msg = String(error.message);
+      erroDeColeta(msg);
+      if (msg.includes("campanha_nao_encontrada")) throw new Error("Campanha não encontrada");
+      if (msg.includes("campanha_inativa")) throw new Error("Campanha inativa");
+      if (msg.includes("campanha_nao_iniciada")) throw new Error("Campanha ainda não iniciada");
+      if (msg.includes("campanha_encerrada")) throw new Error("Campanha encerrada");
+      if (msg.includes("setor_fora_do_escopo"))
+        throw new Error("Este setor/GES não faz parte do escopo desta campanha.");
       throw error;
     }
     return;
@@ -135,6 +155,7 @@ export async function saveResposta(r: {
     p_exp: r.exp ?? null,
   });
   if (error) {
+    erroDeColeta(String(error.message));
     if (String(error.message).includes("link_expirado")) throw new Error("Link expirado");
     if (String(error.message).includes("empresa_nao_encontrada"))
       throw new Error("Empresa não encontrada");

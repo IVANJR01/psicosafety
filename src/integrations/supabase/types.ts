@@ -542,6 +542,27 @@ export type Database = {
           },
         ];
       };
+      config_cobranca: {
+        Row: {
+          atualizado_em: string;
+          id: boolean;
+          limites_ativos: boolean;
+          modo_vigente: string;
+        };
+        Insert: {
+          atualizado_em?: string;
+          id?: boolean;
+          limites_ativos?: boolean;
+          modo_vigente?: string;
+        };
+        Update: {
+          atualizado_em?: string;
+          id?: boolean;
+          limites_ativos?: boolean;
+          modo_vigente?: string;
+        };
+        Relationships: [];
+      };
       control_measures: {
         Row: {
           campanha_id: string | null;
@@ -1893,6 +1914,7 @@ export type Database = {
           tipo: Database["public"]["Enums"]["account_type"];
         }[];
       };
+      entitlement_da_conta: { Args: { _user_id: string }; Returns: Json };
       gerar_link_assinado: {
         Args: { p_codigo: string; p_validade_dias?: number };
         Returns: {

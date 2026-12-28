@@ -79,7 +79,7 @@ function SetoresPage() {
     setLoading(true);
     const info = await getCurrentAccountInfo();
     let empQ = supabase.from("empresas").select("id, nome, codigo").order("nome");
-    if (info?.accountType === "consultor") {
+    if (info && info.accountType !== "admin") {
       const { data: u } = await supabase.auth.getUser();
       if (u.user) empQ = empQ.eq("owner_user_id", u.user.id);
     }

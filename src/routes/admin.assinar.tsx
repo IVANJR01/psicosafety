@@ -11,9 +11,10 @@ import {
   createBillingPortal,
   cancelSubscription,
   resumeSubscription,
-  getSubscriptionStatus,
+  changeSubscriptionPlan,
 } from "@/lib/billing.functions";
 import { ConfirmDialog } from "@/components/admin/ConfirmDialog";
+import { UsoDoPlano } from "@/components/admin/UsoDoPlano";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/admin/assinar")({
@@ -30,25 +31,22 @@ function AssinarPage() {
   const portal = useServerFn(createBillingPortal);
   const cancelFn = useServerFn(cancelSubscription);
   const resumeFn = useServerFn(resumeSubscription);
-  const subStatusFn = useServerFn(getSubscriptionStatus);
-  const [data, setData] = useState<Awaited<ReturnType<typeof listAvailablePlans>> | null>(null);
-  const [subStatus, setSubStatus] = useState<Awaited<
-    ReturnType<typeof getSubscriptionStatus>
-  > | null>(null);
+  const trocarFn = useServerFn(changeSubscriptionPlan);
+  const [data, setData] = useState<RespostaPlanos | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [confirmCancel, setConfirmCancel] = useState(false);
+  const [trocaPara, setTrocaPara] = useState<{ id: string; nome: string } | null>(null);
 
   const [erro, setErro] = useState<string | null>(null);
 
   const reloadAll = async () => {
-    const [p, s] = await Promise.all([fetchPlans(), subStatusFn().catch(() => null)]);
+    const p = await fetchPlans();
     // Quando o middleware recusa (sessão expirada, servidor sem configuração),
     // a função não lança: devolve o texto do erro. Sem esta checagem a tela
     // lia `data.plans.length` de uma string e caía inteira.
     if (!respostaDePlanos(p)) throw new Error(mensagemDeErro(p));
     setData(p);
-    setSubStatus(s && typeof s === "object" ? s : null);
     setErro(null);
   };
 
@@ -60,8 +58,9 @@ function AssinarPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Após retornar do Stripe (?checkout=success), faz polling até o webhook ativar
-  // a assinatura e o "Plano atual" aparecer automaticamente na tela.
+  // Após retornar do Stripe (?checkout=success), faz polling até o webhook
+  // gravar a assinatura. A situação vem do banco (gravada pelo webhook), nunca
+  // do parâmetro da URL. FASE 2: confirmar o pagamento não libera acesso.
   useEffect(() => {
     if (typeof window === "undefined") return;
     const url = new URL(window.location.href);
@@ -74,13 +73,14 @@ function AssinarPage() {
           const fresh = await fetchPlans();
           if (!respostaDePlanos(fresh)) throw new Error(mensagemDeErro(fresh));
           setData(fresh);
-          if (fresh.status === "active") {
-            toast.success("Pagamento confirmado! Liberando seu acesso…");
+          const sit = fresh.cobranca.situacao;
+          if (sit === "ativa" || sit === "pagamento_recusado") {
+            if (sit === "ativa") toast.success("Pagamento confirmado pelo Stripe.");
+            else toast.error("O pagamento foi recusado pelo Stripe.");
             url.searchParams.delete("checkout");
+            url.searchParams.delete("session_id");
             window.history.replaceState({}, "", url.pathname + (url.search || ""));
             setConfirming(false);
-            // Todos os tipos pagantes (consultor / empresa_direta / admin) usam /admin
-            setTimeout(() => navigate({ to: "/admin" }), 600);
             return;
           }
         } catch {}
@@ -88,7 +88,7 @@ function AssinarPage() {
       }
       if (!cancelled) {
         setConfirming(false);
-        toast.message("Pagamento recebido. Aguardando confirmação do Stripe…");
+        toast.message("Aguardando a confirmação do Stripe. Atualize a página em instantes.");
       }
     })();
     return () => {
@@ -112,16 +112,13 @@ function AssinarPage() {
         .replace(/[\u0300-\u036f]/g, "");
     const target = norm(pending);
     const match = data.plans.find(
-      (p: any) => target.includes(norm(p.nome)) || norm(p.nome).includes(target),
+      (p) => target.includes(norm(p.nome)) || norm(p.nome).includes(target),
     );
     try {
       sessionStorage.removeItem("pendingPlan");
     } catch {}
-    if (
-      match &&
-      match.stripe_price_id &&
-      (data.status !== "active" || data.currentPlanId !== match.id)
-    ) {
+    // Só abre checkout automático para quem ainda não tem assinatura.
+    if (match && match.disponivel && data.podeAssinar && !data.cobranca.temAssinatura) {
       toast.message(`Abrindo checkout do plano ${match.nome}…`);
       assinar(match.id);
     }
@@ -135,6 +132,24 @@ function AssinarPage() {
       window.location.href = url;
     } catch (e: any) {
       toast.error(e.message);
+      setBusy(null);
+    }
+  };
+
+  const trocar = async (planId: string) => {
+    setBusy(planId);
+    try {
+      const r = await trocarFn({ data: { planId } });
+      toast.success(
+        r.tipo === "upgrade"
+          ? "Upgrade solicitado ao Stripe. A diferença proporcional é cobrada agora."
+          : "Downgrade solicitado ao Stripe. O crédito proporcional entra na próxima fatura.",
+      );
+      // O banco é atualizado pelo webhook; recarrega em seguida.
+      setTimeout(() => carregar(), 2500);
+    } catch (e: any) {
+      toast.error(e.message);
+    } finally {
       setBusy(null);
     }
   };
@@ -169,17 +184,43 @@ function AssinarPage() {
 
   if (!data) return <div className="p-8 text-muted-foreground">Carregando planos…</div>;
 
-  const currentPlan =
-    data.status === "active" ? data.plans.find((p: any) => p.id === data.currentPlanId) : null;
+  const cob = data.cobranca;
+  const ativa = cob.situacao === "ativa";
+  const currentPlan = cob.temAssinatura ? data.plans.find((p) => p.id === cob.planId) : null;
+  const avisoSituacao: Record<string, string> = {
+    pagamento_pendente: "Pagamento pendente: aguardando confirmação do Stripe.",
+    pagamento_recusado: "O pagamento foi recusado. Atualize a forma de pagamento.",
+    inadimplente: "Há uma fatura em aberto. Atualize a forma de pagamento.",
+    vencida: "O período pago terminou e a renovação não foi confirmada.",
+    pausada: "Assinatura pausada.",
+  };
 
   return (
     <div className="max-w-5xl mx-auto">
+      {cob.modo === "test" && (
+        <div className="mb-4 rounded-lg border border-sky-200 bg-sky-50 px-4 py-2 text-xs text-sky-900">
+          Stripe em <strong>modo teste</strong>: nenhuma cobrança real é feita. Use os cartões de
+          teste do Stripe.
+        </div>
+      )}
+      {!cob.stripeConfigurado && (
+        <div className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-900">
+          Pagamentos ainda não configurados neste ambiente.
+        </div>
+      )}
+      {cob.temAssinatura && avisoSituacao[cob.situacao] && (
+        <div className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-900">
+          {avisoSituacao[cob.situacao]}
+        </div>
+      )}
       {confirming && (
         <div className="mb-6 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 flex items-center gap-3">
           <span className="h-4 w-4 rounded-full border-2 border-amber-400 border-t-transparent animate-spin" />
           Confirmando seu pagamento com o Stripe…
         </div>
       )}
+
+      <UsoDoPlano />
 
       {currentPlan && (
         <div className="mb-6 rounded-xl border bg-gradient-to-r from-primary/10 to-primary/5 p-5 flex flex-col md:flex-row md:items-center md:justify-between gap-3">
@@ -191,29 +232,29 @@ function AssinarPage() {
               <div className="text-xs uppercase tracking-wider text-muted-foreground">
                 Seu plano atual
               </div>
-              <div className="font-semibold text-lg leading-tight">{(currentPlan as any).nome}</div>
+              <div className="font-semibold text-lg leading-tight">{currentPlan.nome}</div>
               <div className="text-sm text-muted-foreground">
-                R$ {Number((currentPlan as any).preco_mensal).toFixed(2)}/mês ·{" "}
-                {(currentPlan as any).max_avaliacoes} avaliações
+                R$ {Number(currentPlan.preco_mensal).toFixed(2)}/mês · {currentPlan.max_avaliacoes}{" "}
+                avaliações
               </div>
-              {subStatus?.hasSubscription && subStatus.cancelAtPeriodEnd && (
+              {cob.cancelamentoAgendado && (
                 <div className="mt-1 text-xs text-amber-700">
                   Cancelamento agendado
-                  {subStatus.cancelAt
-                    ? ` para ${new Date(subStatus.cancelAt * 1000).toLocaleDateString("pt-BR")}`
+                  {cob.periodoTerminaEm
+                    ? ` para ${new Date(cob.periodoTerminaEm).toLocaleDateString("pt-BR")}`
                     : ""}
-                  . Você mantém o acesso até lá.
+                  .
                 </div>
               )}
             </div>
           </div>
-          {data.hasSubscription && (
+          {cob.temAssinatura && (
             <div className="flex flex-wrap gap-2">
               <Button variant="outline" onClick={abrirPortal} disabled={busy === "portal"}>
                 <CreditCard className="h-4 w-4 mr-2" /> Gerenciar{" "}
                 <ExternalLink className="h-3 w-3 ml-2" />
               </Button>
-              {subStatus?.hasSubscription && subStatus.cancelAtPeriodEnd ? (
+              {cob.cancelamentoAgendado ? (
                 <Button
                   variant="outline"
                   disabled={busy === "resume"}
@@ -250,14 +291,14 @@ function AssinarPage() {
         open={confirmCancel}
         onOpenChange={setConfirmCancel}
         title="Cancelar assinatura?"
-        description="Seu acesso continua ativo até o fim do período já pago. Após essa data, a renovação automática não ocorrerá e o acesso será bloqueado. Você pode retomar a qualquer momento antes do vencimento."
+        description="A assinatura continua até o fim do período já pago e não será renovada. Você pode retomar a qualquer momento antes do vencimento."
         confirmLabel="Sim, cancelar"
         cancelLabel="Manter assinatura"
         destructive
         onConfirm={async () => {
           setBusy("cancel");
           try {
-            const r = await cancelFn({ data: { immediately: false } });
+            const r = await cancelFn();
             await reloadAll();
             toast.success(
               r.cancelAt
@@ -269,6 +310,19 @@ function AssinarPage() {
           } finally {
             setBusy(null);
           }
+        }}
+      />
+
+      <ConfirmDialog
+        open={!!trocaPara}
+        onOpenChange={(o) => !o && setTrocaPara(null)}
+        title={`Trocar para ${trocaPara?.nome ?? ""}?`}
+        description="A troca altera a sua assinatura atual (não cria outra). No upgrade, a diferença proporcional é cobrada na hora; no downgrade, o crédito proporcional entra na próxima fatura."
+        confirmLabel="Confirmar troca"
+        cancelLabel="Voltar"
+        onConfirm={async () => {
+          if (trocaPara) await trocar(trocaPara.id);
+          setTrocaPara(null);
         }}
       />
 
@@ -284,11 +338,11 @@ function AssinarPage() {
           <span className="text-shimmer">plano ideal</span>
         </h1>
         <p className="text-muted-foreground mt-3 max-w-xl mx-auto text-base">
-          {data.status === "active"
-            ? "Você já tem acesso ativo. Faça upgrade quando precisar ou gerencie sua assinatura."
-            : "Libere o acesso imediato ao painel. Pagamento seguro via Stripe, cancele quando quiser."}
+          {cob.temAssinatura
+            ? "Você já tem uma assinatura. Troque de plano quando precisar ou gerencie sua assinatura."
+            : "Pagamento seguro via Stripe, cancele quando quiser."}
         </p>
-        {!currentPlan && data.hasSubscription && (
+        {!currentPlan && cob.temAssinatura && (
           <Button
             variant="outline"
             className="mt-5"
@@ -301,22 +355,44 @@ function AssinarPage() {
         )}
       </div>
 
+      {!data.podeAssinar && (
+        <div className="mb-6 rounded-lg border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-900 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+          <span>
+            Conta de <strong>administrador</strong>: isenta de assinatura. O catálogo abaixo é só
+            para conferência.
+          </span>
+          <Button variant="outline" size="sm" onClick={() => navigate({ to: "/admin/planos" })}>
+            Abrir a Central de Planos
+          </Button>
+        </div>
+      )}
+
       <div className="grid md:grid-cols-3 gap-5 md:gap-6 items-stretch">
         {data.plans.length === 0 && (
           <Card className="md:col-span-3">
             <CardContent className="pt-6 text-center text-muted-foreground">
-              Nenhum plano disponível para o seu tipo de conta. Avise o administrador.
+              Nenhum plano comercial ativo no momento. Avise o administrador.
             </CardContent>
           </Card>
         )}
-        {data.plans.map((p: any, idx: number) => {
-          const isActive = data.status === "active";
-          const current = isActive && data.currentPlanId === p.id;
-          const noPrice = !p.stripe_price_id;
+        {data.plans.map((p, idx) => {
+          // Destaque definido na Central de Planos; sem nenhum marcado, mantém o
+          // comportamento anterior (plano do meio).
+          const algumDestaque = data.plans.some((x) => x.destaque);
+          const current = cob.temAssinatura && cob.planId === p.id;
+          const noPrice = !p.disponivel;
+          // Com assinatura: troca de plano na assinatura existente (só se ativa).
+          // Sem assinatura: checkout novo.
+          const modoTroca = cob.temAssinatura;
+          const bloqueadoTroca = modoTroca && !ativa;
           const loading = busy === p.id;
-          // Plano do meio destacado como "Mais Popular" (geralmente Profissional)
           const popular =
-            data.plans.length >= 2 && idx === Math.floor(data.plans.length / 2) && !current;
+            !current &&
+            (algumDestaque
+              ? p.destaque
+              : data.plans.length >= 2 && idx === Math.floor(data.plans.length / 2));
+          const recursos =
+            p.recursos.length > 0 ? p.recursos : ["Relatório AEP completo", "Canal de denúncias"];
           const cardClass = popular ? "card-popular" : "card-premium";
           const textOnDark = popular;
 
@@ -377,6 +453,13 @@ function AssinarPage() {
                 >
                   Renovação automática · cancele quando quiser
                 </div>
+                {p.descricao && (
+                  <p
+                    className={`text-sm mt-3 ${textOnDark ? "text-white/75" : "text-muted-foreground"}`}
+                  >
+                    {p.descricao}
+                  </p>
+                )}
 
                 <ul
                   className={`mt-6 space-y-3 text-sm flex-1 ${textOnDark ? "text-white/85" : ""}`}
@@ -393,59 +476,57 @@ function AssinarPage() {
                       Até <strong>{p.max_avaliacoes}</strong> avaliações
                     </span>
                   </li>
-                  <li className="flex gap-2.5 items-start">
-                    <span
-                      className={`grid place-items-center h-5 w-5 rounded-full shrink-0 mt-0.5 ${textOnDark ? "bg-white/15" : "bg-emerald-500/15"}`}
-                    >
-                      <Check
-                        className={`h-3 w-3 ${textOnDark ? "text-white" : "text-emerald-600"}`}
-                      />
-                    </span>
-                    <span>Relatório AEP completo</span>
-                  </li>
-                  <li className="flex gap-2.5 items-start">
-                    <span
-                      className={`grid place-items-center h-5 w-5 rounded-full shrink-0 mt-0.5 ${textOnDark ? "bg-white/15" : "bg-emerald-500/15"}`}
-                    >
-                      <Check
-                        className={`h-3 w-3 ${textOnDark ? "text-white" : "text-emerald-600"}`}
-                      />
-                    </span>
-                    <span>Canal de denúncias</span>
-                  </li>
+                  {recursos.map((r) => (
+                    <li key={r} className="flex gap-2.5 items-start">
+                      <span
+                        className={`grid place-items-center h-5 w-5 rounded-full shrink-0 mt-0.5 ${textOnDark ? "bg-white/15" : "bg-emerald-500/15"}`}
+                      >
+                        <Check
+                          className={`h-3 w-3 ${textOnDark ? "text-white" : "text-emerald-600"}`}
+                        />
+                      </span>
+                      <span>{r}</span>
+                    </li>
+                  ))}
                 </ul>
 
-                <Button
-                  className={`w-full mt-7 h-11 font-semibold rounded-xl ${
-                    popular
-                      ? "bg-white text-primary hover:bg-white/95"
-                      : current
-                        ? ""
-                        : "btn-premium"
-                  }`}
-                  disabled={loading || noPrice}
-                  onClick={() => assinar(p.id)}
-                  variant={current && !popular ? "outline" : "default"}
-                >
-                  {loading ? (
-                    <>
-                      <Loader2 className="h-4 w-4 mr-2 animate-spin" /> Abrindo checkout…
-                    </>
-                  ) : noPrice ? (
-                    "Indisponível"
-                  ) : current ? (
-                    "Plano atual"
-                  ) : (
-                    <>
-                      <Zap className="h-4 w-4 mr-2" /> Assinar agora
-                    </>
-                  )}
-                </Button>
+                {data.podeAssinar && (
+                  <Button
+                    className={`w-full mt-7 h-11 font-semibold rounded-xl ${
+                      popular
+                        ? "bg-white text-primary hover:bg-white/95"
+                        : current
+                          ? ""
+                          : "btn-premium"
+                    }`}
+                    disabled={loading || noPrice || current || bloqueadoTroca}
+                    onClick={() =>
+                      modoTroca ? setTrocaPara({ id: p.id, nome: p.nome }) : assinar(p.id)
+                    }
+                    variant={current && !popular ? "outline" : "default"}
+                  >
+                    {loading ? (
+                      <>
+                        <Loader2 className="h-4 w-4 mr-2 animate-spin" /> Aguarde…
+                      </>
+                    ) : noPrice ? (
+                      "Indisponível"
+                    ) : current ? (
+                      "Plano atual"
+                    ) : modoTroca ? (
+                      "Trocar para este plano"
+                    ) : (
+                      <>
+                        <Zap className="h-4 w-4 mr-2" /> Assinar agora
+                      </>
+                    )}
+                  </Button>
+                )}
                 {noPrice && (
                   <p
                     className={`text-[11px] text-center mt-2 ${textOnDark ? "text-amber-200" : "text-amber-600"}`}
                   >
-                    Falta configurar o Price ID no Stripe.
+                    Preço ainda não configurado no Stripe.
                   </p>
                 )}
               </div>
@@ -459,13 +540,10 @@ function AssinarPage() {
           <Check className="h-3.5 w-3.5 text-emerald-600" /> Pagamento seguro Stripe
         </span>
         <span className="flex items-center gap-1.5">
-          <Check className="h-3.5 w-3.5 text-emerald-600" /> Cartão e PIX (anual)
+          <Check className="h-3.5 w-3.5 text-emerald-600" /> Cartão de crédito
         </span>
         <span className="flex items-center gap-1.5">
           <Check className="h-3.5 w-3.5 text-emerald-600" /> Cancele a qualquer momento
-        </span>
-        <span className="flex items-center gap-1.5">
-          <Check className="h-3.5 w-3.5 text-emerald-600" /> Acesso liberado na hora
         </span>
       </div>
     </div>
