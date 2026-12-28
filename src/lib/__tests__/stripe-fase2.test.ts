@@ -18,7 +18,7 @@ import type {
   ConclusaoEvento,
   InicioEvento,
   PerfilCobranca,
-  PlanoCobranca,
+  PlanoVitrine,
   PrecoPlano,
   RepositorioCobranca,
 } from "@/lib/stripe/repositorio";
@@ -54,10 +54,7 @@ const agoraSeg = () => Math.floor(Date.now() / 1000);
 // ---------------------------------------------------------------------------
 class RepoMemoria implements RepositorioCobranca {
   perfis = new Map<string, PerfilCobranca>();
-  planos = new Map<
-    string,
-    PlanoCobranca & { preco_mensal: number; max_avaliacoes: number; max_empresas: number }
-  >();
+  planos = new Map<string, PlanoVitrine>();
   precos: (PrecoPlano & { modo: string; ativo: boolean })[] = [];
   clientes = new Map<string, string>(); // `${user}|${modo}` → customer
   assinaturas = new Map<string, AssinaturaRow>(); // `${user}|${modo}`
@@ -295,6 +292,9 @@ function montar() {
       preco_mensal: preco,
       max_avaliacoes: 100,
       max_empresas: 1,
+      descricao: null,
+      recursos: [],
+      destaque: false,
     });
   plano(P_ESSENCIAL, "Empresa Essencial", "empresa_direta", 197);
   plano(P_PROFISSIONAL, "Empresa Profissional", "empresa_direta", 397);

@@ -230,18 +230,25 @@ export async function listarPlanosParaUsuario(
   if (!perfil) throw new CobrancaError("PERFIL_NAO_ENCONTRADO", "Perfil não encontrado.");
   const planos = await repo.listarPlanosAtivos(perfil.account_type);
   const precos = modo ? await repo.listarPrecos(modo) : [];
-  const comPreco = new Set(precos.map((p) => p.plan_id));
+  const precoDoPlano = new Map(precos.map((p) => [p.plan_id, p] as const));
   return {
     accountType: perfil.account_type,
-    plans: planos.map((p) => ({
-      id: p.id,
-      nome: p.nome,
-      tipo: p.tipo,
-      preco_mensal: p.preco_mensal,
-      max_avaliacoes: p.max_avaliacoes,
-      max_empresas: p.max_empresas,
-      // A tela só precisa saber se pode assinar; o Price ID não sai do servidor.
-      disponivel: comPreco.has(p.id),
-    })),
+    plans: planos.map((p) => {
+      const preco = precoDoPlano.get(p.id);
+      return {
+        id: p.id,
+        nome: p.nome,
+        tipo: p.tipo,
+        // Com Price vinculado, anuncia exatamente o que o Stripe cobra.
+        preco_mensal: preco ? preco.valor_centavos / 100 : p.preco_mensal,
+        max_avaliacoes: p.max_avaliacoes,
+        max_empresas: p.max_empresas,
+        descricao: p.descricao,
+        recursos: p.recursos,
+        destaque: p.destaque,
+        // A tela só precisa saber se pode assinar; o Price ID não sai do servidor.
+        disponivel: !!preco,
+      };
+    }),
   };
 }

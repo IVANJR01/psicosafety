@@ -361,6 +361,9 @@ function AssinarPage() {
           </Card>
         )}
         {data.plans.map((p, idx) => {
+          // Destaque definido na Central de Planos; sem nenhum marcado, mantém o
+          // comportamento anterior (plano do meio).
+          const algumDestaque = data.plans.some((x) => x.destaque);
           const current = cob.temAssinatura && cob.planId === p.id;
           const noPrice = !p.disponivel;
           // Com assinatura: troca de plano na assinatura existente (só se ativa).
@@ -368,9 +371,13 @@ function AssinarPage() {
           const modoTroca = cob.temAssinatura;
           const bloqueadoTroca = modoTroca && !ativa;
           const loading = busy === p.id;
-          // Plano do meio destacado como "Mais Popular" (geralmente Profissional)
           const popular =
-            data.plans.length >= 2 && idx === Math.floor(data.plans.length / 2) && !current;
+            !current &&
+            (algumDestaque
+              ? p.destaque
+              : data.plans.length >= 2 && idx === Math.floor(data.plans.length / 2));
+          const recursos =
+            p.recursos.length > 0 ? p.recursos : ["Relatório AEP completo", "Canal de denúncias"];
           const cardClass = popular ? "card-popular" : "card-premium";
           const textOnDark = popular;
 
@@ -431,6 +438,13 @@ function AssinarPage() {
                 >
                   Renovação automática · cancele quando quiser
                 </div>
+                {p.descricao && (
+                  <p
+                    className={`text-sm mt-3 ${textOnDark ? "text-white/75" : "text-muted-foreground"}`}
+                  >
+                    {p.descricao}
+                  </p>
+                )}
 
                 <ul
                   className={`mt-6 space-y-3 text-sm flex-1 ${textOnDark ? "text-white/85" : ""}`}
@@ -447,26 +461,18 @@ function AssinarPage() {
                       Até <strong>{p.max_avaliacoes}</strong> avaliações
                     </span>
                   </li>
-                  <li className="flex gap-2.5 items-start">
-                    <span
-                      className={`grid place-items-center h-5 w-5 rounded-full shrink-0 mt-0.5 ${textOnDark ? "bg-white/15" : "bg-emerald-500/15"}`}
-                    >
-                      <Check
-                        className={`h-3 w-3 ${textOnDark ? "text-white" : "text-emerald-600"}`}
-                      />
-                    </span>
-                    <span>Relatório AEP completo</span>
-                  </li>
-                  <li className="flex gap-2.5 items-start">
-                    <span
-                      className={`grid place-items-center h-5 w-5 rounded-full shrink-0 mt-0.5 ${textOnDark ? "bg-white/15" : "bg-emerald-500/15"}`}
-                    >
-                      <Check
-                        className={`h-3 w-3 ${textOnDark ? "text-white" : "text-emerald-600"}`}
-                      />
-                    </span>
-                    <span>Canal de denúncias</span>
-                  </li>
+                  {recursos.map((r) => (
+                    <li key={r} className="flex gap-2.5 items-start">
+                      <span
+                        className={`grid place-items-center h-5 w-5 rounded-full shrink-0 mt-0.5 ${textOnDark ? "bg-white/15" : "bg-emerald-500/15"}`}
+                      >
+                        <Check
+                          className={`h-3 w-3 ${textOnDark ? "text-white" : "text-emerald-600"}`}
+                        />
+                      </span>
+                      <span>{r}</span>
+                    </li>
+                  ))}
                 </ul>
 
                 <Button

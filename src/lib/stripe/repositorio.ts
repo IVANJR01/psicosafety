@@ -20,6 +20,16 @@ export type PlanoCobranca = {
   ativo: boolean;
 };
 
+/** Plano como aparece na tela de assinatura. */
+export type PlanoVitrine = PlanoCobranca & {
+  preco_mensal: number;
+  max_avaliacoes: number;
+  max_empresas: number;
+  descricao: string | null;
+  recursos: string[];
+  destaque: boolean;
+};
+
 export type PrecoPlano = {
   plan_id: string;
   stripe_price_id: string;
@@ -41,11 +51,7 @@ export type ConclusaoEvento = {
 export interface RepositorioCobranca {
   buscarPerfil(userId: string): Promise<PerfilCobranca | null>;
   buscarPlano(planId: string): Promise<PlanoCobranca | null>;
-  listarPlanosAtivos(
-    tipo: string,
-  ): Promise<
-    (PlanoCobranca & { preco_mensal: number; max_avaliacoes: number; max_empresas: number })[]
-  >;
+  listarPlanosAtivos(tipo: string): Promise<PlanoVitrine[]>;
   buscarPrecoDoPlano(planId: string, modo: ModoStripe): Promise<PrecoPlano | null>;
   listarPrecos(modo: ModoStripe): Promise<PrecoPlano[]>;
   buscarPlanoPorPreco(priceId: string, modo: ModoStripe): Promise<string | null>;
@@ -105,20 +111,25 @@ export function repositorioSupabase(db: ClienteSupabase): RepositorioCobranca {
     async listarPlanosAtivos(tipo) {
       const { data, error } = await db
         .from("plans")
-        .select("id, nome, tipo, ativo, preco_mensal, max_avaliacoes, max_empresas")
+        // "*": descricao/recursos/destaque só existem depois da migration da
+        // Central de Planos; antes dela os campos saem com valores neutros.
+        .select("*")
         .eq("ativo", true)
         .eq("tipo", tipo)
         .order("preco_mensal");
       if (error) falha("listar planos", error);
-      return (data ?? []).map(
-        (
-          p: PlanoCobranca & {
-            preco_mensal: number | string;
-            max_avaliacoes: number;
-            max_empresas: number;
-          },
-        ) => ({ ...p, preco_mensal: Number(p.preco_mensal) }),
-      );
+      return (data ?? []).map((p: Record<string, unknown>): PlanoVitrine => ({
+        id: String(p.id),
+        nome: String(p.nome),
+        tipo: String(p.tipo),
+        ativo: p.ativo !== false,
+        preco_mensal: Number(p.preco_mensal),
+        max_avaliacoes: Number(p.max_avaliacoes),
+        max_empresas: Number(p.max_empresas),
+        descricao: typeof p.descricao === "string" ? p.descricao : null,
+        recursos: Array.isArray(p.recursos) ? p.recursos.map(String) : [],
+        destaque: p.destaque === true,
+      }));
     },
 
     async buscarPrecoDoPlano(planId, modo) {
