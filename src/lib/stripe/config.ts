@@ -1,19 +1,18 @@
 /**
- * Configuração do Stripe — FASE 2: somente modo TESTE.
+ * Configuração do Stripe — modo TESTE e modo LIVE (produção).
  *
  * O modo vem do prefixo da chave secreta, nunca do navegador:
  *   sk_test_ / rk_test_ → "test"
  *   sk_live_ / rk_live_ → "live"
  *
- * Enquanto PERMITIR_MODO_LIVE for false, uma chave live é recusada e nenhuma
- * chamada ao Stripe é feita. Ligar o modo live exige mudar este arquivo num
- * PR próprio (fase de produção), não basta trocar a variável de ambiente.
+ * O modo live foi liberado pelo responsável em 28/12/2026. Para voltar a
+ * recusar chaves live, basta pôr PERMITIR_MODO_LIVE = false.
  */
 import Stripe from "stripe";
 
 export type ModoStripe = "test" | "live";
 
-export const PERMITIR_MODO_LIVE = false;
+export const PERMITIR_MODO_LIVE = true;
 
 export class ConfiguracaoStripeError extends Error {
   constructor(
@@ -31,7 +30,7 @@ export function modoDaChave(chave: string): ModoStripe {
   throw new ConfiguracaoStripeError("STRIPE_SECRET_KEY em formato desconhecido.", "CHAVE_INVALIDA");
 }
 
-/** Lê a chave do ambiente do servidor e devolve o modo — recusa live nesta fase. */
+/** Lê a chave do ambiente do servidor e devolve o modo (live só se PERMITIR_MODO_LIVE). */
 export function lerConfiguracaoStripe(env: Record<string, string | undefined> = process.env): {
   chave: string;
   modo: ModoStripe;
