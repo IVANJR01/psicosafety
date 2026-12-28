@@ -205,39 +205,9 @@ function AdminLayout() {
     };
   }, [path, navigate]);
 
-  // Após retornar do Stripe Checkout (?checkout=success), aguarda o webhook
-  // atualizar o profile e libera o usuário automaticamente.
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    const url = new URL(window.location.href);
-    if (url.searchParams.get("checkout") !== "success") return;
-    let cancelled = false;
-    let attempts = 0;
-    const poll = async () => {
-      while (!cancelled && attempts < 15) {
-        attempts++;
-        const status = await getCurrentProfileStatus();
-        if (status === "active") {
-          setProfileStatus("active");
-          toast.success("Assinatura confirmada! Acesso liberado.");
-          url.searchParams.delete("checkout");
-          window.history.replaceState({}, "", url.pathname + (url.search ? url.search : ""));
-          navigate({ to: "/admin" });
-          return;
-        }
-        await new Promise((r) => setTimeout(r, 2000));
-      }
-      if (!cancelled) {
-        toast.message("Pagamento recebido. Finalizando liberação…", {
-          description: "Se demorar, recarregue a página em alguns segundos.",
-        });
-      }
-    };
-    poll();
-    return () => {
-      cancelled = true;
-    };
-  }, [navigate]);
+  // O retorno do Stripe Checkout (?checkout=success) é tratado na própria tela
+  // /admin/assinar, que lê a assinatura gravada pelo webhook. FASE 2: o
+  // pagamento não altera profiles.status, então não há liberação a aguardar aqui.
 
   if (path === "/admin/login") return <Outlet />;
 

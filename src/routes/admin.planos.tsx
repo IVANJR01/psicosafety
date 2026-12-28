@@ -1,8 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { Card, CardContent } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import {
   Table,
   TableBody,
@@ -13,8 +11,6 @@ import {
 } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { supabase } from "@/integrations/supabase/client";
-import { toast } from "sonner";
-import { Save } from "lucide-react";
 import { PageHeader } from "@/components/admin/PageHeader";
 
 export const Route = createFileRoute("/admin/planos")({
@@ -26,8 +22,6 @@ export const Route = createFileRoute("/admin/planos")({
 
 function PlanosPage() {
   const [plans, setPlans] = useState<any[]>([]);
-  const [edits, setEdits] = useState<Record<string, string>>({});
-  const [busy, setBusy] = useState<string | null>(null);
 
   const reload = async () => {
     const { data } = await supabase
@@ -36,28 +30,10 @@ function PlanosPage() {
       .order("tipo")
       .order("preco_mensal");
     setPlans((data ?? []) as any[]);
-    const map: Record<string, string> = {};
-    (data ?? []).forEach((p: any) => {
-      map[p.id] = p.stripe_price_id ?? "";
-    });
-    setEdits(map);
   };
   useEffect(() => {
     reload();
   }, []);
-
-  const save = async (id: string) => {
-    setBusy(id);
-    const v = edits[id]?.trim() || null;
-    const { error } = await supabase
-      .from("plans" as any)
-      .update({ stripe_price_id: v })
-      .eq("id", id);
-    if (error) toast.error(error.message);
-    else toast.success("Plano atualizado");
-    setBusy(null);
-    reload();
-  };
 
   return (
     <div>
@@ -65,8 +41,9 @@ function PlanosPage() {
         title="Planos & Stripe"
         description={
           <>
-            Cole o <strong>Price ID</strong> do Stripe (ex.: <code>price_1Q…</code>) em cada plano
-            para habilitar o checkout.
+            O preço de cada plano no Stripe não é mais digitado aqui: ele é criado pelo script{" "}
+            <code>scripts-stripe-setup.mjs</code> (modo teste) e ligado ao plano na tabela{" "}
+            <code>plan_stripe_prices</code>, lida só pelo servidor.
           </>
         }
       />
@@ -79,8 +56,6 @@ function PlanosPage() {
                 <TableHead>Tipo</TableHead>
                 <TableHead>Preço</TableHead>
                 <TableHead>Limites</TableHead>
-                <TableHead>Stripe Price ID</TableHead>
-                <TableHead className="text-right">Ação</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -93,19 +68,6 @@ function PlanosPage() {
                   <TableCell>R$ {Number(p.preco_mensal).toFixed(2)}</TableCell>
                   <TableCell className="text-xs text-muted-foreground">
                     {p.max_empresas} emp · {p.max_avaliacoes} aval
-                  </TableCell>
-                  <TableCell>
-                    <Input
-                      value={edits[p.id] ?? ""}
-                      onChange={(e) => setEdits((m) => ({ ...m, [p.id]: e.target.value }))}
-                      placeholder="price_..."
-                      className="font-mono text-xs"
-                    />
-                  </TableCell>
-                  <TableCell className="text-right">
-                    <Button size="sm" onClick={() => save(p.id)} disabled={busy === p.id}>
-                      <Save className="h-4 w-4 mr-1" /> Salvar
-                    </Button>
                   </TableCell>
                 </TableRow>
               ))}
@@ -125,10 +87,12 @@ function PlanosPage() {
           </code>
           <p className="text-muted-foreground">
             Eventos: <code>checkout.session.completed</code>,{" "}
-            <code>customer.subscription.created</code>, <code>customer.subscription.updated</code>,{" "}
-            <code>customer.subscription.deleted</code>. Depois copie o{" "}
-            <strong>Signing secret</strong> e me envie para salvar como{" "}
-            <code>STRIPE_WEBHOOK_SECRET</code>.
+            <code>checkout.session.async_payment_succeeded</code>,{" "}
+            <code>checkout.session.async_payment_failed</code>, <code>customer.subscription.*</code>
+            , <code>invoice.paid</code>, <code>invoice.payment_failed</code>,{" "}
+            <code>invoice.payment_action_required</code>. Depois copie o{" "}
+            <strong>Signing secret</strong> e cadastre-o você mesmo nas variáveis de ambiente do
+            servidor como <code>STRIPE_WEBHOOK_SECRET</code> — nunca o envie por chat ou e-mail.
           </p>
         </CardContent>
       </Card>
