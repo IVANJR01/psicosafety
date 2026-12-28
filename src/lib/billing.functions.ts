@@ -4,6 +4,7 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { criarClienteStripe, modoStripeOuNulo, origemRetornoCheckout } from "@/lib/stripe/config";
 import { repositorioSupabase } from "@/lib/stripe/repositorio";
+import { lerEntitlement } from "@/lib/entitlement";
 import {
   abrirPortal,
   agendarCancelamento,
@@ -97,3 +98,21 @@ export const getSubscriptionStatus = createServerFn({ method: "GET" })
 export const createBillingPortal = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => comErroLegivel(() => abrirPortal(contexto(), context.userId)));
+
+/**
+ * O que o plano permite agora (empresas, respostas do ciclo, situação).
+ * Calculado no banco a partir da assinatura gravada pelo webhook; o
+ * navegador não envia nenhum dado além da própria sessão.
+ */
+export const getMeuEntitlement = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { data, error } = await supabaseAdmin.rpc("entitlement_da_conta", {
+      _user_id: context.userId,
+    });
+    if (error) {
+      console.error("[entitlement]", error.message);
+      throw new Error("Não foi possível ler o uso do plano.");
+    }
+    return lerEntitlement(data);
+  });

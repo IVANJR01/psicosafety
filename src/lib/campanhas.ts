@@ -1,4 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
+import { erroComMensagemDeLimite } from "@/lib/entitlement";
 import { dimensionRiskScore, dimensoesDaVersao, type Answers } from "@/lib/copsoq";
 import { buscarTodas } from "@/lib/paginacao";
 import { idsRespostasOcultas, semOcultas } from "@/lib/respostas-ocultas";
@@ -165,7 +166,7 @@ export async function createCampanha(input: CampanhaInput): Promise<Campanha> {
       }
       return mapCampanhaRow(data);
     }
-    if (error && !String(error.message).includes("duplicate")) throw error;
+    if (error && !String(error.message).includes("duplicate")) throw erroComMensagemDeLimite(error);
   }
   throw new Error("Não foi possível gerar um código único");
 }
@@ -189,7 +190,7 @@ export async function updateCampanha(
   const { setor_ids, empresa_id, ...rest } = patch as any;
   if (Object.keys(rest).length > 0) {
     const { error } = await supabase.from("campanhas").update(rest).eq("id", id);
-    if (error) throw error;
+    if (error) throw erroComMensagemDeLimite(error);
   }
   if (setor_ids && empresa_id) {
     await replaceCampaignSectors(id, empresa_id, setor_ids);

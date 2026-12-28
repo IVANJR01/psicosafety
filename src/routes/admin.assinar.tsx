@@ -14,6 +14,7 @@ import {
   changeSubscriptionPlan,
 } from "@/lib/billing.functions";
 import { ConfirmDialog } from "@/components/admin/ConfirmDialog";
+import { UsoDoPlano } from "@/components/admin/UsoDoPlano";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/admin/assinar")({
@@ -218,6 +219,8 @@ function AssinarPage() {
           Confirmando seu pagamento com o Stripe…
         </div>
       )}
+
+      <UsoDoPlano />
 
       {currentPlan && (
         <div className="mb-6 rounded-xl border bg-gradient-to-r from-primary/10 to-primary/5 p-5 flex flex-col md:flex-row md:items-center md:justify-between gap-3">

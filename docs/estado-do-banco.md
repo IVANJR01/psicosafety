@@ -182,6 +182,9 @@ histórico é uma alteração no banco de produção e depende de autorização.
 ### Ainda não aplicada (correto)
 
 - `20261228150000_central_planos` (PR #89), aguardando autorização.
+- `20261229100000_entitlement_limites` (entitlement e limites do plano), aguardando
+  autorização. Ao aplicar, nada muda: os limites nascem desligados
+  (`config_cobranca.limites_ativos = false`) e só valem para contas com assinatura.
 
 ### Histórico antigo
 
