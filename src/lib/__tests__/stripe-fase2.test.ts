@@ -70,9 +70,9 @@ class RepoMemoria implements RepositorioCobranca {
   async buscarPlano(id: string) {
     return this.planos.get(id) ?? null;
   }
-  async listarPlanosAtivos(tipo: string) {
+  async listarPlanosAtivos() {
     return [...this.planos.values()]
-      .filter((p) => p.ativo && p.tipo === tipo)
+      .filter((p) => p.ativo)
       .sort((a, b) => a.preco_mensal - b.preco_mensal);
   }
   async buscarPrecoDoPlano(planId: string, modo: string) {
@@ -277,11 +277,13 @@ function montar() {
     user_id: U1,
     email: "empresa.ficticia@exemplo.invalid",
     account_type: "empresa_direta",
+    papel_admin: false,
   });
   repo.perfis.set(U2, {
     user_id: U2,
     email: "consultor.ficticio@exemplo.invalid",
     account_type: "consultor",
+    papel_admin: false,
   });
   const plano = (id: string, nome: string, tipo: string, preco: number, ativo = true) =>
     repo.planos.set(id, {
@@ -400,13 +402,12 @@ describe("1. checkout criado corretamente", () => {
     expect(stripe.sessoes[1].customer).toBe("cus_teste_1");
   });
 
-  it("recusa plano de outro tipo, inativo, inexistente ou sem Price", async () => {
+  it("recusa plano inativo, inexistente ou sem Price", async () => {
     const codigo = async (p: Promise<unknown>) =>
       p.then(
         () => "ok",
         (e) => (e instanceof CobrancaError ? e.codigo : String(e)),
       );
-    expect(await codigo(criarCheckout(ctx, U1, P_CONSULTOR))).toBe("PLANO_DE_OUTRO_TIPO");
     expect(await codigo(criarCheckout(ctx, U1, P_INATIVO))).toBe("PLANO_INVALIDO");
     expect(await codigo(criarCheckout(ctx, U1, "dddddddd-0000-4000-8000-000000000000"))).toBe(
       "PLANO_INVALIDO",
@@ -417,12 +418,15 @@ describe("1. checkout criado corretamente", () => {
 
   it("lista de planos não expõe o Price ID ao navegador", async () => {
     const r = await listarPlanosParaUsuario(repo, "test", U1);
+    // Catálogo único: todos os planos ativos, sem filtro pelo tipo da conta.
     expect(r.plans.map((p) => p.nome)).toEqual([
       "Plano Sem Preço",
       "Empresa Essencial",
+      "Consultor Starter",
       "Empresa Profissional",
       "Empresa Corporativo",
     ]);
+    expect(r.podeAssinar).toBe(true);
     expect(r.plans.find((p) => p.id === P_SEM_PRECO)?.disponivel).toBe(false);
     expect(r.plans.find((p) => p.id === P_ESSENCIAL)?.disponivel).toBe(true);
     expect(JSON.stringify(r)).not.toMatch(/price_/);
@@ -777,13 +781,13 @@ describe("9 e 10. troca de plano sem segunda assinatura", () => {
     expect(stripe.subs.size).toBe(1);
   });
 
-  it("recusa trocar para o mesmo plano ou para plano de outro tipo", async () => {
+  it("recusa trocar para o mesmo plano ou para plano inativo", async () => {
     await assinarComSucesso("price_essencial");
     await expect(trocarPlano(ctx, U1, P_ESSENCIAL)).rejects.toMatchObject({
       codigo: "MESMO_PLANO",
     });
-    await expect(trocarPlano(ctx, U1, P_CONSULTOR)).rejects.toMatchObject({
-      codigo: "PLANO_DE_OUTRO_TIPO",
+    await expect(trocarPlano(ctx, U1, P_INATIVO)).rejects.toMatchObject({
+      codigo: "PLANO_INVALIDO",
     });
     expect(stripe.updates).toHaveLength(0);
   });

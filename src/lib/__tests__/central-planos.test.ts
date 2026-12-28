@@ -311,6 +311,20 @@ describe("status do Stripe", () => {
 });
 
 describe("autorização", () => {
+  it("conta de empresa (sem papel admin) não acessa a Central de Planos", async () => {
+    const EMPRESA = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+    const esperado = { codigo: "NAO_AUTORIZADO" };
+    await expect(editarPlano(repo, EMPRESA, P1, { max_avaliacoes: 9999 })).rejects.toMatchObject(
+      esperado,
+    );
+    await expect(
+      vincularPriceId(deps(), EMPRESA, P1, "price_teste123", false),
+    ).rejects.toMatchObject(esperado);
+    await expect(alterarPrecoNoStripe(deps(), EMPRESA, P1, 349)).rejects.toMatchObject(esperado);
+    expect(repo.chamadasEscrita).toBe(0);
+    expect(stripe.criados).toHaveLength(0);
+  });
+
   it("consultor não edita, não vincula, não altera preço, não desvincula, não testa", async () => {
     const esperado = { codigo: "NAO_AUTORIZADO" };
     await expect(editarPlano(repo, CONSULTOR, P1, { max_avaliacoes: 9999 })).rejects.toMatchObject(

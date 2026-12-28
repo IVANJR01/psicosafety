@@ -10,7 +10,10 @@ import type { AssinaturaRow } from "./assinatura";
 export type PerfilCobranca = {
   user_id: string;
   email: string | null;
+  /** Tipo da conta (permissões). NÃO decide quais planos podem ser comprados. */
   account_type: string;
+  /** Papel `admin` em user_roles — conferido no servidor, nunca vindo do navegador. */
+  papel_admin: boolean;
 };
 
 export type PlanoCobranca = {
@@ -51,7 +54,8 @@ export type ConclusaoEvento = {
 export interface RepositorioCobranca {
   buscarPerfil(userId: string): Promise<PerfilCobranca | null>;
   buscarPlano(planId: string): Promise<PlanoCobranca | null>;
-  listarPlanosAtivos(tipo: string): Promise<PlanoVitrine[]>;
+  /** Catálogo comercial: todos os planos ativos, iguais para qualquer tipo de conta. */
+  listarPlanosAtivos(): Promise<PlanoVitrine[]>;
   buscarPrecoDoPlano(planId: string, modo: ModoStripe): Promise<PrecoPlano | null>;
   listarPrecos(modo: ModoStripe): Promise<PrecoPlano[]>;
   buscarPlanoPorPreco(priceId: string, modo: ModoStripe): Promise<string | null>;
@@ -95,7 +99,15 @@ export function repositorioSupabase(db: ClienteSupabase): RepositorioCobranca {
         .eq("user_id", userId)
         .maybeSingle();
       if (error) falha("ler perfil", error);
-      return data ?? null;
+      if (!data) return null;
+      const { data: papel, error: errPapel } = await db
+        .from("user_roles")
+        .select("role")
+        .eq("user_id", userId)
+        .eq("role", "admin")
+        .maybeSingle();
+      if (errPapel) falha("ler papel", errPapel);
+      return { ...data, papel_admin: !!papel };
     },
 
     async buscarPlano(planId) {
@@ -108,14 +120,13 @@ export function repositorioSupabase(db: ClienteSupabase): RepositorioCobranca {
       return data ?? null;
     },
 
-    async listarPlanosAtivos(tipo) {
+    async listarPlanosAtivos() {
       const { data, error } = await db
         .from("plans")
         // "*": descricao/recursos/destaque só existem depois da migration da
         // Central de Planos; antes dela os campos saem com valores neutros.
         .select("*")
         .eq("ativo", true)
-        .eq("tipo", tipo)
         .order("preco_mensal");
       if (error) falha("listar planos", error);
       return (data ?? []).map((p: Record<string, unknown>): PlanoVitrine => ({

@@ -117,7 +117,7 @@ function AssinarPage() {
       sessionStorage.removeItem("pendingPlan");
     } catch {}
     // Só abre checkout automático para quem ainda não tem assinatura.
-    if (match && match.disponivel && !data.cobranca.temAssinatura) {
+    if (match && match.disponivel && data.podeAssinar && !data.cobranca.temAssinatura) {
       toast.message(`Abrindo checkout do plano ${match.nome}…`);
       assinar(match.id);
     }
@@ -352,11 +352,23 @@ function AssinarPage() {
         )}
       </div>
 
+      {!data.podeAssinar && (
+        <div className="mb-6 rounded-lg border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-900 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+          <span>
+            Conta de <strong>administrador</strong>: isenta de assinatura. O catálogo abaixo é só
+            para conferência.
+          </span>
+          <Button variant="outline" size="sm" onClick={() => navigate({ to: "/admin/planos" })}>
+            Abrir a Central de Planos
+          </Button>
+        </div>
+      )}
+
       <div className="grid md:grid-cols-3 gap-5 md:gap-6 items-stretch">
         {data.plans.length === 0 && (
           <Card className="md:col-span-3">
             <CardContent className="pt-6 text-center text-muted-foreground">
-              Nenhum plano disponível para o seu tipo de conta. Avise o administrador.
+              Nenhum plano comercial ativo no momento. Avise o administrador.
             </CardContent>
           </Card>
         )}
@@ -475,36 +487,38 @@ function AssinarPage() {
                   ))}
                 </ul>
 
-                <Button
-                  className={`w-full mt-7 h-11 font-semibold rounded-xl ${
-                    popular
-                      ? "bg-white text-primary hover:bg-white/95"
-                      : current
-                        ? ""
-                        : "btn-premium"
-                  }`}
-                  disabled={loading || noPrice || current || bloqueadoTroca}
-                  onClick={() =>
-                    modoTroca ? setTrocaPara({ id: p.id, nome: p.nome }) : assinar(p.id)
-                  }
-                  variant={current && !popular ? "outline" : "default"}
-                >
-                  {loading ? (
-                    <>
-                      <Loader2 className="h-4 w-4 mr-2 animate-spin" /> Aguarde…
-                    </>
-                  ) : noPrice ? (
-                    "Indisponível"
-                  ) : current ? (
-                    "Plano atual"
-                  ) : modoTroca ? (
-                    "Trocar para este plano"
-                  ) : (
-                    <>
-                      <Zap className="h-4 w-4 mr-2" /> Assinar agora
-                    </>
-                  )}
-                </Button>
+                {data.podeAssinar && (
+                  <Button
+                    className={`w-full mt-7 h-11 font-semibold rounded-xl ${
+                      popular
+                        ? "bg-white text-primary hover:bg-white/95"
+                        : current
+                          ? ""
+                          : "btn-premium"
+                    }`}
+                    disabled={loading || noPrice || current || bloqueadoTroca}
+                    onClick={() =>
+                      modoTroca ? setTrocaPara({ id: p.id, nome: p.nome }) : assinar(p.id)
+                    }
+                    variant={current && !popular ? "outline" : "default"}
+                  >
+                    {loading ? (
+                      <>
+                        <Loader2 className="h-4 w-4 mr-2 animate-spin" /> Aguarde…
+                      </>
+                    ) : noPrice ? (
+                      "Indisponível"
+                    ) : current ? (
+                      "Plano atual"
+                    ) : modoTroca ? (
+                      "Trocar para este plano"
+                    ) : (
+                      <>
+                        <Zap className="h-4 w-4 mr-2" /> Assinar agora
+                      </>
+                    )}
+                  </Button>
+                )}
                 {noPrice && (
                   <p
                     className={`text-[11px] text-center mt-2 ${textOnDark ? "text-amber-200" : "text-amber-600"}`}

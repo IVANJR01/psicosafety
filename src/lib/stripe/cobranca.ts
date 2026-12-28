@@ -8,7 +8,7 @@
 import type Stripe from "stripe";
 import type { ModoStripe } from "./config";
 import { lerSituacao, STATUS_NAO_ENCERRADOS, type LeituraAssinatura } from "./assinatura";
-import type { RepositorioCobranca } from "./repositorio";
+import type { PerfilCobranca, RepositorioCobranca } from "./repositorio";
 
 /** Parte do cliente Stripe que este módulo usa (facilita os testes). */
 export type StripeCobranca = {
@@ -31,7 +31,7 @@ export type ContextoCobranca = {
 export type CodigoErroCobranca =
   | "PERFIL_NAO_ENCONTRADO"
   | "PLANO_INVALIDO"
-  | "PLANO_DE_OUTRO_TIPO"
+  | "ADMIN_SEM_ASSINATURA"
   | "PLANO_SEM_PRECO"
   | "JA_TEM_ASSINATURA"
   | "SEM_ASSINATURA_ATIVA"
@@ -48,15 +48,27 @@ export class CobrancaError extends Error {
   }
 }
 
+/**
+ * Administrador não compra plano comercial: é isento de assinatura.
+ * Vale pelo tipo de conta OU pelo papel em user_roles (o que for verdadeiro).
+ */
+export function ehAdministrador(perfil: Pick<PerfilCobranca, "account_type" | "papel_admin">) {
+  return perfil.account_type === "admin" || perfil.papel_admin === true;
+}
+
 async function planoValidoPara(ctx: ContextoCobranca, userId: string, planId: string) {
   const perfil = await ctx.repo.buscarPerfil(userId);
   if (!perfil) throw new CobrancaError("PERFIL_NAO_ENCONTRADO", "Perfil não encontrado.");
+  if (ehAdministrador(perfil)) {
+    throw new CobrancaError(
+      "ADMIN_SEM_ASSINATURA",
+      "Administradores são isentos de assinatura e não podem contratar planos.",
+    );
+  }
+  // Catálogo único: o tipo da conta (consultor ou empresa) não limita o plano.
   const plano = await ctx.repo.buscarPlano(planId);
   if (!plano || !plano.ativo)
     throw new CobrancaError("PLANO_INVALIDO", "Plano inexistente ou inativo.");
-  if (plano.tipo !== perfil.account_type) {
-    throw new CobrancaError("PLANO_DE_OUTRO_TIPO", "Este plano não é do seu tipo de conta.");
-  }
   const preco = await ctx.repo.buscarPrecoDoPlano(planId, ctx.modo);
   if (!preco) {
     throw new CobrancaError(
@@ -220,7 +232,11 @@ export async function lerStatusCobranca(
   };
 }
 
-/** Planos do tipo da conta, com a indicação de preço configurado no modo atual. */
+/**
+ * Catálogo comercial (igual para consultor e empresa), com a indicação de
+ * preço configurado no modo atual. Para o administrador o catálogo é só de
+ * consulta: `podeAssinar` sai falso e o checkout é recusado no servidor.
+ */
 export async function listarPlanosParaUsuario(
   repo: RepositorioCobranca,
   modo: ModoStripe | null,
@@ -228,11 +244,12 @@ export async function listarPlanosParaUsuario(
 ) {
   const perfil = await repo.buscarPerfil(userId);
   if (!perfil) throw new CobrancaError("PERFIL_NAO_ENCONTRADO", "Perfil não encontrado.");
-  const planos = await repo.listarPlanosAtivos(perfil.account_type);
+  const planos = await repo.listarPlanosAtivos();
   const precos = modo ? await repo.listarPrecos(modo) : [];
   const precoDoPlano = new Map(precos.map((p) => [p.plan_id, p] as const));
   return {
     accountType: perfil.account_type,
+    podeAssinar: !ehAdministrador(perfil),
     plans: planos.map((p) => {
       const preco = precoDoPlano.get(p.id);
       return {
