@@ -8,8 +8,59 @@ export type Database = {
   };
   public: {
     Tables: {
+      _psicosafety_backup_profiles_20261215: {
+        Row: {
+          created_at: string | null;
+          email: string | null;
+          id: string | null;
+          name: string | null;
+          updated_at: string | null;
+          whatsapp: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string | null;
+          email?: string | null;
+          id?: string | null;
+          name?: string | null;
+          updated_at?: string | null;
+          whatsapp?: string | null;
+        };
+        Update: {
+          created_at?: string | null;
+          email?: string | null;
+          id?: string | null;
+          name?: string | null;
+          updated_at?: string | null;
+          whatsapp?: string | null;
+        };
+        Relationships: [];
+      };
+      _psicosafety_backup_user_roles_20261215: {
+        Row: {
+          created_at: string | null;
+          id: string | null;
+          role: Database["public"]["Enums"]["app_role"] | null;
+          user_id: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string | null;
+          id?: string | null;
+          role?: Database["public"]["Enums"]["app_role"] | null;
+          user_id?: string | null;
+        };
+        Update: {
+          created_at?: string | null;
+          id?: string | null;
+          role?: Database["public"]["Enums"]["app_role"] | null;
+          user_id?: string | null;
+        };
+        Relationships: [];
+      };
       aep_avaliacao_campo: {
         Row: {
+          ajustes_p: NonNullable<Json>;
           atualizado_em: string;
           atualizado_por: string | null;
           campanha_id: string | null;
@@ -19,11 +70,12 @@ export type Database = {
           ges_chave: string;
           id: string;
           medidas: string;
-          perigos: Json;
+          perigos: NonNullable<Json>;
           processo: string;
-          ajustes_p: Json;
         };
+        ComputedFields: never;
         Insert: {
+          ajustes_p?: NonNullable<Json>;
           atualizado_em?: string;
           atualizado_por?: string | null;
           campanha_id?: string | null;
@@ -33,11 +85,11 @@ export type Database = {
           ges_chave: string;
           id?: string;
           medidas?: string;
-          perigos?: Json;
+          perigos?: NonNullable<Json>;
           processo?: string;
-          ajustes_p?: Json;
         };
         Update: {
+          ajustes_p?: NonNullable<Json>;
           atualizado_em?: string;
           atualizado_por?: string | null;
           campanha_id?: string | null;
@@ -47,23 +99,22 @@ export type Database = {
           ges_chave?: string;
           id?: string;
           medidas?: string;
-          perigos?: Json;
+          perigos?: NonNullable<Json>;
           processo?: string;
-          ajustes_p?: Json;
         };
         Relationships: [
-          {
-            foreignKeyName: "aep_avaliacao_campo_empresa_id_fkey";
-            columns: ["empresa_id"];
-            isOneToOne: false;
-            referencedRelation: "empresas";
-            referencedColumns: ["id"];
-          },
           {
             foreignKeyName: "aep_avaliacao_campo_campanha_id_fkey";
             columns: ["campanha_id"];
             isOneToOne: false;
             referencedRelation: "campanhas";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "aep_avaliacao_campo_empresa_id_fkey";
+            columns: ["empresa_id"];
+            isOneToOne: false;
+            referencedRelation: "empresas";
             referencedColumns: ["id"];
           },
         ];
@@ -84,6 +135,7 @@ export type Database = {
           responsavel: string;
           status: string;
         };
+        ComputedFields: never;
         Insert: {
           acompanhamento?: string;
           afericao?: string;
@@ -116,17 +168,17 @@ export type Database = {
         };
         Relationships: [
           {
-            foreignKeyName: "aep_plano_acao_empresa_id_fkey";
-            columns: ["empresa_id"];
-            isOneToOne: false;
-            referencedRelation: "empresas";
-            referencedColumns: ["id"];
-          },
-          {
             foreignKeyName: "aep_plano_acao_campanha_id_fkey";
             columns: ["campanha_id"];
             isOneToOne: false;
             referencedRelation: "campanhas";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "aep_plano_acao_empresa_id_fkey";
+            columns: ["empresa_id"];
+            isOneToOne: false;
+            referencedRelation: "empresas";
             referencedColumns: ["id"];
           },
         ];
@@ -137,6 +189,7 @@ export type Database = {
           key: string;
           value: string;
         };
+        ComputedFields: never;
         Insert: {
           created_at?: string;
           key: string;
@@ -149,6 +202,235 @@ export type Database = {
         };
         Relationships: [];
       };
+      assinaturas: {
+        Row: {
+          cancel_at: string | null;
+          cancel_at_period_end: boolean;
+          canceled_at: string | null;
+          created_at: string;
+          current_period_end: string | null;
+          current_period_start: string | null;
+          ended_at: string | null;
+          modo: string;
+          plan_id: string | null;
+          sincronizado_em: string;
+          status: string;
+          stripe_customer_id: string;
+          stripe_price_id: string | null;
+          stripe_subscription_id: string;
+          ultima_fatura_id: string | null;
+          ultimo_pagamento_em: string | null;
+          ultimo_pagamento_status: string | null;
+          updated_at: string;
+          user_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          cancel_at?: string | null;
+          cancel_at_period_end?: boolean;
+          canceled_at?: string | null;
+          created_at?: string;
+          current_period_end?: string | null;
+          current_period_start?: string | null;
+          ended_at?: string | null;
+          modo: string;
+          plan_id?: string | null;
+          sincronizado_em?: string;
+          status: string;
+          stripe_customer_id: string;
+          stripe_price_id?: string | null;
+          stripe_subscription_id: string;
+          ultima_fatura_id?: string | null;
+          ultimo_pagamento_em?: string | null;
+          ultimo_pagamento_status?: string | null;
+          updated_at?: string;
+          user_id: string;
+        };
+        Update: {
+          cancel_at?: string | null;
+          cancel_at_period_end?: boolean;
+          canceled_at?: string | null;
+          created_at?: string;
+          current_period_end?: string | null;
+          current_period_start?: string | null;
+          ended_at?: string | null;
+          modo?: string;
+          plan_id?: string | null;
+          sincronizado_em?: string;
+          status?: string;
+          stripe_customer_id?: string;
+          stripe_price_id?: string | null;
+          stripe_subscription_id?: string;
+          ultima_fatura_id?: string | null;
+          ultimo_pagamento_em?: string | null;
+          ultimo_pagamento_status?: string | null;
+          updated_at?: string;
+          user_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "assinaturas_plan_id_fkey";
+            columns: ["plan_id"];
+            isOneToOne: false;
+            referencedRelation: "plans";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      avaliacoes_ocupacionais: {
+        Row: {
+          acoes_plano: NonNullable<Json>;
+          agente: string;
+          anexos: NonNullable<Json>;
+          atividade: string | null;
+          campanha_id: string | null;
+          condicoes_reais: string | null;
+          consequencia: string;
+          controles_avaliados: NonNullable<Json>;
+          controles_existentes: string;
+          created_at: string;
+          created_by: string | null;
+          data_avaliacao: string;
+          decisao_tecnica: string | null;
+          dim_id: string | null;
+          duracao_exposicao: string | null;
+          eficacia_controles: string | null;
+          empresa_id: string;
+          evidencia_detalhe: string | null;
+          evidencias: NonNullable<Json>;
+          fonte_circunstancia: string | null;
+          fonte_identificacao: string | null;
+          frequencia_exposicao: string | null;
+          ges: string;
+          historico: NonNullable<Json>;
+          id: string;
+          justificativa: string;
+          local_trabalho: string | null;
+          medidas_recomendadas: NonNullable<Json>;
+          observacoes: string | null;
+          origem_perigo: string;
+          perigo: string;
+          prob: number;
+          prob_residual: number | null;
+          prob_sem_controles: number | null;
+          responsavel_nome: string;
+          setor_nome: string | null;
+          sev: number;
+          sev_residual: number | null;
+          status_avaliacao: string;
+          trabalhadores_expostos: number | null;
+          updated_at: string;
+          updated_by: string | null;
+          version: number;
+        };
+        ComputedFields: never;
+        Insert: {
+          acoes_plano?: NonNullable<Json>;
+          agente: string;
+          anexos?: NonNullable<Json>;
+          atividade?: string | null;
+          campanha_id?: string | null;
+          condicoes_reais?: string | null;
+          consequencia: string;
+          controles_avaliados?: NonNullable<Json>;
+          controles_existentes?: string;
+          created_at?: string;
+          created_by?: string | null;
+          data_avaliacao: string;
+          decisao_tecnica?: string | null;
+          dim_id?: string | null;
+          duracao_exposicao?: string | null;
+          eficacia_controles?: string | null;
+          empresa_id: string;
+          evidencia_detalhe?: string | null;
+          evidencias?: NonNullable<Json>;
+          fonte_circunstancia?: string | null;
+          fonte_identificacao?: string | null;
+          frequencia_exposicao?: string | null;
+          ges: string;
+          historico?: NonNullable<Json>;
+          id?: string;
+          justificativa?: string;
+          local_trabalho?: string | null;
+          medidas_recomendadas?: NonNullable<Json>;
+          observacoes?: string | null;
+          origem_perigo?: string;
+          perigo: string;
+          prob: number;
+          prob_residual?: number | null;
+          prob_sem_controles?: number | null;
+          responsavel_nome: string;
+          setor_nome?: string | null;
+          sev: number;
+          sev_residual?: number | null;
+          status_avaliacao?: string;
+          trabalhadores_expostos?: number | null;
+          updated_at?: string;
+          updated_by?: string | null;
+          version?: number;
+        };
+        Update: {
+          acoes_plano?: NonNullable<Json>;
+          agente?: string;
+          anexos?: NonNullable<Json>;
+          atividade?: string | null;
+          campanha_id?: string | null;
+          condicoes_reais?: string | null;
+          consequencia?: string;
+          controles_avaliados?: NonNullable<Json>;
+          controles_existentes?: string;
+          created_at?: string;
+          created_by?: string | null;
+          data_avaliacao?: string;
+          decisao_tecnica?: string | null;
+          dim_id?: string | null;
+          duracao_exposicao?: string | null;
+          eficacia_controles?: string | null;
+          empresa_id?: string;
+          evidencia_detalhe?: string | null;
+          evidencias?: NonNullable<Json>;
+          fonte_circunstancia?: string | null;
+          fonte_identificacao?: string | null;
+          frequencia_exposicao?: string | null;
+          ges?: string;
+          historico?: NonNullable<Json>;
+          id?: string;
+          justificativa?: string;
+          local_trabalho?: string | null;
+          medidas_recomendadas?: NonNullable<Json>;
+          observacoes?: string | null;
+          origem_perigo?: string;
+          perigo?: string;
+          prob?: number;
+          prob_residual?: number | null;
+          prob_sem_controles?: number | null;
+          responsavel_nome?: string;
+          setor_nome?: string | null;
+          sev?: number;
+          sev_residual?: number | null;
+          status_avaliacao?: string;
+          trabalhadores_expostos?: number | null;
+          updated_at?: string;
+          updated_by?: string | null;
+          version?: number;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "avaliacoes_ocupacionais_campanha_id_fkey";
+            columns: ["campanha_id"];
+            isOneToOne: false;
+            referencedRelation: "campanhas";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "avaliacoes_ocupacionais_empresa_id_fkey";
+            columns: ["empresa_id"];
+            isOneToOne: false;
+            referencedRelation: "empresas";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       campaign_sectors: {
         Row: {
           campaign_id: string;
@@ -157,6 +439,7 @@ export type Database = {
           id: string;
           setor_id: string;
         };
+        ComputedFields: never;
         Insert: {
           campaign_id: string;
           created_at?: string;
@@ -211,6 +494,7 @@ export type Database = {
           scope_mode: Database["public"]["Enums"]["campaign_scope_mode"];
           updated_at: string;
         };
+        ComputedFields: never;
         Insert: {
           ativa?: boolean;
           campaign_type?: Database["public"]["Enums"]["campaign_type"];
@@ -285,6 +569,7 @@ export type Database = {
           validated_at: string | null;
           validated_by: string | null;
         };
+        ComputedFields: never;
         Insert: {
           campanha_id?: string | null;
           control_type: string;
@@ -379,6 +664,7 @@ export type Database = {
           user_email: string | null;
           user_id: string | null;
         };
+        ComputedFields: never;
         Insert: {
           acao?: string;
           created_at?: string;
@@ -419,6 +705,7 @@ export type Database = {
           status: string;
           updated_at: string;
         };
+        ComputedFields: never;
         Insert: {
           anonima?: boolean;
           categoria: string;
@@ -471,6 +758,7 @@ export type Database = {
           nome: string;
           setor_id: string | null;
         };
+        ComputedFields: never;
         Insert: {
           created_at?: string;
           empresa_id: string;
@@ -502,6 +790,48 @@ export type Database = {
           },
         ];
       };
+      empresa_recovery_observations: {
+        Row: {
+          cargos_exibidos: number;
+          created_at: string;
+          data_cadastro_exibida: string;
+          empresa_id: string;
+          id: string;
+          observacao: string;
+          origem: string;
+          setores_exibidos: number;
+        };
+        ComputedFields: never;
+        Insert: {
+          cargos_exibidos: number;
+          created_at?: string;
+          data_cadastro_exibida: string;
+          empresa_id: string;
+          id?: string;
+          observacao: string;
+          origem: string;
+          setores_exibidos: number;
+        };
+        Update: {
+          cargos_exibidos?: number;
+          created_at?: string;
+          data_cadastro_exibida?: string;
+          empresa_id?: string;
+          id?: string;
+          observacao?: string;
+          origem?: string;
+          setores_exibidos?: number;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "empresa_recovery_observations_empresa_id_fkey";
+            columns: ["empresa_id"];
+            isOneToOne: true;
+            referencedRelation: "empresas";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       empresa_setores: {
         Row: {
           created_at: string;
@@ -512,8 +842,10 @@ export type Database = {
           merged_by: string | null;
           merged_into_sector_id: string | null;
           nome: string;
+          num_trabalhadores: number | null;
           status: string;
         };
+        ComputedFields: never;
         Insert: {
           created_at?: string;
           empresa_id: string;
@@ -523,6 +855,7 @@ export type Database = {
           merged_by?: string | null;
           merged_into_sector_id?: string | null;
           nome: string;
+          num_trabalhadores?: number | null;
           status?: string;
         };
         Update: {
@@ -534,6 +867,7 @@ export type Database = {
           merged_by?: string | null;
           merged_into_sector_id?: string | null;
           nome?: string;
+          num_trabalhadores?: number | null;
           status?: string;
         };
         Relationships: [
@@ -555,6 +889,7 @@ export type Database = {
       };
       empresas: {
         Row: {
+          archived_at: string | null;
           cidade: string | null;
           cnae: string | null;
           cnpj: string | null;
@@ -577,7 +912,9 @@ export type Database = {
           telefone: string | null;
           updated_at: string;
         };
+        ComputedFields: never;
         Insert: {
+          archived_at?: string | null;
           cidade?: string | null;
           cnae?: string | null;
           cnpj?: string | null;
@@ -601,6 +938,7 @@ export type Database = {
           updated_at?: string;
         };
         Update: {
+          archived_at?: string | null;
           cidade?: string | null;
           cnae?: string | null;
           cnpj?: string | null;
@@ -625,6 +963,206 @@ export type Database = {
         };
         Relationships: [];
       };
+      ges_efetivos: {
+        Row: {
+          created_at: string;
+          empresa_id: string;
+          ges: string;
+          id: string;
+          num_trabalhadores: number;
+          observacao: string | null;
+          setor_id: string | null;
+          setor_nome: string;
+          updated_at: string;
+          updated_by: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          empresa_id: string;
+          ges: string;
+          id?: string;
+          num_trabalhadores: number;
+          observacao?: string | null;
+          setor_id?: string | null;
+          setor_nome: string;
+          updated_at?: string;
+          updated_by?: string | null;
+        };
+        Update: {
+          created_at?: string;
+          empresa_id?: string;
+          ges?: string;
+          id?: string;
+          num_trabalhadores?: number;
+          observacao?: string | null;
+          setor_id?: string | null;
+          setor_nome?: string;
+          updated_at?: string;
+          updated_by?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "ges_efetivos_empresa_id_fkey";
+            columns: ["empresa_id"];
+            isOneToOne: false;
+            referencedRelation: "empresas";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "ges_efetivos_setor_id_fkey";
+            columns: ["setor_id"];
+            isOneToOne: false;
+            referencedRelation: "empresa_setores";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      payments: {
+        Row: {
+          amount: number;
+          created_at: string;
+          days: number;
+          failure_reason: string | null;
+          id: string;
+          iptv_password: string | null;
+          iptv_username: string | null;
+          paid_at: string | null;
+          pix_copy_paste: string | null;
+          pix_qrcode: string | null;
+          pixup_transaction_id: string | null;
+          plan: string;
+          project: string;
+          status: string;
+          updated_at: string;
+          user_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          amount: number;
+          created_at?: string;
+          days: number;
+          failure_reason?: string | null;
+          id?: string;
+          iptv_password?: string | null;
+          iptv_username?: string | null;
+          paid_at?: string | null;
+          pix_copy_paste?: string | null;
+          pix_qrcode?: string | null;
+          pixup_transaction_id?: string | null;
+          plan: string;
+          project?: string;
+          status?: string;
+          updated_at?: string;
+          user_id: string;
+        };
+        Update: {
+          amount?: number;
+          created_at?: string;
+          days?: number;
+          failure_reason?: string | null;
+          id?: string;
+          iptv_password?: string | null;
+          iptv_username?: string | null;
+          paid_at?: string | null;
+          pix_copy_paste?: string | null;
+          pix_qrcode?: string | null;
+          pixup_transaction_id?: string | null;
+          plan?: string;
+          project?: string;
+          status?: string;
+          updated_at?: string;
+          user_id?: string;
+        };
+        Relationships: [];
+      };
+      plan_stripe_prices: {
+        Row: {
+          ativo: boolean;
+          created_at: string;
+          id: string;
+          intervalo: string;
+          intervalo_qtd: number;
+          modo: string;
+          moeda: string;
+          plan_id: string;
+          stripe_price_id: string;
+          stripe_product_id: string;
+          valor_centavos: number;
+        };
+        ComputedFields: never;
+        Insert: {
+          ativo?: boolean;
+          created_at?: string;
+          id?: string;
+          intervalo?: string;
+          intervalo_qtd?: number;
+          modo: string;
+          moeda?: string;
+          plan_id: string;
+          stripe_price_id: string;
+          stripe_product_id: string;
+          valor_centavos: number;
+        };
+        Update: {
+          ativo?: boolean;
+          created_at?: string;
+          id?: string;
+          intervalo?: string;
+          intervalo_qtd?: number;
+          modo?: string;
+          moeda?: string;
+          plan_id?: string;
+          stripe_price_id?: string;
+          stripe_product_id?: string;
+          valor_centavos?: number;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "plan_stripe_prices_plan_id_fkey";
+            columns: ["plan_id"];
+            isOneToOne: false;
+            referencedRelation: "plans";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      plano_acao_medidas: {
+        Row: {
+          created_at: string;
+          empresa_id: string;
+          state: NonNullable<Json>;
+          updated_at: string;
+          updated_by: string | null;
+          version: number;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          empresa_id: string;
+          state?: NonNullable<Json>;
+          updated_at?: string;
+          updated_by?: string | null;
+          version?: number;
+        };
+        Update: {
+          created_at?: string;
+          empresa_id?: string;
+          state?: NonNullable<Json>;
+          updated_at?: string;
+          updated_by?: string | null;
+          version?: number;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "plano_acao_medidas_empresa_id_fkey";
+            columns: ["empresa_id"];
+            isOneToOne: true;
+            referencedRelation: "empresas";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       plans: {
         Row: {
           ativo: boolean;
@@ -637,6 +1175,7 @@ export type Database = {
           stripe_price_id: string | null;
           tipo: Database["public"]["Enums"]["account_type"];
         };
+        ComputedFields: never;
         Insert: {
           ativo?: boolean;
           created_at?: string;
@@ -669,13 +1208,16 @@ export type Database = {
           email: string;
           empresa_id: string | null;
           id: string;
+          name: string;
           plan_id: string | null;
           status: Database["public"]["Enums"]["profile_status"];
           stripe_customer_id: string | null;
           stripe_subscription_id: string | null;
           updated_at: string;
           user_id: string;
+          whatsapp: string | null;
         };
+        ComputedFields: never;
         Insert: {
           account_type?: Database["public"]["Enums"]["account_type"];
           created_at?: string;
@@ -683,12 +1225,14 @@ export type Database = {
           email: string;
           empresa_id?: string | null;
           id?: string;
+          name?: string;
           plan_id?: string | null;
           status?: Database["public"]["Enums"]["profile_status"];
           stripe_customer_id?: string | null;
           stripe_subscription_id?: string | null;
           updated_at?: string;
           user_id: string;
+          whatsapp?: string | null;
         };
         Update: {
           account_type?: Database["public"]["Enums"]["account_type"];
@@ -697,12 +1241,14 @@ export type Database = {
           email?: string;
           empresa_id?: string | null;
           id?: string;
+          name?: string;
           plan_id?: string | null;
           status?: Database["public"]["Enums"]["profile_status"];
           stripe_customer_id?: string | null;
           stripe_subscription_id?: string | null;
           updated_at?: string;
           user_id?: string;
+          whatsapp?: string | null;
         };
         Relationships: [
           {
@@ -726,7 +1272,6 @@ export type Database = {
           ativo: boolean;
           created_at: string;
           descricao: string;
-          dominio: string | null;
           id: string;
           ordem: number;
           slug: string;
@@ -734,11 +1279,11 @@ export type Database = {
           updated_at: string;
           versao_id: string | null;
         };
+        ComputedFields: never;
         Insert: {
           ativo?: boolean;
           created_at?: string;
           descricao?: string;
-          dominio?: string | null;
           id?: string;
           ordem?: number;
           slug: string;
@@ -750,7 +1295,6 @@ export type Database = {
           ativo?: boolean;
           created_at?: string;
           descricao?: string;
-          dominio?: string | null;
           id?: string;
           ordem?: number;
           slug?: string;
@@ -768,33 +1312,6 @@ export type Database = {
           },
         ];
       };
-      questionario_versoes: {
-        Row: {
-          codigo: string;
-          created_at: string;
-          descricao: string | null;
-          id: string;
-          nome: string;
-          vigente: boolean;
-        };
-        Insert: {
-          codigo: string;
-          created_at?: string;
-          descricao?: string | null;
-          id?: string;
-          nome: string;
-          vigente?: boolean;
-        };
-        Update: {
-          codigo?: string;
-          created_at?: string;
-          descricao?: string | null;
-          id?: string;
-          nome?: string;
-          vigente?: boolean;
-        };
-        Relationships: [];
-      };
       questionario_opcoes: {
         Row: {
           created_at: string;
@@ -804,6 +1321,7 @@ export type Database = {
           rotulo: string;
           valor: number;
         };
+        ComputedFields: never;
         Insert: {
           created_at?: string;
           id?: string;
@@ -843,6 +1361,7 @@ export type Database = {
           texto: string;
           updated_at: string;
         };
+        ComputedFields: never;
         Insert: {
           ativo?: boolean;
           codigo: string;
@@ -877,9 +1396,37 @@ export type Database = {
           },
         ];
       };
+      questionario_versoes: {
+        Row: {
+          codigo: string;
+          created_at: string;
+          descricao: string | null;
+          id: string;
+          nome: string;
+          vigente: boolean;
+        };
+        ComputedFields: never;
+        Insert: {
+          codigo: string;
+          created_at?: string;
+          descricao?: string | null;
+          id?: string;
+          nome: string;
+          vigente?: boolean;
+        };
+        Update: {
+          codigo?: string;
+          created_at?: string;
+          descricao?: string | null;
+          id?: string;
+          nome?: string;
+          vigente?: boolean;
+        };
+        Relationships: [];
+      };
       respostas: {
         Row: {
-          answers: Json;
+          answers: NonNullable<Json>;
           campanha_id: string | null;
           codigo_empresa: string;
           created_at: string;
@@ -890,8 +1437,9 @@ export type Database = {
           setor: string | null;
           versao_id: string | null;
         };
+        ComputedFields: never;
         Insert: {
-          answers: Json;
+          answers: NonNullable<Json>;
           campanha_id?: string | null;
           codigo_empresa: string;
           created_at?: string;
@@ -903,7 +1451,7 @@ export type Database = {
           versao_id?: string | null;
         };
         Update: {
-          answers?: Json;
+          answers?: NonNullable<Json>;
           campanha_id?: string | null;
           codigo_empresa?: string;
           created_at?: string;
@@ -916,13 +1464,6 @@ export type Database = {
         };
         Relationships: [
           {
-            foreignKeyName: "respostas_versao_id_fkey";
-            columns: ["versao_id"];
-            isOneToOne: false;
-            referencedRelation: "questionario_versoes";
-            referencedColumns: ["id"];
-          },
-          {
             foreignKeyName: "respostas_campanha_id_fkey";
             columns: ["campanha_id"];
             isOneToOne: false;
@@ -934,6 +1475,79 @@ export type Database = {
             columns: ["empresa_id"];
             isOneToOne: false;
             referencedRelation: "empresas";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "respostas_versao_id_fkey";
+            columns: ["versao_id"];
+            isOneToOne: false;
+            referencedRelation: "questionario_versoes";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      respostas_ocultacao_audit: {
+        Row: {
+          acao: string;
+          admin_user_id: string;
+          em: string;
+          id: string;
+          motivo: string;
+          resposta_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          acao: string;
+          admin_user_id: string;
+          em?: string;
+          id?: string;
+          motivo: string;
+          resposta_id: string;
+        };
+        Update: {
+          acao?: string;
+          admin_user_id?: string;
+          em?: string;
+          id?: string;
+          motivo?: string;
+          resposta_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "respostas_ocultacao_audit_resposta_id_fkey";
+            columns: ["resposta_id"];
+            isOneToOne: false;
+            referencedRelation: "respostas";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      respostas_ocultas: {
+        Row: {
+          motivo: string;
+          ocultada_em: string;
+          ocultada_por: string;
+          resposta_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          motivo: string;
+          ocultada_em?: string;
+          ocultada_por: string;
+          resposta_id: string;
+        };
+        Update: {
+          motivo?: string;
+          ocultada_em?: string;
+          ocultada_por?: string;
+          resposta_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "respostas_ocultas_resposta_id_fkey";
+            columns: ["resposta_id"];
+            isOneToOne: true;
+            referencedRelation: "respostas";
             referencedColumns: ["id"];
           },
         ];
@@ -951,8 +1565,9 @@ export type Database = {
           origem_ges: string | null;
           origem_nome: string;
           origem_setor_id: string;
-          summary: Json;
+          summary: NonNullable<Json>;
         };
+        ComputedFields: never;
         Insert: {
           actor_user_id?: string | null;
           created_at?: string;
@@ -965,7 +1580,7 @@ export type Database = {
           origem_ges?: string | null;
           origem_nome: string;
           origem_setor_id: string;
-          summary?: Json;
+          summary?: NonNullable<Json>;
         };
         Update: {
           actor_user_id?: string | null;
@@ -979,7 +1594,7 @@ export type Database = {
           origem_ges?: string | null;
           origem_nome?: string;
           origem_setor_id?: string;
-          summary?: Json;
+          summary?: NonNullable<Json>;
         };
         Relationships: [
           {
@@ -1005,6 +1620,154 @@ export type Database = {
           },
         ];
       };
+      stripe_clientes: {
+        Row: {
+          created_at: string;
+          modo: string;
+          stripe_customer_id: string;
+          user_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          modo: string;
+          stripe_customer_id: string;
+          user_id: string;
+        };
+        Update: {
+          created_at?: string;
+          modo?: string;
+          stripe_customer_id?: string;
+          user_id?: string;
+        };
+        Relationships: [];
+      };
+      stripe_events: {
+        Row: {
+          event_type: string;
+          id: string;
+          modo: string | null;
+          motivo: string | null;
+          objeto_id: string | null;
+          processed_at: string;
+          recebido_em: string;
+          status: string;
+          stripe_criado_em: string | null;
+          tentativas: number;
+          user_id: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          event_type: string;
+          id: string;
+          modo?: string | null;
+          motivo?: string | null;
+          objeto_id?: string | null;
+          processed_at?: string;
+          recebido_em?: string;
+          status?: string;
+          stripe_criado_em?: string | null;
+          tentativas?: number;
+          user_id?: string | null;
+        };
+        Update: {
+          event_type?: string;
+          id?: string;
+          modo?: string | null;
+          motivo?: string | null;
+          objeto_id?: string | null;
+          processed_at?: string;
+          recebido_em?: string;
+          status?: string;
+          stripe_criado_em?: string | null;
+          tentativas?: number;
+          user_id?: string | null;
+        };
+        Relationships: [];
+      };
+      subscriptions: {
+        Row: {
+          created_at: string;
+          dns: string;
+          expires_at: string;
+          id: string;
+          password: string;
+          project: string;
+          status: string;
+          updated_at: string;
+          user_id: string;
+          username: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          dns: string;
+          expires_at: string;
+          id?: string;
+          password: string;
+          project?: string;
+          status?: string;
+          updated_at?: string;
+          user_id: string;
+          username: string;
+        };
+        Update: {
+          created_at?: string;
+          dns?: string;
+          expires_at?: string;
+          id?: string;
+          password?: string;
+          project?: string;
+          status?: string;
+          updated_at?: string;
+          user_id?: string;
+          username?: string;
+        };
+        Relationships: [];
+      };
+      test_leads: {
+        Row: {
+          created_at: string;
+          device: string;
+          email: string;
+          expired_at: string | null;
+          expires_at: string | null;
+          id: string;
+          name: string;
+          password: string;
+          project: string;
+          username: string;
+          whatsapp: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          device: string;
+          email: string;
+          expired_at?: string | null;
+          expires_at?: string | null;
+          id?: string;
+          name: string;
+          password: string;
+          project?: string;
+          username: string;
+          whatsapp: string;
+        };
+        Update: {
+          created_at?: string;
+          device?: string;
+          email?: string;
+          expired_at?: string | null;
+          expires_at?: string | null;
+          id?: string;
+          name?: string;
+          password?: string;
+          project?: string;
+          username?: string;
+          whatsapp?: string;
+        };
+        Relationships: [];
+      };
       user_roles: {
         Row: {
           created_at: string;
@@ -1012,6 +1775,7 @@ export type Database = {
           role: Database["public"]["Enums"]["app_role"];
           user_id: string;
         };
+        ComputedFields: never;
         Insert: {
           created_at?: string;
           id?: string;
@@ -1022,6 +1786,43 @@ export type Database = {
           created_at?: string;
           id?: string;
           role?: Database["public"]["Enums"]["app_role"];
+          user_id?: string;
+        };
+        Relationships: [];
+      };
+      xpremium_access: {
+        Row: {
+          created_at: string;
+          expires_at: string;
+          granted_by: string | null;
+          id: string;
+          note: string | null;
+          project: string;
+          status: string;
+          updated_at: string;
+          user_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          expires_at: string;
+          granted_by?: string | null;
+          id?: string;
+          note?: string | null;
+          project?: string;
+          status?: string;
+          updated_at?: string;
+          user_id: string;
+        };
+        Update: {
+          created_at?: string;
+          expires_at?: string;
+          granted_by?: string | null;
+          id?: string;
+          note?: string | null;
+          project?: string;
+          status?: string;
+          updated_at?: string;
           user_id?: string;
         };
         Relationships: [];
@@ -1042,6 +1843,11 @@ export type Database = {
           p_user_id: string;
         };
         Returns: undefined;
+      };
+      arquivar_empresa: { Args: { p_codigo: string }; Returns: boolean };
+      assinatura_paga_vigente: {
+        Args: { _modo?: string; _user_id: string };
+        Returns: boolean;
       };
       atualizar_funcao_resposta: {
         Args: { p_funcao: string; p_id: string };
@@ -1065,16 +1871,19 @@ export type Database = {
         }[];
       };
       current_account_type: {
-        Args: never;
+        Args: Record<PropertyKey, never>;
         Returns: Database["public"]["Enums"]["account_type"];
       };
       current_profile_status: {
-        Args: never;
+        Args: Record<PropertyKey, never>;
         Returns: Database["public"]["Enums"]["profile_status"];
       };
-      current_user_empresa_id: { Args: never; Returns: string };
+      current_user_empresa_id: {
+        Args: Record<PropertyKey, never>;
+        Returns: string;
+      };
       current_user_plan: {
-        Args: never;
+        Args: Record<PropertyKey, never>;
         Returns: {
           max_avaliacoes: number;
           max_empresas: number;
@@ -1092,6 +1901,10 @@ export type Database = {
         }[];
       };
       get_empresa_publica: { Args: { p_codigo: string }; Returns: Json };
+      has_active_xpremium_access: {
+        Args: { _user_id: string };
+        Returns: boolean;
+      };
       has_role: {
         Args: {
           _role: Database["public"]["Enums"]["app_role"];
@@ -1110,8 +1923,25 @@ export type Database = {
         Returns: string;
       };
       normalize_cargo_nome: { Args: { p: string }; Returns: string };
+      ocultar_resposta_auditada: {
+        Args: {
+          p_admin_user_id: string;
+          p_empresa_id: string;
+          p_motivo: string;
+          p_resposta_id: string;
+        };
+        Returns: Json;
+      };
       preview_unificar_setores: {
         Args: { p_destino: string; p_origem: string };
+        Returns: Json;
+      };
+      reexibir_resposta_auditada: {
+        Args: {
+          p_admin_user_id: string;
+          p_motivo: string;
+          p_resposta_id: string;
+        };
         Returns: Json;
       };
       registrar_acesso_denuncia: {
@@ -1122,6 +1952,21 @@ export type Database = {
           p_user_agent?: string;
         };
         Returns: undefined;
+      };
+      submeter_denuncia_publica: {
+        Args: {
+          p_anonima?: boolean;
+          p_categoria: string;
+          p_codigo_empresa: string;
+          p_contato?: string;
+          p_descricao: string;
+          p_nome?: string;
+          p_setor?: string;
+        };
+        Returns: {
+          consulta_token: string;
+          protocolo: string;
+        }[];
       };
       submeter_resposta_assinada: {
         Args: {
@@ -1160,7 +2005,8 @@ export type Database = {
     };
     Enums: {
       account_type: "admin" | "consultor" | "empresa_direta";
-      app_role: "admin" | "gestor" | "empresa" | "tecnico" | "visualizador" | "consultor";
+      app_role:
+        "admin" | "client" | "gestor" | "empresa" | "tecnico" | "visualizador" | "consultor";
       campaign_scope_mode: "all_sectors" | "selected_sectors";
       campaign_type: "general" | "sector_reassessment" | "complementary";
       profile_status: "pending" | "active" | "blocked";
@@ -1286,7 +2132,7 @@ export const Constants = {
   public: {
     Enums: {
       account_type: ["admin", "consultor", "empresa_direta"],
-      app_role: ["admin", "gestor", "empresa", "tecnico", "visualizador", "consultor"],
+      app_role: ["admin", "client", "gestor", "empresa", "tecnico", "visualizador", "consultor"],
       campaign_scope_mode: ["all_sectors", "selected_sectors"],
       campaign_type: ["general", "sector_reassessment", "complementary"],
       profile_status: ["pending", "active", "blocked"],
