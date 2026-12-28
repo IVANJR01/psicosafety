@@ -171,7 +171,8 @@ const reais = z
 export const edicaoPlanoSchema = z
   .object({
     nome: z.string().trim().min(2, "Nome muito curto.").max(80, "Nome muito longo."),
-    tipo: z.enum(TIPOS_PLANO),
+    // null = catálogo comercial (vale para qualquer tipo de conta).
+    tipo: z.enum(TIPOS_PLANO).nullable(),
     preco_mensal: reais,
     max_empresas: z.number().int("Use um número inteiro.").min(1).max(1_000_000),
     max_avaliacoes: z.number().int("Use um número inteiro.").min(1).max(10_000_000),
@@ -197,7 +198,8 @@ export function diferencas(plano: PlanoAdmin, edicao: EdicaoPlano): Alteracao[] 
   for (const campo of Object.keys(edicao) as (keyof EdicaoPlano)[]) {
     let depois = edicao[campo];
     if (campo === "descricao" && typeof depois === "string" && depois.trim() === "") depois = null;
-    const antes = plano[campo];
+    // Tipo vazio na tela e NULL no banco são o mesmo "catálogo comercial".
+    const antes = campo === "tipo" && plano.tipo === "" ? null : plano[campo];
     if (!iguais(antes, depois)) out.push({ campo, antes, depois });
   }
   return out;
@@ -740,15 +742,14 @@ export async function testarConfiguracao(deps: {
 const MENSAGENS_BANCO: Record<string, string> = {
   NAO_AUTORIZADO: "Restrito ao perfil Administrador.",
   PLANO_EM_USO: "O tipo não pode mudar: há contas ou assinaturas neste plano.",
-  ULTIMO_PLANO_ATIVO:
-    "Este é o único plano ativo do tipo. Ative outro antes, para que novas contas tenham plano.",
+  ULTIMO_PLANO_ATIVO: "Este é o único plano ativo do catálogo. Ative outro antes.",
   PRECO_DIVERGE_DO_STRIPE:
     'O preço exibido não pode divergir do Price ativo no Stripe. Use "Alterar preço no Stripe".',
   PRICE_DE_OUTRO_PLANO: "Este Price já está ligado a outro plano.",
   PERIODICIDADE_NAO_SUPORTADA: "O sistema só cobra planos mensais.",
   PLANO_NAO_ENCONTRADO: "Plano não encontrado.",
   plans_valores_validos: "Valores fora dos limites permitidos.",
-  plans_um_destaque_por_tipo: "Já existe outro plano em destaque deste tipo.",
+  plans_um_destaque: "Já existe outro plano em destaque.",
 };
 
 export function erroDoBanco(mensagem: string): PlanoAdminError {

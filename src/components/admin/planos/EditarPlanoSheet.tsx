@@ -70,7 +70,7 @@ const numero = (s: string) => (s.trim() === "" ? NaN : Number(s.replace(",", "."
 function paraEdicao(f: Form, precoTravado: boolean): EdicaoPlano {
   const e: Record<string, unknown> = {
     nome: f.nome,
-    tipo: f.tipo,
+    tipo: f.tipo === "" ? null : f.tipo,
     max_empresas: numero(f.empresas),
     max_avaliacoes: numero(f.avaliacoes),
     ativo: f.ativo,
@@ -224,14 +224,15 @@ export function EditarPlanoSheet({
               <div className="space-y-1.5">
                 <Label>Tipo</Label>
                 <Select
-                  value={form.tipo}
-                  onValueChange={(v) => set("tipo", v)}
+                  value={form.tipo === "" ? "catalogo" : form.tipo}
+                  onValueChange={(v) => set("tipo", v === "catalogo" ? "" : v)}
                   disabled={tipoTravado}
                 >
                   <SelectTrigger>
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
+                    <SelectItem value="catalogo">Catálogo (qualquer conta)</SelectItem>
                     <SelectItem value="consultor">Consultor</SelectItem>
                     <SelectItem value="empresa_direta">Empresa direta</SelectItem>
                   </SelectContent>
@@ -267,7 +268,7 @@ export function EditarPlanoSheet({
                 <span>
                   <span className="font-medium">Destaque "Mais popular"</span>
                   <span className="block text-xs text-muted-foreground">
-                    Um por tipo de conta; marcar este desmarca o anterior.
+                    Um só em todo o catálogo; marcar este desmarca o anterior.
                   </span>
                 </span>
                 <Switch checked={form.destaque} onCheckedChange={(v) => set("destaque", v)} />

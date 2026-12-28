@@ -291,6 +291,7 @@ function PlanosPage() {
                 rotulo="Tipo"
                 opcoes={[
                   ["todos", "Todos os tipos"],
+                  ["", "Catálogo (qualquer conta)"],
                   ["consultor", "Consultor"],
                   ["empresa_direta", "Empresa direta"],
                 ]}

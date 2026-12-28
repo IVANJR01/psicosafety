@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   erroComMensagemDeLimite,
+  estadoComercial,
   lerEntitlement,
   mensagemDeLimite,
   temUsoParaMostrar,
@@ -75,7 +76,7 @@ describe("mensagens de limite", () => {
     expect(mensagemDeLimite({ message: "QUOTA_ESGOTADA: as respostas do ciclo acabaram" })).toMatch(
       /respostas incluídas/,
     );
-    expect(mensagemDeLimite("ASSINATURA_NAO_ATIVA: ...")).toMatch(/não está em dia/);
+    expect(mensagemDeLimite("ASSINATURA_NAO_ATIVA: ...")).toMatch(/Sem assinatura em dia/);
   });
 
   it("outros erros passam sem mudança", () => {
@@ -88,5 +89,63 @@ describe("mensagens de limite", () => {
     const e = erroComMensagemDeLimite({ message: "QUOTA_ESGOTADA: x" });
     expect(e).toBeInstanceOf(Error);
     expect((e as Error).message).not.toContain("QUOTA_ESGOTADA");
+  });
+});
+
+describe("Modelo A: assinatura obrigatória e estado comercial", () => {
+  const base = { aplica_limites: false, max_empresas: 3, quota_mensal: 300 };
+
+  it("usa pode_operar do banco quando vem", () => {
+    expect(lerEntitlement({ ...base, situacao: "ativa", pode_operar: false }).podeOperar).toBe(
+      false,
+    );
+    expect(lerEntitlement({ ...base, situacao: "cancelada", pode_operar: true }).podeOperar).toBe(
+      true,
+    );
+  });
+
+  it("sem o campo, deduz pela situação e nunca libera sem assinatura", () => {
+    expect(lerEntitlement({ situacao: "ativa" }).podeOperar).toBe(true);
+    expect(lerEntitlement({ situacao: "tolerancia" }).podeOperar).toBe(true);
+    expect(lerEntitlement({ situacao: "admin" }).podeOperar).toBe(true);
+    for (const s of ["sem_assinatura", "cancelada", "bloqueada", "qualquer", undefined]) {
+      expect(lerEntitlement({ situacao: s }).podeOperar).toBe(false);
+    }
+    expect(lerEntitlement(null).podeOperar).toBe(false);
+  });
+
+  it("o status do perfil não dá acesso: só a situação da assinatura conta", () => {
+    const e = lerEntitlement({ situacao: "sem_assinatura", status: "active" });
+    expect(e.podeOperar).toBe(false);
+    expect(estadoComercial(e)?.titulo).toBe("Assine para começar");
+  });
+
+  it("textos de cada estado", () => {
+    const t = (situacao: string, extra = {}) =>
+      estadoComercial(lerEntitlement({ ...base, situacao, ...extra }))?.titulo ?? null;
+    expect(t("sem_assinatura")).toBe("Assine para começar");
+    expect(t("tolerancia")).toBe("Pagamento pendente");
+    expect(t("cancelada")).toBe("Acesso somente leitura");
+    expect(t("bloqueada")).toBe("Assinatura necessária");
+    expect(t("ativa")).toBeNull();
+    expect(t("ativa", { cancelamento_agendado: true })).toBe("Plano ativo até o fim do ciclo");
+    expect(t("admin")).toBeNull();
+  });
+
+  it("não promete liberação imediata após o pagamento", () => {
+    for (const s of ["sem_assinatura", "tolerancia", "cancelada", "bloqueada"]) {
+      const d = estadoComercial(lerEntitlement({ situacao: s }))?.descricao ?? "";
+      expect(d).not.toMatch(/imediat/i);
+    }
+  });
+
+  it("cancelada continua podendo ler e exportar (texto)", () => {
+    const d = estadoComercial(lerEntitlement({ situacao: "cancelada" }))?.descricao ?? "";
+    expect(d).toMatch(/consultar e exportar/);
+  });
+
+  it("traduz VINCULO_CRUZADO e ASSINATURA_NAO_ATIVA", () => {
+    expect(mensagemDeLimite({ message: "VINCULO_CRUZADO: x" })).toMatch(/mesma empresa/);
+    expect(mensagemDeLimite({ message: "ASSINATURA_NAO_ATIVA: y" })).toMatch(/somente leitura/);
   });
 });

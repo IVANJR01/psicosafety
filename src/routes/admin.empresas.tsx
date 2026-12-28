@@ -62,6 +62,8 @@ import { buildQuestionarioUrl } from "@/lib/public-origin";
 import { contarRespostasEmpresa } from "@/lib/protecao-respostas.functions";
 import { bloqueioExclusaoEmpresa } from "@/lib/protecao-respostas";
 import { supabase } from "@/integrations/supabase/client";
+import { useEntitlement } from "@/hooks/use-entitlement";
+import { temUsoParaMostrar } from "@/lib/entitlement";
 
 export const Route = createFileRoute("/admin/empresas")({
   head: () => ({
@@ -76,20 +78,28 @@ function Empresas() {
   const [shareCodigo, setShareCodigo] = useState<string | null>(null);
   const [editingCodigo, setEditingCodigo] = useState<string | null>(null);
   const [creatingNew, setCreatingNew] = useState(false);
-  const [usage, setUsage] = useState<{ used: number; max: number; tipo: string } | null>(null);
+  // Plano e uso vêm do entitlement; recarrega depois de criar empresa.
+  const [versao, setVersao] = useState(0);
+  const { ent } = useEntitlement(versao);
 
   const refresh = async () => {
     const info = await import("@/lib/account").then((m) => m.getCurrentAccountInfo());
-    const ownerOnly = info?.accountType === "consultor";
+    // Conta cliente (consultor ou empresa direta) vê só as próprias empresas.
+    const ownerOnly = !!info && info.accountType !== "admin";
     setEmpresas(await listEmpresas({ ownerOnly }));
-    if (info?.plan)
-      setUsage({ used: info.empresasUsadas, max: info.plan.max_empresas, tipo: info.accountType });
+    setVersao((v) => v + 1);
   };
   useEffect(() => {
     refresh();
   }, []);
 
-  const limiteAtingido = usage ? usage.used >= usage.max : false;
+  const usage =
+    ent && temUsoParaMostrar(ent)
+      ? { used: ent.empresasOcupadas ?? 0, max: ent.maxEmpresas ?? 0 }
+      : null;
+  // Só desabilita o botão; quem recusa de verdade é o banco.
+  const somenteLeitura = !!ent && !ent.podeOperar;
+  const limiteAtingido = somenteLeitura || (!!ent && ent.aplicaLimites && !ent.podeCriarEmpresa);
 
   const copyLink = (codigo: string) => {
     const url = buildQuestionarioUrl(codigo);
@@ -154,14 +164,16 @@ function Empresas() {
           className={`mt-4 rounded-lg border px-4 py-3 text-sm flex items-center justify-between ${limiteAtingido ? "bg-destructive/10 border-destructive/30 text-destructive" : "bg-primary/5 border-primary/20"}`}
         >
           <span>
-            {usage.tipo === "consultor" ? "Empresas da sua carteira" : "Sua empresa"}:{" "}
+            Empresas ativas no ciclo:{" "}
             <strong>
               {usage.used}/{usage.max}
             </strong>{" "}
             do plano
           </span>
           {limiteAtingido && (
-            <span className="text-xs font-medium">Limite atingido — faça upgrade</span>
+            <span className="text-xs font-medium">
+              {somenteLeitura ? "Somente leitura" : "Limite atingido — faça upgrade"}
+            </span>
           )}
         </div>
       )}

@@ -38,26 +38,44 @@ RETURNS void LANGUAGE sql AS $$
     current_period_start = EXCLUDED.current_period_start, current_period_end = EXCLUDED.current_period_end;
 $$;
 
+-- Grava "como" o usuário (auth.uid): as regras comerciais valem para quem
+-- grava; o servidor e as migrations (sem usuário) são isentos.
+CREATE OR REPLACE FUNCTION pg_temp.como(_uid text) RETURNS void LANGUAGE sql AS $$
+  SELECT set_config('request.jwt.claim.sub', coalesce(_uid, ''), false) IS NOT NULL;
+$$;
+
 CREATE OR REPLACE FUNCTION pg_temp.ent(_uid uuid) RETURNS jsonb LANGUAGE sql AS $$
   SELECT public._entitlement_calcular(_uid)
 $$;
 
--- 1. Ao aplicar, os limites estão DESLIGADOS: nada é bloqueado.
+-- 1. Ao aplicar, os limites estão DESLIGADOS: com assinatura ativa, a
+--    quantidade não bloqueia (2 empresas num plano de 1).
 SELECT pg_temp.confere((SELECT NOT limites_ativos AND modo_vigente = 'test' FROM public.config_cobranca), 'config nasce desligada e em test');
 SELECT pg_temp.assinar('00000000-0000-0000-0000-000000000001', 'active', now() - interval '1 day', now() + interval '29 days');
+SELECT pg_temp.como('00000000-0000-0000-0000-000000000001');
 INSERT INTO public.empresas (codigo, nome, owner_user_id) VALUES ('T1A', 'Empresa Fictícia 1A', '00000000-0000-0000-0000-000000000001');
 INSERT INTO public.empresas (codigo, nome, owner_user_id) VALUES ('T1B', 'Empresa Fictícia 1B', '00000000-0000-0000-0000-000000000001');
 SELECT pg_temp.confere((pg_temp.ent('00000000-0000-0000-0000-000000000001')->>'pode_criar_empresa')::boolean, 'desligado: pode criar');
 
+-- 1b. Regra 1 NÃO depende da flag: sem assinatura, mesmo desligado, recusa.
+SELECT pg_temp.como('00000000-0000-0000-0000-000000000002');
+SELECT pg_temp.espera_erro($q$INSERT INTO public.empresas (codigo, nome, owner_user_id) VALUES ('T1X', 'Fictícia 1X', '00000000-0000-0000-0000-000000000002')$q$, 'ASSINATURA_NAO_ATIVA');
+SELECT pg_temp.confere(NOT (pg_temp.ent('00000000-0000-0000-0000-000000000002')->>'pode_operar')::boolean, 'sem assinatura nao opera');
+-- O servidor (sem usuário) continua isento.
+SELECT pg_temp.como(NULL);
+INSERT INTO public.empresas (codigo, nome, owner_user_id) VALUES ('T1S', 'Fictícia servidor', '00000000-0000-0000-0000-000000000002');
+
 UPDATE public.config_cobranca SET limites_ativos = true;
 
--- 2. Conta sem assinatura (contas atuais): limites não se aplicam.
-INSERT INTO public.empresas (codigo, nome, owner_user_id) VALUES ('T2A', 'Fictícia 2A', '00000000-0000-0000-0000-000000000002');
-INSERT INTO public.empresas (codigo, nome, owner_user_id) VALUES ('T2B', 'Fictícia 2B', '00000000-0000-0000-0000-000000000002');
+-- 2. Conta sem assinatura (como as contas antigas): somente leitura.
+SELECT pg_temp.como('00000000-0000-0000-0000-000000000002');
+SELECT pg_temp.espera_erro($q$INSERT INTO public.empresas (codigo, nome, owner_user_id) VALUES ('T2A', 'Fictícia 2A', '00000000-0000-0000-0000-000000000002')$q$, 'ASSINATURA_NAO_ATIVA');
+SELECT pg_temp.espera_erro($q$UPDATE public.empresas SET nome = 'x' WHERE codigo = 'T1S'$q$, 'ASSINATURA_NAO_ATIVA');
 SELECT pg_temp.confere(pg_temp.ent('00000000-0000-0000-0000-000000000002')->>'situacao' = 'sem_assinatura', 'sem assinatura');
 
 -- 3. Ativa, limite 1: a segunda empresa é recusada.
 SELECT pg_temp.assinar('00000000-0000-0000-0000-000000000003', 'active', now() - interval '1 day', now() + interval '29 days');
+SELECT pg_temp.como('00000000-0000-0000-0000-000000000003');
 INSERT INTO public.empresas (codigo, nome, owner_user_id) VALUES ('T3A', 'Fictícia 3A', '00000000-0000-0000-0000-000000000003');
 SELECT pg_temp.espera_erro($q$INSERT INTO public.empresas (codigo, nome, owner_user_id) VALUES ('T3B', 'Fictícia 3B', '00000000-0000-0000-0000-000000000003')$q$, 'LIMITE_EMPRESAS');
 
@@ -69,6 +87,7 @@ UPDATE public.empresas SET archived_at = NULL WHERE codigo = 'T3A';
 
 -- 5. Empresa arquivada antes do ciclo não ocupa vaga.
 SELECT pg_temp.assinar('00000000-0000-0000-0000-000000000005', 'active', now() - interval '1 day', now() + interval '29 days');
+SELECT pg_temp.como('00000000-0000-0000-0000-000000000005');
 INSERT INTO public.empresas (codigo, nome, owner_user_id, archived_at)
   VALUES ('T5A', 'Fictícia 5A', '00000000-0000-0000-0000-000000000005', now() - interval '40 days');
 INSERT INTO public.empresas (codigo, nome, owner_user_id) VALUES ('T5B', 'Fictícia 5B', '00000000-0000-0000-0000-000000000005');
@@ -77,19 +96,23 @@ SELECT pg_temp.espera_erro($q$UPDATE public.empresas SET archived_at = NULL WHER
 
 -- 6. Cancelada: leitura continua, criar empresa não.
 SELECT pg_temp.assinar('00000000-0000-0000-0000-000000000006', 'canceled', now() - interval '40 days', now() - interval '10 days');
+SELECT pg_temp.como('00000000-0000-0000-0000-000000000006');
 SELECT pg_temp.confere(pg_temp.ent('00000000-0000-0000-0000-000000000006')->>'situacao' = 'cancelada', 'cancelada');
 SELECT pg_temp.espera_erro($q$INSERT INTO public.empresas (codigo, nome, owner_user_id) VALUES ('T6A', 'Fictícia 6A', '00000000-0000-0000-0000-000000000006')$q$, 'ASSINATURA_NAO_ATIVA');
 
 -- 7. Tolerância: past_due há 3 dias passa; há 8 dias bloqueia.
 SELECT pg_temp.assinar('00000000-0000-0000-0000-000000000007', 'past_due', now() - interval '3 days', now() + interval '27 days');
+SELECT pg_temp.como('00000000-0000-0000-0000-000000000007');
 SELECT pg_temp.confere(pg_temp.ent('00000000-0000-0000-0000-000000000007')->>'situacao' = 'tolerancia', 'tolerancia 3 dias');
 INSERT INTO public.empresas (codigo, nome, owner_user_id) VALUES ('T7A', 'Fictícia 7A', '00000000-0000-0000-0000-000000000007');
 SELECT pg_temp.assinar('00000000-0000-0000-0000-000000000007', 'past_due', now() - interval '8 days', now() + interval '22 days');
 SELECT pg_temp.confere(pg_temp.ent('00000000-0000-0000-0000-000000000007')->>'situacao' = 'bloqueada', 'tolerancia vencida');
+SELECT pg_temp.espera_erro($q$UPDATE public.empresas SET nome = 'x' WHERE codigo = 'T7A'$q$, 'ASSINATURA_NAO_ATIVA');
 
 -- 8. Quota: com 2 respostas no ciclo (quota 2), ativar campanha é recusado;
 --    resposta de antes do ciclo não conta.
 SELECT pg_temp.assinar('00000000-0000-0000-0000-000000000008', 'active', now() - interval '5 days', now() + interval '25 days');
+SELECT pg_temp.como('00000000-0000-0000-0000-000000000008');
 INSERT INTO public.empresas (id, codigo, nome, owner_user_id)
   VALUES ('00000000-0000-0000-0000-0000000000e8', 'T8A', 'Fictícia 8A', '00000000-0000-0000-0000-000000000008');
 INSERT INTO public.campanhas (id, empresa_id, nome, codigo)
@@ -113,7 +136,8 @@ SELECT pg_temp.confere((SELECT ativa FROM public.campanhas WHERE codigo = 'C8A')
 -- Desativar é sempre permitido.
 UPDATE public.campanhas SET ativa = false WHERE codigo = 'C8A';
 
--- 10. Admin não tem limite.
+-- 10. Admin não tem limite nem precisa de assinatura.
+SELECT pg_temp.como('00000000-0000-0000-0000-00000000ad00');
 INSERT INTO public.empresas (codigo, nome, owner_user_id) VALUES ('TADA', 'Fictícia Admin A', '00000000-0000-0000-0000-00000000ad00');
 INSERT INTO public.empresas (codigo, nome, owner_user_id) VALUES ('TADB', 'Fictícia Admin B', '00000000-0000-0000-0000-00000000ad00');
 SELECT pg_temp.confere(pg_temp.ent('00000000-0000-0000-0000-00000000ad00')->>'situacao' = 'admin', 'admin');

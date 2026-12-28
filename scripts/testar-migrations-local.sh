@@ -21,11 +21,57 @@ psql_db -f "$RAIZ/supabase/tests/estrutura-minima.sql"
 for m in \
   20261228120000_stripe_fase2_assinaturas.sql \
   20261228150000_central_planos.sql \
-  20261229100000_entitlement_limites.sql; do
+  20261229100000_entitlement_limites.sql \
+  20261229120000_modelo_a_proprietario.sql; do
   echo "→ aplicando $m"
   psql_db -f "$RAIZ/supabase/migrations/$m"
 done
 # Aplicar de novo não pode falhar (idempotência).
 psql_db -f "$RAIZ/supabase/migrations/20261229100000_entitlement_limites.sql"
+psql_db -f "$RAIZ/supabase/migrations/20261229120000_modelo_a_proprietario.sql"
 
-psql_db -f "$RAIZ/supabase/tests/entitlement.test.sql"
+for t in entitlement.test.sql catalogo-global.test.sql modelo-a.test.sql; do
+  echo "→ testes $t"
+  psql_db -f "$RAIZ/supabase/tests/$t"
+done
+
+# ---------------------------------------------------------------------------
+# Concorrência: sessões paralelas de verdade, como `authenticated`.
+# Cada sessão segura a transação 0,5 s depois do INSERT; sem a trava do
+# gatilho, todas veriam a vaga livre ao mesmo tempo.
+# ---------------------------------------------------------------------------
+echo "→ testes de concorrência"
+psql_db <<'SQL'
+INSERT INTO public.profiles (email, user_id, account_type, status) VALUES
+  ('q1@exemplo.test', '00000071-0000-0000-0000-000000000000', 'empresa_direta', 'active'),
+  ('q2@exemplo.test', '00000072-0000-0000-0000-000000000000', 'empresa_direta', 'active');
+INSERT INTO public.assinaturas (user_id, modo, stripe_customer_id, stripe_subscription_id, plan_id, status, current_period_start, current_period_end) VALUES
+  ('00000071-0000-0000-0000-000000000000', 'test', 'cus_q1', 'sub_q1', '00000000-0000-0000-0000-00000000c001', 'active', now() - interval '1 day', now() + interval '29 days'),
+  ('00000072-0000-0000-0000-000000000000', 'test', 'cus_q2', 'sub_q2', '00000000-0000-0000-0000-00000000c004', 'active', now() - interval '1 day', now() + interval '29 days');
+-- Enterprise já com 24 empresas (gravadas pelo servidor).
+INSERT INTO public.empresas (codigo, nome, owner_user_id)
+  SELECT 'Q2-' || g, 'Enterprise ' || g, '00000072-0000-0000-0000-000000000000' FROM generate_series(1, 24) g;
+UPDATE public.config_cobranca SET limites_ativos = true;
+SQL
+
+concorrer() { # $1 = usuário, $2 = quantas sessões, $3 = prefixo
+  local pids=() ok=0 i
+  for i in $(seq 1 "$2"); do
+    psql -X -q -U "${PGUSER:-postgres}" -d "$DB" -c "SET ROLE authenticated; SELECT set_config('request.jwt.claim.sub', '$1', false); INSERT INTO public.empresas (codigo, nome, owner_user_id) VALUES ('$3-$i', 'Paralela $i', '$1'); SELECT pg_sleep(0.5);" >/dev/null 2>&1 &
+    pids+=($!)
+  done
+  for p in "${pids[@]}"; do if wait "$p"; then ok=$((ok + 1)); fi; done
+  echo "$ok"
+}
+
+r1=$(concorrer 00000071-0000-0000-0000-000000000000 2 Q1)
+r2=$(concorrer 00000072-0000-0000-0000-000000000000 5 Q2X)
+t1=$(psql_db -tAc "SELECT count(*) FROM public.empresas WHERE owner_user_id = '00000071-0000-0000-0000-000000000000'")
+t2=$(psql_db -tAc "SELECT count(*) FROM public.empresas WHERE owner_user_id = '00000072-0000-0000-0000-000000000000'")
+echo "Starter: 2 simultâneos → $r1 sucesso(s); total $t1 (esperado 1/1)"
+echo "Enterprise: 24 + 5 simultâneos → $r2 sucesso(s); total $t2 (esperado 1/25)"
+if [ "$r1" != 1 ] || [ "$t1" != 1 ] || [ "$r2" != 1 ] || [ "$t2" != 25 ]; then
+  echo "FALHOU: concorrência" >&2; exit 1
+fi
+echo "OK: concorrência"
+

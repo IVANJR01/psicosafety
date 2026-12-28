@@ -7,15 +7,21 @@
 --     o interruptor geral `limites_ativos`, que nasce DESLIGADO.
 --   * entitlement_da_conta(uid): a única fonte de verdade sobre o que uma
 --     conta pode fazer. Lê assinaturas + plans; nunca profiles.plan_id.
---   * Gatilho em empresas: com os limites ligados, bloqueia criar ou
---     reativar empresa além do limite do plano, ou sem assinatura em dia.
---   * Gatilho em campanhas: com os limites ligados, bloqueia criar ou ativar
---     campanha sem assinatura em dia ou com a quota do ciclo esgotada.
+--   * Duas regras separadas:
+--       1. ASSINATURA OBRIGATÓRIA (sempre ligada, não depende da flag):
+--          conta não-admin só cria ou altera empresa e campanha com
+--          assinatura ativa ou em tolerância. Sem assinatura, cancelada ou
+--          bloqueada: somente leitura e exportação.
+--       2. LIMITES DE QUANTIDADE (só com `limites_ativos` ligado):
+--          LIMITE_EMPRESAS e QUOTA_ESGOTADA. Com a flag desligada, o uso é
+--          medido e mostrado, mas não bloqueia.
+--   * Gatilho em empresas e em campanhas aplicando as duas regras.
 --   * Índice respostas(empresa_id, created_at) para a contagem do ciclo.
 --
--- Quem é afetado: SÓ contas com linha em `assinaturas` no modo vigente e
--- SÓ depois que `limites_ativos` for ligado. Contas sem assinatura (todas as
--- contas atuais) e o admin não são afetados. Ao aplicar, nada muda.
+-- Quem é afetado ao aplicar: contas não-admin passam a precisar de
+-- assinatura em dia para criar ou alterar empresas e campanhas. Em
+-- 28/12/2026 nenhuma conta não-admin é dona de empresa, então nada do que
+-- existe é alterado. O admin e o servidor (sem auth.uid) não são afetados.
 --
 -- O que NÃO FAZ (de propósito):
 --   * não bloqueia o envio de respostas: recusar uma resposta já preenchida
@@ -56,8 +62,8 @@ CREATE INDEX IF NOT EXISTS idx_respostas_empresa_created
 -- ---------------------------------------------------------------------------
 -- Situações:
 --   admin          — sem limites;
---   sem_assinatura — conta sem assinatura no modo vigente (contas atuais):
---                    limites NÃO se aplicam nesta fase;
+--   sem_assinatura — conta sem assinatura no modo vigente: somente leitura
+--                    (não cria nem altera empresas e campanhas);
 --   ativa          — active/trialing dentro do período (+6h de folga para o
 --                    webhook da renovação);
 --   tolerancia     — past_due há menos de 7 dias do início do período;
@@ -97,7 +103,7 @@ BEGIN
   IF public.has_role(_user_id, 'admin'::app_role) THEN
     RETURN jsonb_build_object(
       'situacao', 'admin', 'aplica_limites', false, 'modo', _cfg.modo_vigente,
-      'limites_ativos', _cfg.limites_ativos,
+      'limites_ativos', _cfg.limites_ativos, 'pode_operar', true,
       'pode_coletar', true, 'pode_criar_empresa', true
     );
   END IF;
@@ -107,9 +113,9 @@ BEGIN
 
   IF NOT FOUND THEN
     RETURN jsonb_build_object(
-      'situacao', 'sem_assinatura', 'aplica_limites', false, 'modo', _cfg.modo_vigente,
-      'limites_ativos', _cfg.limites_ativos,
-      'pode_coletar', true, 'pode_criar_empresa', true
+      'situacao', 'sem_assinatura', 'aplica_limites', _cfg.limites_ativos,
+      'modo', _cfg.modo_vigente, 'limites_ativos', _cfg.limites_ativos,
+      'pode_operar', false, 'pode_coletar', false, 'pode_criar_empresa', false
     );
   END IF;
 
@@ -167,8 +173,11 @@ BEGIN
     'respostas_consumidas', _consumidas,
     'respostas_restantes', greatest(_quota - _consumidas, 0),
     'cancelamento_agendado', _a.cancel_at_period_end,
-    'pode_coletar', NOT _aplica OR (_em_dia AND _consumidas < _quota),
-    'pode_criar_empresa', NOT _aplica OR (_em_dia AND _empresas < _max_empresas)
+    -- Regra 1 (sempre): só opera com assinatura em dia.
+    'pode_operar', _em_dia,
+    -- Regra 2 (só com a flag): limites de quantidade.
+    'pode_coletar', _em_dia AND (NOT _aplica OR _consumidas < _quota),
+    'pode_criar_empresa', _em_dia AND (NOT _aplica OR _empresas < _max_empresas)
   );
 END $$;
 
@@ -194,7 +203,23 @@ REVOKE ALL ON FUNCTION public.entitlement_da_conta(uuid) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.entitlement_da_conta(uuid) TO authenticated, service_role;
 
 -- ---------------------------------------------------------------------------
--- Limite de empresas (criar ou reativar)
+-- Quem grava sem passar pelas regras comerciais: o servidor e as migrations
+-- (sem auth.uid) e o admin.
+-- ---------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public._gravacao_isenta()
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path TO 'public'
+AS $$
+  SELECT auth.uid() IS NULL OR public.has_role(auth.uid(), 'admin'::app_role)
+$$;
+
+REVOKE ALL ON FUNCTION public._gravacao_isenta() FROM PUBLIC, anon, authenticated;
+
+-- ---------------------------------------------------------------------------
+-- Empresas: criar, alterar, arquivar ou reativar
 -- ---------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.empresas_limite_do_plano()
 RETURNS trigger
@@ -206,30 +231,35 @@ DECLARE
   _ent jsonb;
   _ocupadas integer;
   _inicio timestamptz;
+  _ocupa_vaga boolean;
 BEGIN
-  -- Só interessa quando a empresa passa a ocupar vaga ativa de um dono.
-  IF NEW.owner_user_id IS NULL OR NEW.archived_at IS NOT NULL THEN
+  IF public._gravacao_isenta() OR NEW.owner_user_id IS NULL THEN
     RETURN NEW;
   END IF;
-  IF TG_OP = 'UPDATE'
-     AND OLD.archived_at IS NULL
-     AND OLD.owner_user_id IS NOT DISTINCT FROM NEW.owner_user_id THEN
-    RETURN NEW;
-  END IF;
+
+  -- Passa a ocupar vaga: criação ativa, reativação ou troca de dono.
+  _ocupa_vaga := NEW.archived_at IS NULL AND (
+    TG_OP = 'INSERT'
+    OR OLD.archived_at IS NOT NULL
+    OR OLD.owner_user_id IS DISTINCT FROM NEW.owner_user_id
+  );
 
   -- Evita duas criações simultâneas passarem juntas pelo limite.
-  PERFORM pg_advisory_xact_lock(hashtext('empresas_limite:' || NEW.owner_user_id::text));
-
-  -- O dono pode não ser quem está gravando (ex.: admin): cálculo interno.
-  _ent := public._entitlement_calcular(NEW.owner_user_id);
-
-  IF NOT coalesce((_ent->>'aplica_limites')::boolean, false) THEN
-    RETURN NEW;
+  IF _ocupa_vaga THEN
+    PERFORM pg_advisory_xact_lock(hashtext('empresas_limite:' || NEW.owner_user_id::text));
   END IF;
 
-  IF _ent->>'situacao' NOT IN ('ativa', 'tolerancia') THEN
-    RAISE EXCEPTION 'ASSINATURA_NAO_ATIVA: a assinatura não está em dia; não é possível criar ou reativar empresas.'
+  _ent := public._entitlement_calcular(NEW.owner_user_id);
+
+  -- Regra 1 (sempre ligada): sem assinatura em dia, somente leitura.
+  IF _ent->>'situacao' NOT IN ('ativa', 'tolerancia', 'admin') THEN
+    RAISE EXCEPTION 'ASSINATURA_NAO_ATIVA: sem assinatura em dia a conta fica somente leitura; não é possível criar ou alterar empresas.'
       USING ERRCODE = 'P0001';
+  END IF;
+
+  -- Regra 2 (só com limites_ativos): quantidade de empresas.
+  IF NOT _ocupa_vaga OR NOT coalesce((_ent->>'aplica_limites')::boolean, false) THEN
+    RETURN NEW;
   END IF;
 
   -- Recontagem sem a própria linha (no UPDATE ela já pode contar como
@@ -252,11 +282,11 @@ REVOKE ALL ON FUNCTION public.empresas_limite_do_plano() FROM PUBLIC, anon, auth
 
 DROP TRIGGER IF EXISTS trg_empresas_limite_do_plano ON public.empresas;
 CREATE TRIGGER trg_empresas_limite_do_plano
-  BEFORE INSERT OR UPDATE OF archived_at, owner_user_id ON public.empresas
+  BEFORE INSERT OR UPDATE ON public.empresas
   FOR EACH ROW EXECUTE FUNCTION public.empresas_limite_do_plano();
 
 -- ---------------------------------------------------------------------------
--- Campanhas: criar ou ativar exige assinatura em dia e quota disponível
+-- Campanhas: criar, alterar ou ativar
 -- ---------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.campanhas_limite_do_plano()
 RETURNS trigger
@@ -267,11 +297,9 @@ AS $$
 DECLARE
   _dono uuid;
   _ent jsonb;
+  _abre_coleta boolean;
 BEGIN
-  IF NOT NEW.ativa THEN
-    RETURN NEW;
-  END IF;
-  IF TG_OP = 'UPDATE' AND OLD.ativa AND OLD.empresa_id = NEW.empresa_id THEN
+  IF public._gravacao_isenta() THEN
     RETURN NEW;
   END IF;
 
@@ -282,16 +310,19 @@ BEGIN
 
   _ent := public._entitlement_calcular(_dono);
 
-  IF NOT coalesce((_ent->>'aplica_limites')::boolean, false) THEN
-    RETURN NEW;
-  END IF;
-
-  IF _ent->>'situacao' NOT IN ('ativa', 'tolerancia') THEN
-    RAISE EXCEPTION 'ASSINATURA_NAO_ATIVA: a assinatura não está em dia; não é possível criar ou ativar campanhas.'
+  -- Regra 1 (sempre ligada): sem assinatura em dia, somente leitura.
+  IF _ent->>'situacao' NOT IN ('ativa', 'tolerancia', 'admin') THEN
+    RAISE EXCEPTION 'ASSINATURA_NAO_ATIVA: sem assinatura em dia a conta fica somente leitura; não é possível criar, alterar ou ativar campanhas.'
       USING ERRCODE = 'P0001';
   END IF;
 
-  IF (_ent->>'respostas_restantes')::integer <= 0 THEN
+  -- Regra 2 (só com limites_ativos): abrir coleta exige quota.
+  _abre_coleta := NEW.ativa AND (
+    TG_OP = 'INSERT' OR NOT OLD.ativa OR OLD.empresa_id IS DISTINCT FROM NEW.empresa_id
+  );
+  IF _abre_coleta
+     AND coalesce((_ent->>'aplica_limites')::boolean, false)
+     AND (_ent->>'respostas_restantes')::integer <= 0 THEN
     RAISE EXCEPTION 'QUOTA_ESGOTADA: as respostas do ciclo acabaram; a coleta volta no próximo ciclo ou com upgrade.'
       USING ERRCODE = 'P0001';
   END IF;
@@ -303,5 +334,5 @@ REVOKE ALL ON FUNCTION public.campanhas_limite_do_plano() FROM PUBLIC, anon, aut
 
 DROP TRIGGER IF EXISTS trg_campanhas_limite_do_plano ON public.campanhas;
 CREATE TRIGGER trg_campanhas_limite_do_plano
-  BEFORE INSERT OR UPDATE OF ativa, empresa_id ON public.campanhas
+  BEFORE INSERT OR UPDATE ON public.campanhas
   FOR EACH ROW EXECUTE FUNCTION public.campanhas_limite_do_plano();

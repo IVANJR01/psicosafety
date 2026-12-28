@@ -67,6 +67,8 @@ import { listarDenuncias } from "@/lib/denuncias";
 import { statusVigencia } from "@/lib/campanhas";
 import { getCurrentAccountInfo, type AccountUsage } from "@/lib/account";
 import { usePainelAdminDados } from "@/lib/use-painel-admin";
+import { useEntitlement } from "@/hooks/use-entitlement";
+import { temUsoParaMostrar } from "@/lib/entitlement";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/admin/")({
@@ -96,6 +98,7 @@ function Dashboard() {
     { created_at: string; codigo_empresa?: string | null }[]
   >([]);
   const [account, setAccount] = useState<AccountUsage | null>(null);
+  const { ent } = useEntitlement();
   const [empresaSel, setEmpresaSel] = useState<string>(ALL);
   const [setorSel, setSetorSel] = useState<string>(ALL);
   const [funcaoSel, setFuncaoSel] = useState<string>(ALL);
@@ -131,9 +134,7 @@ function Dashboard() {
       if (empresaSel !== ALL && r.codigoEmpresa !== empresaSel) return;
       if (r.setor) counts.set(r.setor, (counts.get(r.setor) ?? 0) + 1);
     });
-    return [...counts.entries()]
-      .map(([s]) => s)
-      .sort(ordemPtBr);
+    return [...counts.entries()].map(([s]) => s).sort(ordemPtBr);
   }, [modoAgregado, resumosSel, respostas, empresaSel, podeVerQualitativoSst]);
 
   const funcoesDisp = useMemo(() => {
@@ -469,9 +470,9 @@ function Dashboard() {
         const totalEmpresas = empresas.length;
         const totalAvaliacoesRaw = account ? account.avaliacoesUsadas : respostas.length;
         const totalAvaliacoes = temSigiloAgregado ? "Sigilo (< 3)" : totalAvaliacoesRaw;
-        const maxAval = account?.plan?.max_avaliacoes ?? 0;
+        // Restantes = quota do ciclo no entitlement (não profiles.plan_id).
         const restantes =
-          !temSigiloAgregado && maxAval > 0 ? Math.max(0, maxAval - totalAvaliacoesRaw) : null;
+          !temSigiloAgregado && ent && temUsoParaMostrar(ent) ? ent.respostasRestantes : null;
         return (
           <div className="grid gap-3 grid-cols-2 md:grid-cols-3 xl:grid-cols-6">
             <KpiCard
@@ -484,7 +485,7 @@ function Dashboard() {
                 empresaSel !== ALL
                   ? "Total da conta (todas as empresas)"
                   : restantes != null
-                    ? `${restantes} restantes no plano`
+                    ? `${restantes} restantes no ciclo`
                     : undefined
               }
             />
@@ -872,9 +873,7 @@ function BreakdownCard({
   const coletivos = protegerAmostraPequena
     ? dados.filter((r) => !gesAvaliacaoQualitativa(r.n))
     : dados;
-  const sigilosos = protegerAmostraPequena
-    ? dados.filter((r) => gesAvaliacaoQualitativa(r.n))
-    : [];
+  const sigilosos = protegerAmostraPequena ? dados.filter((r) => gesAvaliacaoQualitativa(r.n)) : [];
   return (
     <Card>
       <CardContent className="pt-6">

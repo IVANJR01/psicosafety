@@ -104,7 +104,7 @@ function CampanhasPage() {
 
   const refresh = async () => {
     const info = await import("@/lib/account").then((m) => m.getCurrentAccountInfo());
-    const ownerOnly = info?.accountType === "consultor";
+    const ownerOnly = !!info && info.accountType !== "admin";
     const [c, e] = await Promise.all([listCampanhas({ ownerOnly }), listEmpresas({ ownerOnly })]);
     setCampanhas(c);
     setEmpresas(e);

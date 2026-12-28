@@ -11,6 +11,7 @@ export const ROTULO_CAMPO: Record<string, string> = {
 };
 
 export const ROTULO_TIPO: Record<string, string> = {
+  "": "Catálogo",
   consultor: "Consultor",
   empresa_direta: "Empresa direta",
 };

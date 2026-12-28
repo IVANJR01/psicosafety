@@ -19,7 +19,8 @@ export type PerfilCobranca = {
 export type PlanoCobranca = {
   id: string;
   nome: string;
-  tipo: string;
+  /** null = catálogo comercial (qualquer tipo de conta). */
+  tipo: string | null;
   ativo: boolean;
 };
 
@@ -132,7 +133,7 @@ export function repositorioSupabase(db: ClienteSupabase): RepositorioCobranca {
       return (data ?? []).map((p: Record<string, unknown>): PlanoVitrine => ({
         id: String(p.id),
         nome: String(p.nome),
-        tipo: String(p.tipo),
+        tipo: p.tipo == null ? null : String(p.tipo),
         ativo: p.ativo !== false,
         preco_mensal: Number(p.preco_mensal),
         max_avaliacoes: Number(p.max_avaliacoes),

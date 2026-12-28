@@ -27,6 +27,9 @@ import { Button } from "@/components/ui/button";
 import { adminLogout, getCurrentUser } from "@/lib/storage";
 import { getCurrentAccountInfo, type AccountUsage } from "@/lib/account";
 import { getCurrentProfileStatus } from "@/lib/admin-clientes";
+import { useEntitlement } from "@/hooks/use-entitlement";
+import { temUsoParaMostrar } from "@/lib/entitlement";
+import { AvisoAssinatura } from "@/components/admin/AvisoAssinatura";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import logoPsicosafety from "@/assets/psicosafety-logo.webp";
@@ -170,6 +173,8 @@ function AdminLayout() {
   const [email, setEmail] = useState<string>("");
   const [account, setAccount] = useState<AccountUsage | null>(null);
   const [profileStatus, setProfileStatus] = useState<"pending" | "active" | null>(null);
+  // Estado comercial (plano, uso, se pode operar): sempre do entitlement.
+  const { ent, carregando: carregandoEnt } = useEntitlement(path);
 
   useEffect(() => {
     if (path === "/admin/login") {
@@ -230,8 +235,12 @@ function AdminLayout() {
     );
   }
 
-  // Bloqueio: cadastros pendentes → oferece assinatura via Stripe (libera automaticamente após pagamento)
+  // O acesso comercial vem do entitlement (aviso no topo do painel; quem
+  // bloqueia é o banco). Esta tela é só o recurso de quando o entitlement
+  // não pôde ser lido: aí vale a aprovação manual do cadastro (status).
   if (
+    !ent &&
+    !carregandoEnt &&
     profileStatus === "pending" &&
     account?.accountType !== "admin" &&
     path !== "/admin/assinar"
@@ -242,9 +251,9 @@ function AdminLayout() {
           <div className="mx-auto grid h-14 w-14 place-items-center rounded-full bg-amber-100">
             <Clock className="h-7 w-7 text-amber-600" />
           </div>
-          <h1 className="text-xl font-semibold">Ative sua conta</h1>
+          <h1 className="text-xl font-semibold">Acesso pendente</h1>
           <p className="text-sm text-muted-foreground">
-            Escolha um plano e libere o acesso ao painel imediatamente após o pagamento.
+            Seu acesso ainda não está liberado. Veja os planos disponíveis.
           </p>
           <Button onClick={() => navigate({ to: "/admin/assinar" })} className="mt-2">
             <CreditCard className="h-4 w-4 mr-2" /> Ver planos e assinar
@@ -271,9 +280,7 @@ function AdminLayout() {
   ];
   const visibleItems = items.filter((it) => {
     if (account?.accountType !== "admin" && ADMIN_ONLY.includes(it.to)) return false;
-    if (account?.accountType === "empresa_direta") {
-      return !["/admin/empresas"].includes(it.to);
-    }
+    // Modelo A: empresa direta também é dona das próprias empresas.
     return true;
   });
 
@@ -310,22 +317,22 @@ function AdminLayout() {
             </span>
           </Link>
 
-          {account?.plan && (
+          {ent && temUsoParaMostrar(ent) && (
             <div className="mx-3 mt-3 rounded-lg bg-white/5 border border-white/10 px-3 py-2.5">
               <div className="text-[10px] uppercase tracking-wider text-white/50">Plano atual</div>
-              <div className="text-sm font-semibold text-white truncate">{account.plan.nome}</div>
+              <div className="text-sm font-semibold text-white truncate">
+                {ent.planoNome ?? "—"}
+              </div>
               <div className="mt-2 space-y-1.5">
-                {account.accountType !== "consultor" && (
-                  <UsageBar
-                    label="Empresas"
-                    used={account.empresasUsadas}
-                    max={account.plan.max_empresas}
-                  />
-                )}
                 <UsageBar
-                  label="Avaliações"
-                  used={account.avaliacoesUsadas}
-                  max={account.plan.max_avaliacoes}
+                  label="Empresas"
+                  used={ent.empresasOcupadas ?? 0}
+                  max={ent.maxEmpresas ?? 0}
+                />
+                <UsageBar
+                  label="Respostas no ciclo"
+                  used={ent.respostasConsumidas ?? 0}
+                  max={ent.quotaMensal ?? 0}
                 />
               </div>
             </div>
@@ -430,6 +437,7 @@ function AdminLayout() {
             largas abria uma faixa vazia entre a sidebar e o conteúdo e o título
             ficava fora do alinhamento do breadcrumb. */}
         <main className="flex-1 p-4 md:p-8 max-w-[1600px] w-full">
+          {path !== "/admin/assinar" && <AvisoAssinatura ent={ent} />}
           <Outlet />
         </main>
       </div>

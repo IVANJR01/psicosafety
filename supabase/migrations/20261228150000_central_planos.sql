@@ -12,9 +12,11 @@
 --     "Admins manage plans", que permite gravar direto do navegador):
 --       - o preço exibido não pode divergir do Price ativo vinculado no Stripe;
 --       - o tipo não muda se houver perfil ou assinatura usando o plano;
---       - não se desativa o último plano ativo de um tipo (o cadastro de novos
---         usuários escolhe o plano ativo mais barato do tipo);
---       - só um plano em destaque por tipo.
+--       - não se desativa o último plano ativo do catálogo;
+--       - só um plano em destaque em todo o catálogo.
+--   * Catálogo comercial único: plans.tipo passa a aceitar NULL, que quer
+--     dizer "vale para qualquer tipo de conta". Os planos antigos mantêm o
+--     tipo que têm (histórico); o tipo da conta não decide o plano.
 --   * Gatilhos de auditoria em plans e plan_stripe_prices.
 --   * Três funções chamadas só pelo servidor (service_role), que revalidam o
 --     papel admin do usuário e registram quem fez a alteração.
@@ -45,7 +47,12 @@ BEGIN
   END IF;
 END $$;
 
-CREATE UNIQUE INDEX IF NOT EXISTS plans_um_destaque_por_tipo ON public.plans (tipo) WHERE destaque;
+-- Catálogo único: o tipo deixa de ser obrigatório (NULL = qualquer conta).
+ALTER TABLE public.plans ALTER COLUMN tipo DROP NOT NULL;
+
+-- Um único destaque em todo o catálogo (substitui o "um por tipo").
+DROP INDEX IF EXISTS public.plans_um_destaque_por_tipo;
+CREATE UNIQUE INDEX IF NOT EXISTS plans_um_destaque ON public.plans ((true)) WHERE destaque;
 
 -- ---------------------------------------------------------------------------
 -- Auditoria
@@ -126,7 +133,7 @@ BEGIN
   NEW.updated_at := now();
   NEW.nome := btrim(NEW.nome);
 
-  IF NEW.tipo IS DISTINCT FROM OLD.tipo THEN
+  IF TG_OP = 'UPDATE' AND NEW.tipo IS DISTINCT FROM OLD.tipo THEN
     IF EXISTS (SELECT 1 FROM public.profiles WHERE plan_id = OLD.id)
        OR EXISTS (SELECT 1 FROM public.assinaturas WHERE plan_id = OLD.id) THEN
       RAISE EXCEPTION 'PLANO_EM_USO: o tipo não pode mudar porque há contas ou assinaturas neste plano.'
@@ -134,16 +141,19 @@ BEGIN
     END IF;
   END IF;
 
-  IF OLD.ativo AND NOT NEW.ativo THEN
+  -- Catálogo único: nunca ficar sem nenhum plano ativo. A trava serializa
+  -- duas desativações simultâneas (cada uma veria a outra como ativa).
+  IF TG_OP = 'UPDATE' AND OLD.ativo AND NOT NEW.ativo THEN
+    PERFORM pg_advisory_xact_lock(hashtext('plans_ultimo_ativo'));
     IF NOT EXISTS (
-      SELECT 1 FROM public.plans WHERE tipo = OLD.tipo AND ativo AND id <> OLD.id
+      SELECT 1 FROM public.plans WHERE ativo AND id <> OLD.id
     ) THEN
-      RAISE EXCEPTION 'ULTIMO_PLANO_ATIVO: este é o único plano ativo do tipo; o cadastro de novas contas ficaria sem plano.'
+      RAISE EXCEPTION 'ULTIMO_PLANO_ATIVO: este é o único plano ativo do catálogo; ative outro antes.'
         USING ERRCODE = 'P0001';
     END IF;
   END IF;
 
-  IF NEW.preco_mensal IS DISTINCT FROM OLD.preco_mensal THEN
+  IF TG_OP = 'UPDATE' AND NEW.preco_mensal IS DISTINCT FROM OLD.preco_mensal THEN
     _centavos := round(NEW.preco_mensal * 100);
     IF EXISTS (
       SELECT 1 FROM public.plan_stripe_prices
@@ -154,17 +164,17 @@ BEGIN
     END IF;
   END IF;
 
-  -- Só um destaque por tipo: marcar este desmarca os demais (auditado).
-  IF NEW.destaque AND NOT OLD.destaque THEN
+  -- Um destaque em todo o catálogo: marcar este desmarca os demais (auditado).
+  IF NEW.destaque AND (TG_OP = 'INSERT' OR NOT OLD.destaque) THEN
     UPDATE public.plans SET destaque = false
-    WHERE tipo = NEW.tipo AND destaque AND id <> NEW.id;
+    WHERE destaque AND id <> NEW.id;
   END IF;
 
   RETURN NEW;
 END $$;
 
 DROP TRIGGER IF EXISTS plans_regras ON public.plans;
-CREATE TRIGGER plans_regras BEFORE UPDATE ON public.plans
+CREATE TRIGGER plans_regras BEFORE INSERT OR UPDATE ON public.plans
   FOR EACH ROW EXECUTE FUNCTION public.plans_regras();
 
 -- ---------------------------------------------------------------------------

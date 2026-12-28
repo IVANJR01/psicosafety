@@ -57,7 +57,7 @@ function MedidasControlePage() {
       try {
         const info = await getCurrentAccountInfo();
         let empQ = supabase.from("empresas").select("id, nome, codigo").order("nome");
-        if (info?.accountType === "consultor") {
+        if (info && info.accountType !== "admin") {
           const { data: u } = await supabase.auth.getUser();
           if (u.user) empQ = empQ.eq("owner_user_id", u.user.id);
         }
@@ -112,9 +112,7 @@ function MedidasControlePage() {
   const empresaMap = useMemo(() => new Map(empresas.map((e) => [e.id, e])), [empresas]);
   const setores = useMemo(() => {
     const nomes = new Set(
-      rows
-        .filter((r) => fEmpresa === "todas" || r.empresa_id === fEmpresa)
-        .map((r) => r.gesChave),
+      rows.filter((r) => fEmpresa === "todas" || r.empresa_id === fEmpresa).map((r) => r.gesChave),
     );
     return [...nomes].sort((a, b) => a.localeCompare(b, "pt"));
   }, [rows, fEmpresa]);
@@ -246,7 +244,9 @@ function MedidasControlePage() {
                     </TableCell>
                     <TableCell className="text-sm font-medium">{r.gesChave}</TableCell>
                     <TableCell className="text-sm">{r.perigo}</TableCell>
-                    <TableCell className="text-sm whitespace-pre-line">{r.medidas || "—"}</TableCell>
+                    <TableCell className="text-sm whitespace-pre-line">
+                      {r.medidas || "—"}
+                    </TableCell>
                     <TableCell className="text-sm">{r.responsavel || "—"}</TableCell>
                     <TableCell className="text-sm whitespace-nowrap">{r.prazo || "—"}</TableCell>
                     <TableCell className="text-xs whitespace-nowrap">
