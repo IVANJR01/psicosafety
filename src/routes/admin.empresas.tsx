@@ -4,7 +4,7 @@ import { useDialogo } from "@/components/DialogoProvider";
 import { useEffect, useMemo, useState, useRef } from "react";
 import {
   Copy,
-  Trash2,
+  Archive,
   Plus,
   ExternalLink,
   Settings,
@@ -45,7 +45,6 @@ import {
 import {
   listEmpresas,
   createEmpresa,
-  deleteEmpresa,
   getEmpresa,
   addSetor,
   removeSetor,
@@ -60,8 +59,6 @@ import { toast } from "sonner";
 import { PageHeader } from "@/components/admin/PageHeader";
 import { EmptyState } from "@/components/admin/EmptyState";
 import { buildQuestionarioUrl } from "@/lib/public-origin";
-import { contarRespostasEmpresa } from "@/lib/protecao-respostas.functions";
-import { bloqueioExclusaoEmpresa } from "@/lib/protecao-respostas";
 import { supabase } from "@/integrations/supabase/client";
 import { useEntitlement } from "@/hooks/use-entitlement";
 import { temUsoParaMostrar } from "@/lib/entitlement";
@@ -108,38 +105,35 @@ function Empresas() {
     toast.success("Link copiado!");
   };
 
-  // Excluir a empresa apaga as respostas dela no banco (ON DELETE CASCADE).
-  // Só segue se o servidor confirmar que não há nenhuma; em caso de erro, não exclui.
+  // Arquivar em vez de excluir: o banco não deixa apagar empresas (e apagar
+  // levaria as respostas junto). Arquivada sai das listas, as campanhas são
+  // encerradas e as respostas continuam guardadas.
   const { confirmar } = useDialogo();
   const remove = async (codigo: string) => {
+    if (
+      !(await confirmar({
+        titulo: "Arquivar esta empresa?",
+        descricao:
+          "Ela sai das listas e as campanhas dela são encerradas. As respostas continuam guardadas.",
+        confirmar: "Arquivar",
+        destrutivo: true,
+      }))
+    )
+      return;
     try {
-      const {
-        data: { session },
-      } = await supabase.auth.getSession();
-      const { total } = await contarRespostasEmpresa({
-        data: { codigo },
-        headers: { Authorization: `Bearer ${session?.access_token ?? ""}` },
-      });
-      const bloqueio = bloqueioExclusaoEmpresa(total);
-      if (bloqueio) {
-        toast.error(bloqueio, { duration: 10000 });
-        return;
-      }
-      if (
-        !(await confirmar({
-          titulo: "Excluir esta empresa?",
-          descricao: "Ela não tem respostas. Esta ação não pode ser desfeita.",
-          confirmar: "Excluir",
-          destrutivo: true,
-        }))
-      )
-        return;
-      await deleteEmpresa(codigo);
-      toast.success("Empresa excluída");
+      const { data, error } = await supabase.rpc("arquivar_empresa", { p_codigo: codigo });
+      if (error) throw error;
+      if (data !== true) throw new Error("arquivar_empresa não confirmou");
+      toast.success("Empresa arquivada");
       await refresh();
     } catch (err) {
-      console.error("Exclusão de empresa cancelada", err);
-      toast.error("Não foi possível conferir as respostas. Nada foi excluído.");
+      console.error("Arquivamento de empresa falhou", err);
+      const msg = err instanceof Error ? err.message : "";
+      toast.error(
+        msg.includes("ASSINATURA_NAO_ATIVA")
+          ? "Sem assinatura em dia a conta fica somente leitura."
+          : "Não foi possível arquivar a empresa. Nada foi alterado.",
+      );
     }
   };
 
@@ -148,12 +142,57 @@ function Empresas() {
     ? (empresas.find((e) => e.codigo === editingCodigo) ?? null)
     : null;
 
+  const renderAcoes = (e: (typeof empresas)[number]) => (
+    <div className="inline-flex gap-1">
+      <Button
+        variant="ghost"
+        size="sm"
+        onClick={() => setEditingCodigo(e.codigo)}
+        title="Editar dados"
+      >
+        <Pencil className="h-4 w-4" />
+      </Button>
+      <Button
+        variant="ghost"
+        size="sm"
+        onClick={() => setOpenCodigo(e.codigo)}
+        title="Setores e funções"
+      >
+        <Settings className="h-4 w-4" />
+      </Button>
+      <Button
+        variant="ghost"
+        size="sm"
+        onClick={() => setShareCodigo(e.codigo)}
+        title="Gerar link compartilhável"
+      >
+        <Share2 className="h-4 w-4" />
+      </Button>
+      <Button
+        variant="ghost"
+        size="sm"
+        onClick={() => copyLink(e.codigo)}
+        title="Copiar link genérico"
+      >
+        <Copy className="h-4 w-4" />
+      </Button>
+      <Button variant="ghost" size="sm" asChild title="Abrir">
+        <a href={buildQuestionarioUrl(e.codigo)} target="_blank" rel="noreferrer">
+          <ExternalLink className="h-4 w-4" />
+        </a>
+      </Button>
+      <Button variant="ghost" size="sm" onClick={() => remove(e.codigo)} title="Arquivar">
+        <Archive className="h-4 w-4 text-destructive" />
+      </Button>
+    </div>
+  );
+
   return (
     <div>
       <CadastrosAbas />
       <PageHeader
         title="Empresas"
-        description="Gere códigos únicos e gerencie GES / Setores e funções."
+        description="Cadastre empresas e gerencie setores e funções."
         actions={
           <Button onClick={() => setCreatingNew(true)} disabled={limiteAtingido}>
             <Plus className="h-4 w-4 mr-1" /> Nova empresa
@@ -180,7 +219,32 @@ function Empresas() {
         </div>
       )}
 
-      <Card className="mt-6">
+      {/* Celular: um cartão por empresa, nome inteiro e ações visíveis. */}
+      <ul className="mt-6 space-y-3 md:hidden">
+        {empresas.map((e) => (
+          <li key={e.codigo} className="rounded-xl border bg-card p-4">
+            <div className="font-medium leading-snug">{e.nome}</div>
+            <div className="mt-1 text-xs text-muted-foreground">
+              {[e.cidade && `${e.cidade}${e.estado ? ` / ${e.estado}` : ""}`, e.cnpj]
+                .filter(Boolean)
+                .join(" · ") || "—"}
+            </div>
+            <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+              <code className="px-1.5 py-0.5 rounded bg-muted text-foreground">{e.codigo}</code>
+              <span>{e.setores?.length ?? 0} setores</span>
+              <span>{e.funcoes?.length ?? 0} funções</span>
+            </div>
+            <div className="mt-2 -ml-2">{renderAcoes(e)}</div>
+          </li>
+        ))}
+        {empresas.length === 0 && (
+          <li className="rounded-xl border bg-card p-6 text-center text-sm text-muted-foreground">
+            Nenhuma empresa cadastrada.
+          </li>
+        )}
+      </ul>
+
+      <Card className="mt-6 hidden md:block">
         <CardContent className="pt-6 overflow-x-auto">
           <Table>
             <TableHeader>
@@ -189,7 +253,7 @@ function Empresas() {
                 <TableHead>CNPJ</TableHead>
                 <TableHead>Código</TableHead>
                 <TableHead className="text-center">Setores</TableHead>
-                <TableHead className="text-center">Cargos</TableHead>
+                <TableHead className="text-center">Funções</TableHead>
                 <TableHead>Criado em</TableHead>
                 <TableHead className="text-right">Ações</TableHead>
               </TableRow>
@@ -201,7 +265,7 @@ function Empresas() {
                     <EmptyState
                       icon={Building2}
                       title="Nenhuma empresa cadastrada"
-                      description="Crie sua primeira empresa para gerar códigos de questionário e cadastrar GES/funções."
+                      description="Crie sua primeira empresa para gerar códigos de questionário e cadastrar setores e funções."
                       action={
                         <Button onClick={() => setCreatingNew(true)} disabled={limiteAtingido}>
                           <Plus className="h-4 w-4 mr-1" /> Nova empresa
@@ -248,55 +312,7 @@ function Empresas() {
                   <TableCell className="text-muted-foreground text-sm">
                     {new Date(e.criadoEm).toLocaleDateString("pt-BR")}
                   </TableCell>
-                  <TableCell className="text-right">
-                    <div className="inline-flex gap-1">
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => setEditingCodigo(e.codigo)}
-                        title="Editar dados"
-                      >
-                        <Pencil className="h-4 w-4" />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => setOpenCodigo(e.codigo)}
-                        title="Setores e funções"
-                      >
-                        <Settings className="h-4 w-4" />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => setShareCodigo(e.codigo)}
-                        title="Gerar link compartilhável"
-                      >
-                        <Share2 className="h-4 w-4" />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => copyLink(e.codigo)}
-                        title="Copiar link genérico"
-                      >
-                        <Copy className="h-4 w-4" />
-                      </Button>
-                      <Button variant="ghost" size="sm" asChild title="Abrir">
-                        <a href={buildQuestionarioUrl(e.codigo)} target="_blank" rel="noreferrer">
-                          <ExternalLink className="h-4 w-4" />
-                        </a>
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => remove(e.codigo)}
-                        title="Excluir"
-                      >
-                        <Trash2 className="h-4 w-4 text-destructive" />
-                      </Button>
-                    </div>
-                  </TableCell>
+                  <TableCell className="text-right">{renderAcoes(e)}</TableCell>
                 </TableRow>
               ))}
             </TableBody>

@@ -285,9 +285,11 @@ function SetoresPage() {
         <CardHeader className="flex flex-row items-center justify-between">
           <CardTitle className="text-base">
             Setores cadastrados
-            <span className="ml-2 text-xs font-normal text-muted-foreground">
-              ({setoresFiltrados.length})
-            </span>
+            {!loading && (
+              <span className="ml-2 text-xs font-normal text-muted-foreground">
+                ({setoresFiltrados.length})
+              </span>
+            )}
           </CardTitle>
         </CardHeader>
         <CardContent>

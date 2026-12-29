@@ -101,7 +101,63 @@ function UsuariosAdmin() {
         description="Vincule contas a empresas e gerencie permissões (admin / empresa)."
       />
 
-      <Card>
+      {/* Celular: um cartão por usuário, e-mail inteiro e permissões em lista. */}
+      <ul className="space-y-3 md:hidden">
+        {profiles.length === 0 && (
+          <li className="rounded-xl border bg-card p-6 text-center text-sm text-muted-foreground">
+            Sem usuários.
+          </li>
+        )}
+        {profiles.map((p) => {
+          const userRoles = roles[p.user_id] ?? [];
+          return (
+            <li key={p.user_id} className="rounded-xl border bg-card p-4">
+              <div className="font-medium">{p.display_name ?? "—"}</div>
+              <div className="text-xs text-muted-foreground break-all">{p.email}</div>
+              <div className="mt-3">
+                <Select
+                  value={p.empresa_id ?? NONE}
+                  onValueChange={(v) => handleEmpresa(p.user_id, v)}
+                  disabled={busy === p.user_id}
+                >
+                  <SelectTrigger className="w-full" aria-label="Empresa vinculada">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={NONE}>— sem vínculo —</SelectItem>
+                    {empresas.map((e) => (
+                      <SelectItem key={e.id} value={e.id}>
+                        {e.nome}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="mt-3 grid grid-cols-2 gap-2">
+                {(
+                  [
+                    ["admin", "Admin"],
+                    ["tecnico", "Técnico"],
+                    ["empresa", "Empresa"],
+                    ["visualizador", "Visualizador"],
+                  ] as const
+                ).map(([r, nome]) => (
+                  <label key={r} className="flex items-center justify-between gap-2 text-sm">
+                    {nome}
+                    <Switch
+                      checked={userRoles.includes(r)}
+                      onCheckedChange={(v) => handleRole(p.user_id, r, v)}
+                      disabled={busy === p.user_id + r}
+                    />
+                  </label>
+                ))}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+
+      <Card className="hidden md:block">
         <CardContent className="pt-6 overflow-x-auto">
           <Table>
             <TableHeader>
