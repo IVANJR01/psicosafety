@@ -206,8 +206,7 @@ export const CABECALHO_FAIXAS_P = ["Faixa de criticidade", "P"] as const;
 export const TZ_EMISSAO_AEP = "America/Fortaleza";
 
 /** Cópia em branco — só quando o técnico pede impressão para assinar à mão. */
-export const LOCAL_E_DATA_ASSINATURA =
-  "Local e data: ________________________, ____/____/________";
+export const LOCAL_E_DATA_ASSINATURA = "Local e data: ________________________, ____/____/________";
 
 const LOCAL_ASSINATURA_EM_BRANCO = "________________________";
 
@@ -429,7 +428,44 @@ export function ajustesImprimiveis(ajustes: AjusteFeito[]): AjusteFeito[] {
 export type PendenciaEmissao = {
   tipo: "efetivo" | "processo_expostos" | "assinatura" | "justificativa";
   detalhe: string;
+  /** Setor (ou "Empresa") a que a pendência pertence, para agrupar na tela. */
+  grupo?: string;
+  /** O que falta, em poucas palavras ("efetivo total", "expostos"…). */
+  item?: string;
 };
+
+export type GrupoPendencias = { grupo: string; resumo: string };
+
+/**
+ * Junta as pendências por setor: uma linha "GES 01 — X: efetivo total, expostos"
+ * em vez de uma linha por campo. Justificativas de P viram uma contagem.
+ */
+export function agruparPendencias(pendencias: PendenciaEmissao[]): GrupoPendencias[] {
+  const ordem: string[] = [];
+  const porGrupo = new Map<string, { itens: string[]; justificativas: number }>();
+  for (const p of pendencias) {
+    const g = p.grupo ?? "Outros";
+    if (!porGrupo.has(g)) {
+      porGrupo.set(g, { itens: [], justificativas: 0 });
+      ordem.push(g);
+    }
+    const e = porGrupo.get(g)!;
+    if (p.tipo === "justificativa") e.justificativas += 1;
+    else {
+      const item = p.item ?? p.detalhe;
+      if (!e.itens.includes(item)) e.itens.push(item);
+    }
+  }
+  return ordem.map((grupo) => {
+    const e = porGrupo.get(grupo)!;
+    const partes = [...e.itens];
+    if (e.justificativas)
+      partes.push(
+        `justificativa do P ajustado (${e.justificativas} ${e.justificativas === 1 ? "perigo" : "perigos"})`,
+      );
+    return { grupo, resumo: partes.join(", ") };
+  });
+}
 
 /** O que ainda falta preencher antes de emitir a AEP (não bloqueia o PDF). */
 export function pendenciasEmissaoAep(
@@ -440,15 +476,21 @@ export function pendenciasEmissaoAep(
 ): PendenciaEmissao[] {
   const out: PendenciaEmissao[] = [];
   const visto = new Set<string>();
-  const push = (tipo: PendenciaEmissao["tipo"], detalhe: string) => {
+  const push = (tipo: PendenciaEmissao["tipo"], detalhe: string, grupo?: string, item?: string) => {
     if (visto.has(detalhe)) return;
     visto.add(detalhe);
-    out.push({ tipo, detalhe });
+    out.push({ tipo, detalhe, grupo, item });
   };
+  const limpo = (t: string) => t.replace(/\s+/g, " ").trim();
   const resultado = tabelaResultadoQuestionario(data, efetivoPorGes, avaliacoes);
   for (const l of resultado.linhas) {
     if (l.efetivo === CELULA_AUSENTE) {
-      push("efetivo", `Efetivo total: ${l.rotulo.replace(/\n/g, " ")}`);
+      push(
+        "efetivo",
+        `Efetivo total: ${l.rotulo.replace(/\n/g, " ")}`,
+        limpo(l.rotulo),
+        "efetivo total",
+      );
     }
   }
   const blocos = blocosInventario(inv, efetivoPorGes, avaliacoes);
@@ -459,7 +501,12 @@ export function pendenciasEmissaoAep(
       const falta = [processoVazio ? "Processo" : null, expostosVazio ? "Expostos" : null]
         .filter(Boolean)
         .join("/");
-      push("processo_expostos", `${falta}: ${s.setor}`);
+      push(
+        "processo_expostos",
+        `${falta}: ${s.setor}`,
+        limpo(s.setor),
+        falta.toLowerCase().replace("/", " e "),
+      );
     }
   }
   for (const a of inv.ajustesFeitos) {
@@ -467,11 +514,17 @@ export function pendenciasEmissaoAep(
       push(
         "justificativa",
         `Justificativa de P incompleta: ${formatLabelGes(a.g.label).replace(/\n/g, " ")} — ${a.l.perigo}`,
+        limpo(formatLabelGes(a.g.label)),
       );
     }
   }
   if (!formatarLocalAssinaturaAep(data.empresa)) {
-    push("assinatura", "Cidade/UF da empresa (cadastro) para o local de assinatura");
+    push(
+      "assinatura",
+      "Cidade/UF da empresa (cadastro) para o local de assinatura",
+      "Empresa",
+      "cidade/UF no cadastro (local da assinatura)",
+    );
   }
   return out;
 }
@@ -790,27 +843,27 @@ export function linhasPlano(inv: InventarioCalculado, acoes: AcoesPlano = {}): L
   const out: LinhaPlano[] = inv.linhasRelato
     .filter(({ nota }) => nota != null && nota.r >= 9)
     .map(({ perigo }) => ({
-    ges: "Todos os setores (sigilo)",
-    gesChave: GES_CHAVE_RELATO,
-    perigo,
-    medidas:
-      perigo === "Eventos violentos ou traumáticos"
-        ? [
-            "Verificar o relato em campo, com sigilo, sem perguntar quem respondeu",
-            "Rever situações de ameaça ou agressão (atendimento, trabalho isolado) e o acolhimento de quem foi exposto",
-          ]
-        : [
-            "Divulgar o canal de denúncia e conferir se a equipe confia nele",
-            "Verificar o relato em campo, com sigilo, sem perguntar quem respondeu",
-          ],
-    prazo: "Imediato (até 30 dias)",
-    nivelTexto: "Relato no questionário",
-    nivel: null,
-    relato: true,
-    responsavel: "",
-    acompanhamento: "",
-    afericao: "",
-    status: "pendente" as const,
+      ges: "Todos os setores (sigilo)",
+      gesChave: GES_CHAVE_RELATO,
+      perigo,
+      medidas:
+        perigo === "Eventos violentos ou traumáticos"
+          ? [
+              "Verificar o relato em campo, com sigilo, sem perguntar quem respondeu",
+              "Rever situações de ameaça ou agressão (atendimento, trabalho isolado) e o acolhimento de quem foi exposto",
+            ]
+          : [
+              "Divulgar o canal de denúncia e conferir se a equipe confia nele",
+              "Verificar o relato em campo, com sigilo, sem perguntar quem respondeu",
+            ],
+      prazo: "Imediato (até 30 dias)",
+      nivelTexto: "Relato no questionário",
+      nivel: null,
+      relato: true,
+      responsavel: "",
+      acompanhamento: "",
+      afericao: "",
+      status: "pendente" as const,
     }));
   inv.gesInventario
     .flatMap((g) => (g.perigos ?? []).filter((l) => l.plano).map((l) => ({ g, l })))
