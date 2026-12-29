@@ -16,6 +16,7 @@ import {
   ShieldCheck,
   UserCheck,
   AlertTriangle,
+  MessageCircle,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -308,6 +309,106 @@ function MatrizViva() {
   );
 }
 
+const SETORES_EXEMPLO: { setor: string; p: Nivel; s: Nivel; respostas: number }[] = [
+  { setor: "Atendimento", p: 4, s: 4, respostas: 38 },
+  { setor: "Produção", p: 3, s: 4, respostas: 64 },
+  { setor: "Logística", p: 3, s: 3, respostas: 22 },
+  { setor: "Administrativo", p: 2, s: 3, respostas: 17 },
+  { setor: "Comercial", p: 2, s: 2, respostas: 15 },
+];
+
+/** Painel ilustrativo: dados fictícios, níveis calculados por classifyRisco. */
+function PainelExemplo() {
+  const total = SETORES_EXEMPLO.reduce((a, x) => a + x.respostas, 0);
+  return (
+    <div className="rounded-2xl border bg-card shadow-[0_24px_60px_-24px_rgba(14,27,61,0.35)]">
+      <div className="flex items-center gap-2 border-b px-5 py-3">
+        <span className="h-2.5 w-2.5 rounded-full bg-red-400" />
+        <span className="h-2.5 w-2.5 rounded-full bg-amber-400" />
+        <span className="h-2.5 w-2.5 rounded-full bg-emerald-400" />
+        <span className="ml-3 text-xs text-muted-foreground">Painel · Empresa Exemplo Ltda.</span>
+      </div>
+      <div className="grid grid-cols-3 divide-x border-b">
+        {[
+          { v: total.toLocaleString("pt-BR"), l: "respostas" },
+          { v: String(SETORES_EXEMPLO.length), l: "setores" },
+          { v: "13", l: "perigos avaliados" },
+        ].map((k) => (
+          <div key={k.l} className="px-5 py-4">
+            <div className="lp-display text-2xl font-bold tabular-nums">{k.v}</div>
+            <div className="text-xs text-muted-foreground">{k.l}</div>
+          </div>
+        ))}
+      </div>
+      <div className="px-5 py-4">
+        <div className="text-sm font-semibold">Maior nível de risco por setor</div>
+        <ul className="mt-3 space-y-3">
+          {SETORES_EXEMPLO.map((x) => {
+            const r = classifyRisco(x.p, x.s);
+            return (
+              <li
+                key={x.setor}
+                className="grid grid-cols-[7.5rem_1fr_auto] items-center gap-3 text-sm"
+              >
+                <span className="truncate">{x.setor}</span>
+                <span className="h-2.5 rounded-full bg-muted overflow-hidden">
+                  <span
+                    className={cn("block h-full rounded-full", r.cls)}
+                    style={{ width: `${(r.nivel / 25) * 100}%` }}
+                  />
+                </span>
+                <span className={cn("rounded px-2 py-0.5 text-[11px] font-semibold", r.soft)}>
+                  {r.label}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+    </div>
+  );
+}
+
+/** Capa ilustrativa do relatório AEP (dados fictícios). */
+function RelatorioExemplo() {
+  return (
+    <div className="relative mx-auto w-full max-w-[340px] lg:mt-6">
+      <div
+        className="absolute inset-0 translate-x-3 translate-y-3 rounded-lg border bg-muted"
+        aria-hidden
+      />
+      <div className="relative rounded-lg border bg-white text-[#0e1b3d] shadow-[0_24px_60px_-24px_rgba(14,27,61,0.45)] flex flex-col">
+        <div className="lp-ink rounded-t-lg px-6 py-5">
+          <div className="text-[11px] text-white/60">Relatório técnico · PDF</div>
+          <div className="lp-display mt-1 text-xl font-bold leading-tight">
+            Avaliação de Fatores de Riscos Psicossociais
+          </div>
+        </div>
+        <div className="px-6 py-5 text-xs space-y-1.5 flex-1">
+          <div className="font-semibold text-sm">Empresa Exemplo Ltda.</div>
+          <div className="text-slate-500">NR-01 · GRO/PGR · Guia MTE</div>
+          <div className="pt-4 space-y-2">
+            {[
+              "Inventário de perigos",
+              "Matriz probabilidade × severidade",
+              "Resultados por setor e função",
+              "Plano de ação com prazos",
+            ].map((t) => (
+              <div key={t} className="flex items-center gap-2">
+                <Check className="h-3.5 w-3.5 text-emerald-600" />
+                {t}
+              </div>
+            ))}
+          </div>
+        </div>
+        <div className="border-t px-6 py-3 text-[11px] text-slate-500">
+          Responsável técnico: assinatura
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function Home() {
   const navigate = useNavigate();
   const { planos, erro } = usePlanosPublicos();
@@ -363,6 +464,21 @@ function Home() {
           <div className="flex lg:justify-end">
             <MatrizViva />
           </div>
+        </div>
+      </section>
+
+      {/* NR-01: a exigência já vale */}
+      <section className="bg-amber-50 border-b border-amber-200 text-amber-950">
+        <div className="container mx-auto px-5 sm:px-6 py-6 flex flex-col md:flex-row md:items-center gap-4 md:gap-8">
+          <AlertTriangle className="h-7 w-7 shrink-0 text-amber-600" aria-hidden />
+          <p className="flex-1 leading-relaxed">
+            <strong>A exigência já vale.</strong> Desde 26 de maio de 2026 a fiscalização do
+            trabalho verifica se o PGR inclui os fatores de riscos psicossociais (NR-01, alterada
+            pela Portaria MTE nº 1.419/2024). Sem essa avaliação, a empresa pode ser autuada.
+          </p>
+          <Button asChild className="shrink-0 bg-amber-950 text-amber-50 hover:bg-amber-900">
+            <a href="#planos">Começar a avaliação</a>
+          </Button>
         </div>
       </section>
 
@@ -446,6 +562,26 @@ function Home() {
               Exemplo ilustrativo. No sistema, P vem das respostas e S da natureza do perigo.
             </div>
           </div>
+        </div>
+      </section>
+
+      {/* O QUE VOCÊ RECEBE: painel e relatório (dados fictícios) */}
+      <section className="border-b overflow-hidden">
+        <div className="container mx-auto px-5 sm:px-6 py-16 md:py-20">
+          <div className="max-w-2xl">
+            <h2 className="lp-display text-3xl md:text-4xl font-bold">O que você recebe</h2>
+            <p className="mt-3 text-muted-foreground text-lg">
+              Um painel com o nível de risco de cada setor e o relatório AEP em PDF, pronto para o
+              responsável técnico revisar e assinar.
+            </p>
+          </div>
+          <div className="mt-10 grid gap-6 lg:grid-cols-[1.4fr_1fr] items-start">
+            <PainelExemplo />
+            <RelatorioExemplo />
+          </div>
+          <p className="mt-4 text-xs text-muted-foreground">
+            Telas ilustrativas, com empresa e números fictícios.
+          </p>
         </div>
       </section>
 
@@ -668,6 +804,17 @@ function Home() {
           </div>
         </div>
       </section>
+      {/* WhatsApp fixo */}
+      <a
+        href={WHATS_ESPECIALISTA}
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label="Falar no WhatsApp"
+        className="fixed bottom-5 right-5 z-50 inline-flex items-center gap-2 rounded-full bg-[#25D366] px-4 py-3 text-sm font-semibold text-[#073b1f] shadow-[0_10px_30px_-8px_rgba(0,0,0,0.45)] hover:brightness-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[#0e1b3d]"
+      >
+        <MessageCircle className="h-5 w-5" aria-hidden />
+        <span className="hidden sm:inline">Falar no WhatsApp</span>
+      </a>
     </div>
   );
 }
