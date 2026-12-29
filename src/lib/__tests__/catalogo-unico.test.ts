@@ -98,11 +98,13 @@ class Repo implements RepositorioCobranca {
 
 let repo: Repo;
 let chamadasStripe: string[];
+let ultimoCheckout: Record<string, unknown> | null = null;
 let ctx: ContextoCobranca;
 
 beforeEach(() => {
   repo = new Repo();
   chamadasStripe = [];
+  ultimoCheckout = null;
   const stripe = {
     customers: {
       create: async () => {
@@ -112,7 +114,8 @@ beforeEach(() => {
     },
     checkout: {
       sessions: {
-        create: async () => {
+        create: async (params: unknown) => {
+          ultimoCheckout = params as Record<string, unknown>;
           chamadasStripe.push("checkout.sessions.create");
           return { id: "cs_ficticio", url: "https://checkout.exemplo.invalid/cs_ficticio" };
         },
@@ -204,6 +207,14 @@ describe("catálogo comercial único", () => {
     // Plano gravado com tipo "empresa_direta" comprado por consultor, e vice-versa.
     expect(await codigo(criarCheckout(ctx, CONSULTOR, CATALOGO[1].id))).toBe("ok");
     expect(await codigo(criarCheckout(ctx, EMPRESA, CATALOGO[0].id))).toBe("ok");
+  });
+
+  it("checkout oferece cartão e Pix Automático com o valor do plano", async () => {
+    expect(await codigo(criarCheckout(ctx, CONSULTOR, CATALOGO[0].id))).toBe("ok");
+    expect(ultimoCheckout?.payment_method_types).toEqual(["card", "pix"]);
+    const pix = (ultimoCheckout?.payment_method_options as { pix: { mandate_options: unknown } })
+      .pix;
+    expect(pix.mandate_options).toEqual({ amount: expect.any(Number) });
   });
 
   it("planos inativos (como os 6 antigos depois de desativados) não aparecem", async () => {
