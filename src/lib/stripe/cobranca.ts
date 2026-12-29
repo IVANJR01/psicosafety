@@ -119,7 +119,14 @@ export async function criarCheckout(
     customer: customerId,
     client_reference_id: userId,
     line_items: [{ price: preco.stripe_price_id, quantity: 1 }],
-    payment_method_types: ["card"],
+    // Cartão e Pix Automático (o cliente autoriza no banco o débito mensal).
+    payment_method_types: ["card", "pix"],
+    payment_method_options: {
+      pix: {
+        // Em assinatura o Stripe só aceita o valor; o resto vem do Price.
+        mandate_options: { amount: preco.valor_centavos },
+      },
+    },
     metadata,
     subscription_data: { metadata },
     success_url: `${ctx.origem}/admin/assinar?checkout=success&session_id={CHECKOUT_SESSION_ID}`,
