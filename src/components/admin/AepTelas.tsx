@@ -18,10 +18,7 @@ import {
   DialogoEditarSetor,
   type EdicaoCampoInventario,
 } from "@/components/admin/AvaliacaoCampoEdicao";
-import {
-  DialogoEditarPlano,
-  type EdicaoPlanoInventario,
-} from "@/components/admin/PlanoAcaoEdicao";
+import { DialogoEditarPlano, type EdicaoPlanoInventario } from "@/components/admin/PlanoAcaoEdicao";
 import {
   A_DEFINIR_EMPRESA,
   FAIXAS_P,
@@ -323,9 +320,7 @@ export function AepInventario({
   edicao?: EdicaoCampoInventario;
 }) {
   const blocos = blocosInventario(inv, efetivoPorGes, avaliacaoCampo);
-  const pendencias = data
-    ? pendenciasEmissaoAep(data, inv, efetivoPorGes, avaliacaoCampo)
-    : [];
+  const pendencias = data ? pendenciasEmissaoAep(data, inv, efetivoPorGes, avaliacaoCampo) : [];
   const [setorEditando, setSetorEditando] = useState<{
     label: string;
     aplicarModelo?: boolean;
@@ -350,7 +345,9 @@ export function AepInventario({
           <div key={setor.label} className="rounded-lg border overflow-hidden">
             <div className="grid gap-2 bg-muted/40 px-4 py-3 md:grid-cols-[1.2fr_0.4fr_1.6fr_auto]">
               <div>
-                <div className="text-[11px] uppercase tracking-wide text-muted-foreground">Setor</div>
+                <div className="text-[11px] uppercase tracking-wide text-muted-foreground">
+                  Setor
+                </div>
                 <div className="font-medium">{setor.setor}</div>
               </div>
               <div>
@@ -389,78 +386,128 @@ export function AepInventario({
             {setor.pendente ? (
               <p className="px-4 py-3 text-sm text-muted-foreground">{PENDENTE_CAMPO_SIGILO}</p>
             ) : (
-              <Table scrollLabel={`Riscos de ${setor.setor}`}>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Perigo e fonte</TableHead>
-                    <TableHead>Agravos</TableHead>
-                    <TableHead>Medidas existentes</TableHead>
-                    <TableHead>Exposição</TableHead>
-                    <TableHead className="w-28 text-center">P</TableHead>
-                    <TableHead className="w-12 text-center">S</TableHead>
-                    <TableHead className="text-center">Nível</TableHead>
-                    {edicao ? <TableHead className="w-20" /> : null}
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
+              <>
+                {/* Celular: um cartão por perigo; a tabela de 8 colunas cortava "Agravos". */}
+                <ul className="divide-y md:hidden">
                   {setor.perigos.map((p) => (
-                    <TableRow
-                      key={p.perigo}
-                      className={`align-top ${edicao ? "cursor-pointer hover:bg-muted/40" : ""}`}
-                      onClick={
-                        edicao
-                          ? () => setPerigoEditando({ ges: setor.label, perigo: p })
-                          : undefined
-                      }
-                    >
-                      <TableCell className="min-w-[240px]">
-                        <div className="font-semibold">{p.perigo}</div>
-                        <div className="text-xs text-muted-foreground">{p.fonte}</div>
-                      </TableCell>
-                      <TableCell className="text-sm">{p.agravos}</TableCell>
-                      <TableCell className="text-sm">{p.medidas}</TableCell>
-                      <TableCell className="text-sm">{p.exposicao}</TableCell>
-                      <TableCell className="text-center align-middle">
-                        <div className="tabular-nums font-medium">{p.p ?? "—"}</div>
-                        {p.ajustado ? (
-                          <div className="whitespace-nowrap text-[10px] leading-tight text-muted-foreground">
-                            {MARCA_P_AJUSTADO}
-                          </div>
-                        ) : null}
-                      </TableCell>
-                      <TableCell className="text-center align-middle tabular-nums font-medium">
-                        {p.s ?? "—"}
-                      </TableCell>
-                      <TableCell className="text-center align-middle">
+                    <li key={p.perigo} className="px-4 py-3">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <div className="font-semibold text-sm leading-snug">{p.perigo}</div>
+                          <div className="text-xs text-muted-foreground">{p.fonte}</div>
+                        </div>
                         {p.nivel ? (
                           <span
-                            className={`inline-block whitespace-nowrap rounded border px-2 py-0.5 text-xs font-semibold ${NIVEL_CLASSE[p.nivel]}`}
+                            className={`shrink-0 whitespace-nowrap rounded border px-2 py-0.5 text-xs font-semibold ${NIVEL_CLASSE[p.nivel]}`}
                           >
                             {p.nivel}
                           </span>
-                        ) : (
-                          <span className="text-xs text-muted-foreground">—</span>
-                        )}
-                      </TableCell>
+                        ) : null}
+                      </div>
+                      <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
+                        <dt className="text-muted-foreground">Agravos</dt>
+                        <dd>{p.agravos || "—"}</dd>
+                        <dt className="text-muted-foreground">Medidas existentes</dt>
+                        <dd>{p.medidas || "—"}</dd>
+                        <dt className="text-muted-foreground">Exposição</dt>
+                        <dd>{p.exposicao || "—"}</dd>
+                        <dt className="text-muted-foreground">P × S</dt>
+                        <dd className="tabular-nums">
+                          {p.p ?? "—"} × {p.s ?? "—"}
+                          {p.ajustado ? (
+                            <span className="ml-1 text-muted-foreground">{MARCA_P_AJUSTADO}</span>
+                          ) : null}
+                        </dd>
+                      </dl>
                       {edicao ? (
-                        <TableCell className="align-middle">
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setPerigoEditando({ ges: setor.label, perigo: p });
-                            }}
-                          >
-                            Editar
-                          </Button>
-                        </TableCell>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="mt-2"
+                          onClick={() => setPerigoEditando({ ges: setor.label, perigo: p })}
+                        >
+                          Editar
+                        </Button>
                       ) : null}
-                    </TableRow>
+                    </li>
                   ))}
-                </TableBody>
-              </Table>
+                </ul>
+                <div className="hidden md:block">
+                  <Table scrollLabel={`Riscos de ${setor.setor}`}>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Perigo e fonte</TableHead>
+                        <TableHead>Agravos</TableHead>
+                        <TableHead>Medidas existentes</TableHead>
+                        <TableHead>Exposição</TableHead>
+                        <TableHead className="w-28 text-center">P</TableHead>
+                        <TableHead className="w-12 text-center">S</TableHead>
+                        <TableHead className="text-center">Nível</TableHead>
+                        {edicao ? <TableHead className="w-20" /> : null}
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {setor.perigos.map((p) => (
+                        <TableRow
+                          key={p.perigo}
+                          className={`align-top ${edicao ? "cursor-pointer hover:bg-muted/40" : ""}`}
+                          onClick={
+                            edicao
+                              ? () => setPerigoEditando({ ges: setor.label, perigo: p })
+                              : undefined
+                          }
+                        >
+                          <TableCell className="min-w-[240px]">
+                            <div className="font-semibold">{p.perigo}</div>
+                            <div className="text-xs text-muted-foreground">{p.fonte}</div>
+                          </TableCell>
+                          <TableCell className="text-sm">{p.agravos}</TableCell>
+                          <TableCell className="text-sm">{p.medidas}</TableCell>
+                          <TableCell className="text-sm">{p.exposicao}</TableCell>
+                          <TableCell className="text-center align-middle">
+                            <div className="tabular-nums font-medium">{p.p ?? "—"}</div>
+                            {p.ajustado ? (
+                              <div className="whitespace-nowrap text-[10px] leading-tight text-muted-foreground">
+                                {MARCA_P_AJUSTADO}
+                              </div>
+                            ) : null}
+                          </TableCell>
+                          <TableCell className="text-center align-middle tabular-nums font-medium">
+                            {p.s ?? "—"}
+                          </TableCell>
+                          <TableCell className="text-center align-middle">
+                            {p.nivel ? (
+                              <span
+                                className={`inline-block whitespace-nowrap rounded border px-2 py-0.5 text-xs font-semibold ${NIVEL_CLASSE[p.nivel]}`}
+                              >
+                                {p.nivel}
+                              </span>
+                            ) : (
+                              <span className="text-xs text-muted-foreground">—</span>
+                            )}
+                          </TableCell>
+                          {edicao ? (
+                            <TableCell className="align-middle">
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setPerigoEditando({ ges: setor.label, perigo: p });
+                                }}
+                              >
+                                Editar
+                              </Button>
+                            </TableCell>
+                          ) : null}
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
+              </>
             )}
           </div>
         ))}
@@ -482,7 +529,9 @@ export function AepInventario({
                     </span>
                   ) : null}
                   {r.observacao ? (
-                    <span className="text-muted-foreground">{r.observacao.replace(/\n/g, " · ")}</span>
+                    <span className="text-muted-foreground">
+                      {r.observacao.replace(/\n/g, " · ")}
+                    </span>
                   ) : null}
                 </div>
               </div>
@@ -497,8 +546,9 @@ export function AepInventario({
           gesChave={setorEditando.label}
           edicao={edicao}
           perigosInventario={
-            blocos.setores.find((s) => s.label === setorEditando.label)?.perigos.map((p) => p.perigo) ??
-            []
+            blocos.setores
+              .find((s) => s.label === setorEditando.label)
+              ?.perigos.map((p) => p.perigo) ?? []
           }
           aplicarModeloAoAbrir={Boolean(setorEditando.aplicarModelo)}
           onClose={() => setSetorEditando(null)}
@@ -552,72 +602,122 @@ export function AepPlano({
       ) : (
         <Card>
           <CardContent className="pt-6">
-            <Table scrollLabel="Plano de ação">
-              <TableHeader>
-                <TableRow>
-                  <TableHead>GES</TableHead>
-                  <TableHead>Perigo</TableHead>
-                  <TableHead>Medidas propostas</TableHead>
-                  <TableHead>Prazo</TableHead>
-                  <TableHead className="text-center">Nível</TableHead>
-                  <TableHead>Responsável</TableHead>
-                  <TableHead>Acompanhamento</TableHead>
-                  <TableHead>Aferição de eficácia</TableHead>
-                  <TableHead>Status</TableHead>
-                  {edicao ? <TableHead className="w-20" /> : null}
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {linhas.map((l) => (
-                  <TableRow
-                    key={`${l.gesChave}-${l.perigo}`}
-                    className={`align-top ${edicao ? "cursor-pointer hover:bg-muted/40" : ""}`}
-                    onClick={edicao ? () => setEditando(l) : undefined}
-                  >
-                    <TableCell className="font-medium min-w-[140px]">
-                      <Multilinha texto={l.ges} />
-                    </TableCell>
-                    <TableCell className="min-w-[160px]">{l.perigo}</TableCell>
-                    <TableCell className="min-w-[220px]">
-                      <ul className="list-disc pl-4 space-y-1 text-sm">
-                        {l.medidas.map((m) => (
-                          <li key={m}>{m}</li>
-                        ))}
-                      </ul>
-                    </TableCell>
-                    <TableCell className="text-sm whitespace-nowrap">{l.prazo}</TableCell>
-                    <TableCell className="text-center">
-                      <span
-                        className={`inline-block rounded border px-2 py-1 text-xs font-semibold ${l.nivel ? NIVEL_CLASSE[l.nivel] : "bg-muted text-foreground border-border"}`}
-                      >
-                        <Multilinha texto={l.nivelTexto} />
-                      </span>
-                    </TableCell>
-                    <TableCell className="text-sm">{celulaEmpresa(l.responsavel)}</TableCell>
-                    <TableCell className="text-sm">{celulaEmpresa(l.acompanhamento)}</TableCell>
-                    <TableCell className="text-sm">{celulaEmpresa(l.afericao)}</TableCell>
-                    <TableCell className="text-xs whitespace-nowrap">
-                      {STATUS_PLANO_ROTULO[l.status]}
-                    </TableCell>
-                    {edicao ? (
-                      <TableCell>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setEditando(l);
-                          }}
-                        >
-                          Editar
-                        </Button>
-                      </TableCell>
-                    ) : null}
+            {/* Celular: um cartão por ação (a tabela tem 9 colunas). */}
+            <ul className="space-y-3 md:hidden">
+              {linhas.map((l) => (
+                <li key={`${l.gesChave}-${l.perigo}`} className="rounded-lg border p-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="text-xs text-muted-foreground">
+                        <Multilinha texto={l.ges} />
+                      </div>
+                      <div className="font-semibold text-sm leading-snug">{l.perigo}</div>
+                    </div>
+                    <span
+                      className={`shrink-0 rounded border px-2 py-0.5 text-xs font-semibold ${l.nivel ? NIVEL_CLASSE[l.nivel] : "bg-muted text-foreground border-border"}`}
+                    >
+                      <Multilinha texto={l.nivelTexto} />
+                    </span>
+                  </div>
+                  <ul className="mt-2 list-disc pl-4 space-y-1 text-sm">
+                    {l.medidas.map((m) => (
+                      <li key={m}>{m}</li>
+                    ))}
+                  </ul>
+                  <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
+                    <dt className="text-muted-foreground">Prazo</dt>
+                    <dd>{l.prazo}</dd>
+                    <dt className="text-muted-foreground">Responsável</dt>
+                    <dd>{celulaEmpresa(l.responsavel)}</dd>
+                    <dt className="text-muted-foreground">Acompanhamento</dt>
+                    <dd>{celulaEmpresa(l.acompanhamento)}</dd>
+                    <dt className="text-muted-foreground">Aferição de eficácia</dt>
+                    <dd>{celulaEmpresa(l.afericao)}</dd>
+                    <dt className="text-muted-foreground">Status</dt>
+                    <dd className="font-medium">{STATUS_PLANO_ROTULO[l.status]}</dd>
+                  </dl>
+                  {edicao ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="mt-2"
+                      onClick={() => setEditando(l)}
+                    >
+                      Editar ação
+                    </Button>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+            <div className="hidden md:block">
+              <Table scrollLabel="Plano de ação">
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>GES</TableHead>
+                    <TableHead>Perigo</TableHead>
+                    <TableHead>Medidas propostas</TableHead>
+                    <TableHead>Prazo</TableHead>
+                    <TableHead className="text-center">Nível</TableHead>
+                    <TableHead>Responsável</TableHead>
+                    <TableHead>Acompanhamento</TableHead>
+                    <TableHead>Aferição de eficácia</TableHead>
+                    <TableHead>Status</TableHead>
+                    {edicao ? <TableHead className="w-20" /> : null}
                   </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+                </TableHeader>
+                <TableBody>
+                  {linhas.map((l) => (
+                    <TableRow
+                      key={`${l.gesChave}-${l.perigo}`}
+                      className={`align-top ${edicao ? "cursor-pointer hover:bg-muted/40" : ""}`}
+                      onClick={edicao ? () => setEditando(l) : undefined}
+                    >
+                      <TableCell className="font-medium min-w-[140px]">
+                        <Multilinha texto={l.ges} />
+                      </TableCell>
+                      <TableCell className="min-w-[160px]">{l.perigo}</TableCell>
+                      <TableCell className="min-w-[220px]">
+                        <ul className="list-disc pl-4 space-y-1 text-sm">
+                          {l.medidas.map((m) => (
+                            <li key={m}>{m}</li>
+                          ))}
+                        </ul>
+                      </TableCell>
+                      <TableCell className="text-sm whitespace-nowrap">{l.prazo}</TableCell>
+                      <TableCell className="text-center">
+                        <span
+                          className={`inline-block rounded border px-2 py-1 text-xs font-semibold ${l.nivel ? NIVEL_CLASSE[l.nivel] : "bg-muted text-foreground border-border"}`}
+                        >
+                          <Multilinha texto={l.nivelTexto} />
+                        </span>
+                      </TableCell>
+                      <TableCell className="text-sm">{celulaEmpresa(l.responsavel)}</TableCell>
+                      <TableCell className="text-sm">{celulaEmpresa(l.acompanhamento)}</TableCell>
+                      <TableCell className="text-sm">{celulaEmpresa(l.afericao)}</TableCell>
+                      <TableCell className="text-xs whitespace-nowrap">
+                        {STATUS_PLANO_ROTULO[l.status]}
+                      </TableCell>
+                      {edicao ? (
+                        <TableCell>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setEditando(l);
+                            }}
+                          >
+                            Editar
+                          </Button>
+                        </TableCell>
+                      ) : null}
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
           </CardContent>
         </Card>
       )}
