@@ -77,12 +77,18 @@ describe("separação das respostas por versão do questionário", () => {
     expect(sep.semVersao.map((r) => r.id)).toEqual(["s1"]);
   });
 
-  it("exibe a versão escolhida; sem escolha válida, a mais recente", () => {
+  it("exibe a versão escolhida; sem escolha válida, a com mais respostas", () => {
     const sep = separarPorVersao(todas);
-    expect(grupoSelecionado(sep, null)?.versaoId).toBe(V_ATUAL);
-    expect(grupoSelecionado(sep, V_ANTIGA)?.versaoId).toBe(V_ANTIGA);
-    expect(grupoSelecionado(sep, "inexistente")?.versaoId).toBe(V_ATUAL);
+    // V_ANTIGA tem 2 respostas e V_ATUAL 1.
+    expect(grupoSelecionado(sep, null)?.versaoId).toBe(V_ANTIGA);
+    expect(grupoSelecionado(sep, V_ATUAL)?.versaoId).toBe(V_ATUAL);
+    expect(grupoSelecionado(sep, "inexistente")?.versaoId).toBe(V_ANTIGA);
     expect(grupoSelecionado(separarPorVersao(semVersao), null)).toBeNull();
+  });
+
+  it("empate no número de respostas: a versão mais recente", () => {
+    const sep = separarPorVersao(todas.filter((r) => r.id !== "a2"));
+    expect(grupoSelecionado(sep, null)?.versaoId).toBe(V_ATUAL);
   });
 });
 
@@ -198,7 +204,7 @@ describe("respostas históricas (sem versão): preservadas, nunca pontuadas", ()
   it("duas versões no recorte: cada documento usa uma só, sem misturar", () => {
     const padrao = recorteDaVersao(todas, null);
     const antiga = recorteDaVersao(todas, V_ANTIGA);
-    expect(padrao.ok && padrao.versaoId).toBe(V_ATUAL);
+    expect(padrao.ok && padrao.versaoId).toBe(V_ANTIGA);
     expect(antiga.ok && antiga.respostas.every((x) => x.versaoId === V_ANTIGA)).toBe(true);
     if (antiga.ok)
       expect(antiga.contagem).toEqual({

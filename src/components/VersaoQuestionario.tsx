@@ -85,7 +85,7 @@ export function useRespostasPorVersao(todas: Resposta[]): RespostasPorVersao {
   const nomeVersao = (id: string | null) => {
     if (!id) return "sem versão";
     const v = versoes.find((x) => x.id === id);
-    return v ? `${v.nome}${v.codigo ? ` (${v.codigo})` : ""}` : `versão ${id.slice(0, 8)}`;
+    return v ? v.nome : `versão ${id.slice(0, 8)}`;
   };
 
   return {
