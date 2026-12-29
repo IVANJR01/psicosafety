@@ -120,18 +120,46 @@ export function AvisoVersaoQuestionario({ pv }: { pv: RespostasPorVersao }) {
   // carregar a estrutura tem bloco próprio, abaixo.
   const atencao = haRespostasNaoUtilizadas(pv.contagem);
   const semClassificacao = !!pv.versaoId && !pv.estruturaPronta;
+  const utilizadas = pv.contagem.utilizadas;
   return (
     <div className="space-y-2">
       <div
         role="status"
         data-atencao={atencao ? "sim" : "nao"}
-        className={`rounded-md border p-3 text-sm space-y-2 ${
+        className={`rounded-md border px-3 py-2 text-sm ${
           atencao ? "border-warning/50 bg-warning/10" : "bg-muted/40"
         }`}
       >
-        <div className="flex gap-2">
-          {atencao && <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />}
-          <div className="space-y-1">
+        {/* Resumo em uma linha; a explicação completa fica em "Ver detalhes". */}
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          {atencao && <AlertTriangle className="h-4 w-4 shrink-0" />}
+          <span>
+            Mostrando <strong className="tabular-nums">{utilizadas}</strong> de{" "}
+            <strong className="tabular-nums">{pv.contagem.total}</strong> respostas
+            {semClassificacao && !pv.erro && " (carregando…)"}
+          </span>
+          {pv.grupos.length > 1 && (
+            <label className="flex items-center gap-2">
+              <span className="sr-only">Versão do questionário</span>
+              <select
+                className="max-w-[16rem] rounded-md border bg-background px-2 py-1 text-sm"
+                value={pv.versaoId ?? ""}
+                onChange={(e) => pv.setVersaoId(e.target.value)}
+              >
+                {pv.grupos.map((g) => (
+                  <option key={g.versaoId} value={g.versaoId}>
+                    {g.nome} — {g.n} resposta(s)
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+        </div>
+        <details className="mt-1 group">
+          <summary className="cursor-pointer text-xs text-muted-foreground hover:text-foreground">
+            Ver detalhes
+          </summary>
+          <div className="mt-2 space-y-1 text-sm">
             {pv.grupos.length > 1 && (
               <p>
                 As respostas foram dadas em {pv.grupos.length} versões do questionário. Versões
@@ -165,23 +193,7 @@ export function AvisoVersaoQuestionario({ pv }: { pv: RespostasPorVersao }) {
               ))}
             </ul>
           </div>
-        </div>
-        {pv.grupos.length > 1 && (
-          <label className="flex flex-wrap items-center gap-2">
-            <span className="font-medium">Versão do questionário:</span>
-            <select
-              className="rounded-md border bg-background px-2 py-1"
-              value={pv.versaoId ?? ""}
-              onChange={(e) => pv.setVersaoId(e.target.value)}
-            >
-              {pv.grupos.map((g) => (
-                <option key={g.versaoId} value={g.versaoId}>
-                  {g.nome} — {g.n} resposta(s)
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
+        </details>
       </div>
       {pv.erro && (
         <div
