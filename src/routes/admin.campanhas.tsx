@@ -101,13 +101,24 @@ function CampanhasPage() {
   const [openReaval, setOpenReaval] = useState(false);
   const [statsFor, setStatsFor] = useState<CampanhaComEmpresa | null>(null);
   const [editId, setEditId] = useState<string | null>(null);
+  const [carregando, setCarregando] = useState(true);
 
   const refresh = async () => {
-    const info = await import("@/lib/account").then((m) => m.getCurrentAccountInfo());
-    const ownerOnly = !!info && info.accountType !== "admin";
-    const [c, e] = await Promise.all([listCampanhas({ ownerOnly }), listEmpresas({ ownerOnly })]);
-    setCampanhas(c);
-    setEmpresas(e);
+    try {
+      const info = await import("@/lib/account").then((m) => m.getCurrentAccountInfo());
+      const ownerOnly = !!info && info.accountType !== "admin";
+      const [c, e] = await Promise.all([listCampanhas({ ownerOnly }), listEmpresas({ ownerOnly })]);
+      setCampanhas(c);
+      setEmpresas(e);
+    } catch (err) {
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : "Não foi possível carregar as campanhas. Atualize a página.",
+      );
+    } finally {
+      setCarregando(false);
+    }
   };
   useEffect(() => {
     refresh();
@@ -153,6 +164,78 @@ function CampanhasPage() {
     toast.success("Link copiado");
   };
 
+  const renderAcoes = (c: CampanhaComEmpresa) => (
+    <div className="inline-flex gap-1">
+      {c.campaign_type === "sector_reassessment" && (
+        <>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => setStatsFor(c)}
+            title="Ver respostas da reavaliação"
+          >
+            <BarChart3 className="h-4 w-4" />
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            asChild
+            title="Gerar relatório da reavaliação (apenas GES reavaliados)"
+          >
+            <Link
+              to="/admin/relatorio"
+              search={{ empresa: c.empresa_codigo, campanha: c.id } as any}
+            >
+              <FileBarChart2 className="h-4 w-4" />
+            </Link>
+          </Button>
+          {c.parent_campaign_id && (
+            <Button
+              variant="ghost"
+              size="sm"
+              asChild
+              title="Gerar consolidado atualizado (GES reavaliados usam respostas novas)"
+            >
+              <Link
+                to="/admin/relatorio"
+                search={
+                  {
+                    empresa: c.empresa_codigo,
+                    campanha: c.parent_campaign_id,
+                  } as any
+                }
+              >
+                <Layers className="h-4 w-4" />
+              </Link>
+            </Button>
+          )}
+        </>
+      )}
+      <Button variant="ghost" size="sm" onClick={() => copy(c.codigo)} title="Copiar link">
+        <Copy className="h-4 w-4" />
+      </Button>
+      <Button variant="ghost" size="sm" asChild title="Abrir">
+        <a href={buildQuestionarioUrl(c.codigo)} target="_blank" rel="noreferrer">
+          <ExternalLink className="h-4 w-4" />
+        </a>
+      </Button>
+      <Button
+        variant="ghost"
+        size="sm"
+        onClick={() => toggleAtiva(c.id, c.ativa)}
+        title={c.ativa ? "Desativar" : "Ativar"}
+      >
+        {c.ativa ? <PowerOff className="h-4 w-4" /> : <Power className="h-4 w-4" />}
+      </Button>
+      <Button variant="ghost" size="sm" onClick={() => setEditId(c.id)} title="Editar">
+        <Pencil className="h-4 w-4" />
+      </Button>
+      <Button variant="ghost" size="sm" onClick={() => remove(c.id)} title="Excluir">
+        <Trash2 className="h-4 w-4 text-destructive" />
+      </Button>
+    </div>
+  );
+
   const campanhasPorId = useMemo(() => new Map(campanhas.map((c) => [c.id, c])), [campanhas]);
 
   return (
@@ -172,7 +255,66 @@ function CampanhasPage() {
         }
       />
 
-      <Card className="mt-2">
+      {carregando && (
+        <Card className="mt-2">
+          <CardContent className="pt-6">
+            <SkeletonTabela linhas={4} colunas={4} />
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Celular: um cartão por campanha (a tabela de 7 colunas não cabe) */}
+      {!carregando && (
+        <div className="mt-2 space-y-3 md:hidden">
+          {campanhas.length === 0 && (
+            <Card>
+              <CardContent className="pt-6">
+                <EmptyState
+                  icon={CalendarRange}
+                  title="Nenhuma campanha cadastrada"
+                  description="Crie uma campanha para abrir o período de coleta de respostas."
+                  action={
+                    <Button onClick={() => setOpenNew(true)}>
+                      <Plus className="h-4 w-4 mr-1" /> Nova campanha
+                    </Button>
+                  }
+                />
+              </CardContent>
+            </Card>
+          )}
+          {campanhas.map((c) => {
+            const st = statusVigencia(c);
+            const badgeKind: StatusKind =
+              st === "ativa" ? "ativo" : st === "agendada" ? "em-analise" : "inativo";
+            const badgeLabel =
+              st === "ativa" ? "Ativa" : st === "agendada" ? "Agendada" : "Encerrada";
+            return (
+              <Card key={c.id}>
+                <CardContent className="p-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="font-semibold leading-snug">{c.empresa_nome}</div>
+                      <div className="text-sm text-muted-foreground">{c.nome}</div>
+                    </div>
+                    <StatusBadge status={badgeKind} label={badgeLabel} />
+                  </div>
+                  <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                    <span>{CAMPAIGN_TYPE_LABEL[c.campaign_type]}</span>
+                    <span>
+                      {new Date(c.inicio).toLocaleDateString("pt-BR")} →{" "}
+                      {c.fim ? new Date(c.fim).toLocaleDateString("pt-BR") : "sem fim"}
+                    </span>
+                    <code className="px-1.5 py-0.5 rounded bg-muted">{c.codigo}</code>
+                  </div>
+                  <div className="mt-3 -ml-2 overflow-x-auto">{renderAcoes(c)}</div>
+                </CardContent>
+              </Card>
+            );
+          })}
+        </div>
+      )}
+
+      <Card className={carregando ? "hidden" : "mt-2 hidden md:block"}>
         <CardContent className="pt-6 overflow-x-auto">
           <Table>
             <TableHeader>
@@ -187,7 +329,7 @@ function CampanhasPage() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {campanhas.length === 0 && (
+              {!carregando && campanhas.length === 0 && (
                 <TableRow>
                   <TableCell colSpan={7} className="py-2">
                     <EmptyState
@@ -256,96 +398,7 @@ function CampanhasPage() {
                     <TableCell>
                       <StatusBadge status={badgeKind} label={badgeLabel} />
                     </TableCell>
-                    <TableCell className="text-right">
-                      <div className="inline-flex gap-1">
-                        {c.campaign_type === "sector_reassessment" && (
-                          <>
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => setStatsFor(c)}
-                              title="Ver respostas da reavaliação"
-                            >
-                              <BarChart3 className="h-4 w-4" />
-                            </Button>
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              asChild
-                              title="Gerar relatório da reavaliação (apenas GES reavaliados)"
-                            >
-                              <Link
-                                to="/admin/relatorio"
-                                search={{ empresa: c.empresa_codigo, campanha: c.id } as any}
-                              >
-                                <FileBarChart2 className="h-4 w-4" />
-                              </Link>
-                            </Button>
-                            {c.parent_campaign_id && (
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                asChild
-                                title="Gerar consolidado atualizado (GES reavaliados usam respostas novas)"
-                              >
-                                <Link
-                                  to="/admin/relatorio"
-                                  search={
-                                    {
-                                      empresa: c.empresa_codigo,
-                                      campanha: c.parent_campaign_id,
-                                    } as any
-                                  }
-                                >
-                                  <Layers className="h-4 w-4" />
-                                </Link>
-                              </Button>
-                            )}
-                          </>
-                        )}
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => copy(c.codigo)}
-                          title="Copiar link"
-                        >
-                          <Copy className="h-4 w-4" />
-                        </Button>
-                        <Button variant="ghost" size="sm" asChild title="Abrir">
-                          <a href={buildQuestionarioUrl(c.codigo)} target="_blank" rel="noreferrer">
-                            <ExternalLink className="h-4 w-4" />
-                          </a>
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => toggleAtiva(c.id, c.ativa)}
-                          title={c.ativa ? "Desativar" : "Ativar"}
-                        >
-                          {c.ativa ? (
-                            <PowerOff className="h-4 w-4" />
-                          ) : (
-                            <Power className="h-4 w-4" />
-                          )}
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => setEditId(c.id)}
-                          title="Editar"
-                        >
-                          <Pencil className="h-4 w-4" />
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => remove(c.id)}
-                          title="Excluir"
-                        >
-                          <Trash2 className="h-4 w-4 text-destructive" />
-                        </Button>
-                      </div>
-                    </TableCell>
+                    <TableCell className="text-right">{renderAcoes(c)}</TableCell>
                   </TableRow>
                 );
               })}

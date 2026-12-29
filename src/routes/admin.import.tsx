@@ -10,7 +10,7 @@ import { PageHeader } from "@/components/admin/PageHeader";
 
 export const Route = createFileRoute("/admin/import")({
   head: () => ({
-    meta: [{ title: "Importar CSV | PSICOSAFETY" }, { name: "robots", content: "noindex" }],
+    meta: [{ title: "Importar cadastros | PSICOSAFETY" }, { name: "robots", content: "noindex" }],
   }),
   component: ImportPage,
 });
@@ -136,7 +136,7 @@ function ImportPage() {
   return (
     <div>
       <PageHeader
-        title="Importar CSV"
+        title="Importar cadastros"
         description="Cadastre em lote empresas, GES / Setores e funções. Linhas com a mesma empresa são agrupadas; itens duplicados são ignorados."
       />
 

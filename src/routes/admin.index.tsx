@@ -889,70 +889,138 @@ function BreakdownCard({
         {dados.length === 0 ? (
           <p className="text-sm text-muted-foreground py-8 text-center">Sem dados.</p>
         ) : (
-          <div>
-            <Table scrollLabel={titulo}>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Grupo</TableHead>
-                  <TableHead className="text-center">N</TableHead>
-                  <TableHead className="text-center">Média</TableHead>
-                  {colunas.map((c) => (
-                    <TableHead key={c.id} className="text-center text-xs" title={c.titulo}>
-                      {c.titulo.split(" ")[0]}
-                    </TableHead>
-                  ))}
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {coletivos.map((row) => (
-                  <TableRow key={row.chave}>
-                    <TableCell className="font-medium text-sm">{row.chave}</TableCell>
-                    <TableCell className="text-center text-sm">{row.n}</TableCell>
-                    <TableCell className="text-center text-xs font-medium tabular-nums">
-                      {row.media}%
-                    </TableCell>
-                    {row.porDim.map((p) => {
-                      if (p.sigilo) {
+          <>
+            {/* Celular: um cartão por grupo, com o nome completo de cada domínio */}
+            <ul className="space-y-3 md:hidden">
+              {coletivos.map((row) => (
+                <li key={row.chave} className="rounded-lg border p-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <span className="font-medium text-sm leading-snug">{row.chave}</span>
+                    <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+                      N {row.n} · média {row.media}%
+                    </span>
+                  </div>
+                  <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5">
+                    {row.porDim.map((p, i) => {
+                      const nome = colunas[i]?.titulo ?? p.id;
+                      if (p.sigilo || p.score === null) {
                         return (
-                          <TableCell
+                          <div
                             key={p.id}
-                            className="text-center text-xs text-muted-foreground"
-                            title="Houve relato de comportamento ofensivo: percentual por grupo omitido por sigilo"
+                            className="flex items-center justify-between gap-2 text-xs"
                           >
-                            sigilo
-                          </TableCell>
-                        );
-                      }
-                      if (p.score === null) {
-                        return (
-                          <TableCell
-                            key={p.id}
-                            className="text-center text-xs text-muted-foreground"
-                            title="Não medido: nenhuma resposta neste domínio"
-                          >
-                            —
-                          </TableCell>
+                            <span className="truncate text-muted-foreground">{nome}</span>
+                            <span className="text-muted-foreground">
+                              {p.sigilo ? "sigilo" : "—"}
+                            </span>
+                          </div>
                         );
                       }
                       const t = criticidadeFromScorePct(p.score);
                       return (
-                        <TableCell key={p.id} className="text-center">
+                        <div key={p.id} className="flex items-center justify-between gap-2 text-xs">
+                          <span className="truncate">{nome}</span>
                           <span
-                            className="inline-flex items-center px-1.5 py-0.5 rounded text-xs font-medium"
+                            className="inline-flex px-1.5 py-0.5 rounded font-medium tabular-nums"
                             style={{ background: t.color, color: t.texto }}
-                            title={`${p.score}% — Triagem ${t.label} (P×S pendente em campo)`}
                           >
                             {p.score}
                           </span>
-                        </TableCell>
+                        </div>
                       );
                     })}
+                  </div>
+                </li>
+              ))}
+              {sigilosos.length > 0 && (
+                <li className="rounded-lg border bg-muted/20 p-3 text-xs text-muted-foreground italic">
+                  {ocultarNomesSigilo
+                    ? "Existem grupos com menos de 3 respostas protegidos por sigilo."
+                    : `${sigilosos.map((r) => r.chave).join(", ")}: menos de 3 respostas, resultados omitidos por sigilo.`}
+                </li>
+              )}
+            </ul>
+            <div className="hidden md:block">
+              <Table scrollLabel={titulo}>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Grupo</TableHead>
+                    <TableHead className="text-center">N</TableHead>
+                    <TableHead className="text-center">Média</TableHead>
+                    {colunas.map((c) => (
+                      <TableHead key={c.id} className="text-center text-xs" title={c.titulo}>
+                        {c.titulo.split(" ")[0]}
+                      </TableHead>
+                    ))}
                   </TableRow>
-                ))}
-                {!ocultarNomesSigilo &&
-                  sigilosos.map((row) => (
-                    <TableRow key={row.chave} className="bg-muted/20">
+                </TableHeader>
+                <TableBody>
+                  {coletivos.map((row) => (
+                    <TableRow key={row.chave}>
                       <TableCell className="font-medium text-sm">{row.chave}</TableCell>
+                      <TableCell className="text-center text-sm">{row.n}</TableCell>
+                      <TableCell className="text-center text-xs font-medium tabular-nums">
+                        {row.media}%
+                      </TableCell>
+                      {row.porDim.map((p) => {
+                        if (p.sigilo) {
+                          return (
+                            <TableCell
+                              key={p.id}
+                              className="text-center text-xs text-muted-foreground"
+                              title="Houve relato de comportamento ofensivo: percentual por grupo omitido por sigilo"
+                            >
+                              sigilo
+                            </TableCell>
+                          );
+                        }
+                        if (p.score === null) {
+                          return (
+                            <TableCell
+                              key={p.id}
+                              className="text-center text-xs text-muted-foreground"
+                              title="Não medido: nenhuma resposta neste domínio"
+                            >
+                              —
+                            </TableCell>
+                          );
+                        }
+                        const t = criticidadeFromScorePct(p.score);
+                        return (
+                          <TableCell key={p.id} className="text-center">
+                            <span
+                              className="inline-flex items-center px-1.5 py-0.5 rounded text-xs font-medium"
+                              style={{ background: t.color, color: t.texto }}
+                              title={`${p.score}% — Triagem ${t.label} (P×S pendente em campo)`}
+                            >
+                              {p.score}
+                            </span>
+                          </TableCell>
+                        );
+                      })}
+                    </TableRow>
+                  ))}
+                  {!ocultarNomesSigilo &&
+                    sigilosos.map((row) => (
+                      <TableRow key={row.chave} className="bg-muted/20">
+                        <TableCell className="font-medium text-sm">{row.chave}</TableCell>
+                        <TableCell className="text-center text-xs text-muted-foreground">
+                          &lt; 3
+                        </TableCell>
+                        <TableCell
+                          colSpan={1 + colunas.length}
+                          className="text-xs text-muted-foreground italic"
+                        >
+                          Amostra protegida por sigilo (&lt; 3 respostas) — resultados quantitativos
+                          omitidos; avaliar qualitativamente em campo.
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  {ocultarNomesSigilo && sigilosos.length > 0 && (
+                    <TableRow className="bg-muted/20">
+                      <TableCell className="font-medium text-sm">
+                        Grupos omitidos por sigilo
+                      </TableCell>
                       <TableCell className="text-center text-xs text-muted-foreground">
                         &lt; 3
                       </TableCell>
@@ -960,31 +1028,15 @@ function BreakdownCard({
                         colSpan={1 + colunas.length}
                         className="text-xs text-muted-foreground italic"
                       >
-                        Amostra protegida por sigilo (&lt; 3 respostas) — resultados quantitativos
-                        omitidos; avaliar qualitativamente em campo.
+                        Existem grupos com menos de 3 respostas protegidos nesta visão gerencial;
+                        encaminhamento técnico SST para avaliação qualitativa em campo.
                       </TableCell>
                     </TableRow>
-                  ))}
-                {ocultarNomesSigilo && sigilosos.length > 0 && (
-                  <TableRow className="bg-muted/20">
-                    <TableCell className="font-medium text-sm">
-                      Grupos omitidos por sigilo
-                    </TableCell>
-                    <TableCell className="text-center text-xs text-muted-foreground">
-                      &lt; 3
-                    </TableCell>
-                    <TableCell
-                      colSpan={1 + colunas.length}
-                      className="text-xs text-muted-foreground italic"
-                    >
-                      Existem grupos com menos de 3 respostas protegidos nesta visão gerencial;
-                      encaminhamento técnico SST para avaliação qualitativa em campo.
-                    </TableCell>
-                  </TableRow>
-                )}
-              </TableBody>
-            </Table>
-          </div>
+                  )}
+                </TableBody>
+              </Table>
+            </div>
+          </>
         )}
       </CardContent>
     </Card>

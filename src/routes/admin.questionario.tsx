@@ -85,6 +85,8 @@ function QuestionarioAdmin() {
   const [loading, setLoading] = useState(true);
   const [savingId, setSavingId] = useState<string | null>(null);
   const [openDim, setOpenDim] = useState<Record<string, boolean>>({});
+  // Versões fora do link ficam recolhidas: só servem para ler respostas antigas.
+  const [verVersao, setVerVersao] = useState<Record<string, boolean>>({});
   const [confirmDel, setConfirmDel] = useState<{
     kind: "dim" | "perg";
     id: string;
@@ -355,337 +357,352 @@ function QuestionarioAdmin() {
             </span>
           </div>
           {!grupo.emUso && (
-            <p className="text-sm text-muted-foreground">
-              Não aparece para o trabalhador. Fica guardada para ler as respostas coletadas nela;
-              não apague.
-            </p>
+            <div className="flex flex-wrap items-center gap-3">
+              <p className="text-sm text-muted-foreground">
+                Não aparece para o trabalhador. Fica guardada para ler as respostas coletadas nela;
+                não apague.
+              </p>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() =>
+                  setVerVersao((v) => ({
+                    ...v,
+                    [grupo.versao?.id ?? "sem-versao"]: !v[grupo.versao?.id ?? "sem-versao"],
+                  }))
+                }
+              >
+                {verVersao[grupo.versao?.id ?? "sem-versao"] ? "Recolher" : "Mostrar perguntas"}
+              </Button>
+            </div>
           )}
-          {grupo.dims.map((d) => {
-            const dimPergs = pergs
-              .filter((p) => p.dimensao_id === d.id)
-              .sort((a, b) => a.ordem - b.ordem);
-            // Versão fora do link começa fechada.
-            const open = openDim[d.id] ?? grupo.emUso;
-            const trava = dimensaoTravada(d, uso);
-            return (
-              <Card key={d.id} className="overflow-hidden">
-                <CardHeader className="bg-secondary/40">
-                  <div className="flex items-start gap-3 flex-wrap">
-                    <Button
-                      size="icon"
-                      variant="ghost"
-                      onClick={() => setOpenDim({ ...openDim, [d.id]: !open })}
-                    >
-                      {open ? (
-                        <ChevronUp className="h-4 w-4" />
-                      ) : (
-                        <ChevronDown className="h-4 w-4" />
-                      )}
-                    </Button>
-                    <div className="flex-1 min-w-[200px] space-y-2">
-                      <div className="flex items-center gap-2">
-                        <Input
-                          value={d.titulo}
+          {(grupo.emUso || verVersao[grupo.versao?.id ?? "sem-versao"]) &&
+            grupo.dims.map((d) => {
+              const dimPergs = pergs
+                .filter((p) => p.dimensao_id === d.id)
+                .sort((a, b) => a.ordem - b.ordem);
+              // Todos os blocos começam fechados: abre só o que for editar.
+              const open = openDim[d.id] ?? false;
+              const trava = dimensaoTravada(d, uso);
+              return (
+                <Card key={d.id} className="overflow-hidden">
+                  <CardHeader className="bg-secondary/40">
+                    <div className="flex items-start gap-3 flex-wrap">
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        onClick={() => setOpenDim({ ...openDim, [d.id]: !open })}
+                      >
+                        {open ? (
+                          <ChevronUp className="h-4 w-4" />
+                        ) : (
+                          <ChevronDown className="h-4 w-4" />
+                        )}
+                      </Button>
+                      <div className="flex-1 min-w-[200px] space-y-2">
+                        <div className="flex items-center gap-2">
+                          <Input
+                            value={d.titulo}
+                            onChange={(e) =>
+                              setDims(
+                                dims.map((x) =>
+                                  x.id === d.id ? { ...x, titulo: e.target.value } : x,
+                                ),
+                              )
+                            }
+                            className="font-semibold text-base"
+                          />
+                          <Badge variant="outline" className="font-mono text-xs">
+                            {d.slug}
+                          </Badge>
+                        </div>
+                        <Textarea
+                          value={d.descricao}
                           onChange={(e) =>
                             setDims(
                               dims.map((x) =>
-                                x.id === d.id ? { ...x, titulo: e.target.value } : x,
+                                x.id === d.id ? { ...x, descricao: e.target.value } : x,
                               ),
                             )
                           }
-                          className="font-semibold text-base"
+                          rows={2}
+                          className="text-sm"
                         />
-                        <Badge variant="outline" className="font-mono text-xs">
-                          {d.slug}
-                        </Badge>
                       </div>
-                      <Textarea
-                        value={d.descricao}
-                        onChange={(e) =>
-                          setDims(
-                            dims.map((x) =>
-                              x.id === d.id ? { ...x, descricao: e.target.value } : x,
-                            ),
-                          )
-                        }
-                        rows={2}
-                        className="text-sm"
-                      />
+                      <div className="flex flex-col items-end gap-2">
+                        <div className="flex items-center gap-2 text-xs">
+                          <Label>Ordem</Label>
+                          <Input
+                            type="number"
+                            className="h-8 w-16"
+                            value={d.ordem}
+                            onChange={(e) =>
+                              setDims(
+                                dims.map((x) =>
+                                  x.id === d.id ? { ...x, ordem: Number(e.target.value) } : x,
+                                ),
+                              )
+                            }
+                          />
+                          <Label className="ml-2">Ativa</Label>
+                          <Switch
+                            checked={d.ativo}
+                            onCheckedChange={(v) =>
+                              setDims(dims.map((x) => (x.id === d.id ? { ...x, ativo: v } : x)))
+                            }
+                          />
+                        </div>
+                        <div className="flex gap-2">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => saveDim(d)}
+                            disabled={savingId === d.id}
+                          >
+                            {savingId === d.id ? (
+                              <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" />
+                            ) : (
+                              <Save className="h-3.5 w-3.5 mr-1" />
+                            )}{" "}
+                            Salvar
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="text-destructive"
+                            disabled={trava}
+                            aria-label="Remover dimensão"
+                            onClick={() => setConfirmDel({ kind: "dim", id: d.id, nome: d.titulo })}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </Button>
+                        </div>
+                      </div>
                     </div>
-                    <div className="flex flex-col items-end gap-2">
-                      <div className="flex items-center gap-2 text-xs">
-                        <Label>Ordem</Label>
-                        <Input
-                          type="number"
-                          className="h-8 w-16"
-                          value={d.ordem}
-                          onChange={(e) =>
-                            setDims(
-                              dims.map((x) =>
-                                x.id === d.id ? { ...x, ordem: Number(e.target.value) } : x,
-                              ),
-                            )
-                          }
-                        />
-                        <Label className="ml-2">Ativa</Label>
-                        <Switch
-                          checked={d.ativo}
-                          onCheckedChange={(v) =>
-                            setDims(dims.map((x) => (x.id === d.id ? { ...x, ativo: v } : x)))
-                          }
-                        />
-                      </div>
-                      <div className="flex gap-2">
+                  </CardHeader>
+                  {open && (
+                    <CardContent className="pt-4 space-y-3">
+                      {trava && (
+                        <p className="rounded-md border bg-secondary/40 px-3 py-2 text-sm">
+                          {uso
+                            ? MSG_QUESTIONARIO_TRAVADO
+                            : "Conferindo se há respostas. Edição travada até a confirmação."}
+                        </p>
+                      )}
+                      {dimPergs.length === 0 && (
+                        <p className="text-sm text-muted-foreground italic">
+                          Sem perguntas nesta dimensão.
+                        </p>
+                      )}
+                      {dimPergs.map((p) => {
+                        const pOpcs = opcs
+                          .filter((o) => o.pergunta_id === p.id)
+                          .sort((a, b) => b.valor - a.valor);
+                        return (
+                          <div key={p.id} className="rounded-lg border p-3 space-y-2 bg-card">
+                            <div className="flex items-start gap-2 flex-wrap">
+                              <Badge variant="outline" className="font-mono text-xs mt-2">
+                                {p.codigo}
+                              </Badge>
+                              <Textarea
+                                value={p.texto}
+                                disabled={trava}
+                                onChange={(e) =>
+                                  setPergs(
+                                    pergs.map((x) =>
+                                      x.id === p.id ? { ...x, texto: e.target.value } : x,
+                                    ),
+                                  )
+                                }
+                                rows={2}
+                                className="flex-1 min-w-[240px]"
+                              />
+                            </div>
+                            <div className="flex flex-wrap items-end gap-3 text-xs">
+                              <div>
+                                <Label className="text-xs">Código</Label>
+                                <Input
+                                  className="h-8 w-24 font-mono"
+                                  value={p.codigo}
+                                  disabled={trava}
+                                  onChange={(e) =>
+                                    setPergs(
+                                      pergs.map((x) =>
+                                        x.id === p.id ? { ...x, codigo: e.target.value } : x,
+                                      ),
+                                    )
+                                  }
+                                />
+                              </div>
+                              <div>
+                                <Label className="text-xs">Escala</Label>
+                                <Select
+                                  value={p.escala}
+                                  disabled={trava}
+                                  onValueChange={(v) =>
+                                    setPergs(
+                                      pergs.map((x) =>
+                                        x.id === p.id ? { ...x, escala: v as Perg["escala"] } : x,
+                                      ),
+                                    )
+                                  }
+                                >
+                                  <SelectTrigger className="h-8 w-36">
+                                    <SelectValue />
+                                  </SelectTrigger>
+                                  <SelectContent>
+                                    <SelectItem value="freq">Frequência (padrão)</SelectItem>
+                                    <SelectItem value="grau">Grau (padrão)</SelectItem>
+                                    <SelectItem value="custom">Personalizada</SelectItem>
+                                  </SelectContent>
+                                </Select>
+                              </div>
+                              <div className="flex items-center gap-2">
+                                <Label className="text-xs">Inverter (alto = bom)</Label>
+                                <Switch
+                                  checked={p.reverse}
+                                  disabled={trava}
+                                  onCheckedChange={(v) =>
+                                    setPergs(
+                                      pergs.map((x) => (x.id === p.id ? { ...x, reverse: v } : x)),
+                                    )
+                                  }
+                                />
+                              </div>
+                              <div className="flex items-center gap-2">
+                                <Label className="text-xs">Ativa</Label>
+                                <Switch
+                                  checked={p.ativo}
+                                  onCheckedChange={(v) =>
+                                    setPergs(
+                                      pergs.map((x) => (x.id === p.id ? { ...x, ativo: v } : x)),
+                                    )
+                                  }
+                                />
+                              </div>
+                              <div>
+                                <Label className="text-xs">Ordem</Label>
+                                <Input
+                                  type="number"
+                                  className="h-8 w-16"
+                                  value={p.ordem}
+                                  onChange={(e) =>
+                                    setPergs(
+                                      pergs.map((x) =>
+                                        x.id === p.id ? { ...x, ordem: Number(e.target.value) } : x,
+                                      ),
+                                    )
+                                  }
+                                />
+                              </div>
+                              <div className="ml-auto flex gap-2">
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => savePerg(p)}
+                                  disabled={savingId === p.id}
+                                >
+                                  {savingId === p.id ? (
+                                    <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" />
+                                  ) : (
+                                    <Save className="h-3.5 w-3.5 mr-1" />
+                                  )}{" "}
+                                  Salvar
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  className="text-destructive"
+                                  disabled={trava}
+                                  aria-label="Remover pergunta"
+                                  onClick={() =>
+                                    setConfirmDel({ kind: "perg", id: p.id, nome: p.codigo })
+                                  }
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </Button>
+                              </div>
+                            </div>
+
+                            {p.escala === "custom" && (
+                              <div className="mt-2 rounded-md bg-secondary/40 p-3 space-y-2">
+                                <div className="flex items-center justify-between">
+                                  <div className="text-xs font-medium">
+                                    Opções personalizadas (valor 1 a 5)
+                                  </div>
+                                  {pOpcs.length === 0 && (
+                                    <Button
+                                      size="sm"
+                                      variant="outline"
+                                      disabled={trava}
+                                      onClick={() => addOpcsForCustom(p.id)}
+                                    >
+                                      <Plus className="h-3.5 w-3.5 mr-1" /> Criar 5 opções
+                                    </Button>
+                                  )}
+                                </div>
+                                {pOpcs.map((o) => (
+                                  <div key={o.id} className="flex items-center gap-2">
+                                    <Input
+                                      type="number"
+                                      min={1}
+                                      max={5}
+                                      className="h-8 w-16"
+                                      value={o.valor}
+                                      disabled={trava}
+                                      onChange={(e) =>
+                                        setOpcs(
+                                          opcs.map((x) =>
+                                            x.id === o.id
+                                              ? { ...x, valor: Number(e.target.value) }
+                                              : x,
+                                          ),
+                                        )
+                                      }
+                                    />
+                                    <Input
+                                      className="h-8 flex-1"
+                                      value={o.rotulo}
+                                      disabled={trava}
+                                      onChange={(e) =>
+                                        setOpcs(
+                                          opcs.map((x) =>
+                                            x.id === o.id ? { ...x, rotulo: e.target.value } : x,
+                                          ),
+                                        )
+                                      }
+                                    />
+                                    <Button
+                                      size="sm"
+                                      variant="outline"
+                                      disabled={trava}
+                                      aria-label="Salvar opção"
+                                      onClick={() => saveOpc(o)}
+                                    >
+                                      <Save className="h-3.5 w-3.5" />
+                                    </Button>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                      <div className="pt-2">
                         <Button
                           size="sm"
                           variant="outline"
-                          onClick={() => saveDim(d)}
-                          disabled={savingId === d.id}
-                        >
-                          {savingId === d.id ? (
-                            <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" />
-                          ) : (
-                            <Save className="h-3.5 w-3.5 mr-1" />
-                          )}{" "}
-                          Salvar
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          className="text-destructive"
                           disabled={trava}
-                          aria-label="Remover dimensão"
-                          onClick={() => setConfirmDel({ kind: "dim", id: d.id, nome: d.titulo })}
+                          onClick={() => addPerg(d.id)}
                         >
-                          <Trash2 className="h-3.5 w-3.5" />
+                          <Plus className="h-4 w-4 mr-1" /> Adicionar pergunta
                         </Button>
                       </div>
-                    </div>
-                  </div>
-                </CardHeader>
-                {open && (
-                  <CardContent className="pt-4 space-y-3">
-                    {trava && (
-                      <p className="rounded-md border bg-secondary/40 px-3 py-2 text-sm">
-                        {uso
-                          ? MSG_QUESTIONARIO_TRAVADO
-                          : "Conferindo se há respostas. Edição travada até a confirmação."}
-                      </p>
-                    )}
-                    {dimPergs.length === 0 && (
-                      <p className="text-sm text-muted-foreground italic">
-                        Sem perguntas nesta dimensão.
-                      </p>
-                    )}
-                    {dimPergs.map((p) => {
-                      const pOpcs = opcs
-                        .filter((o) => o.pergunta_id === p.id)
-                        .sort((a, b) => b.valor - a.valor);
-                      return (
-                        <div key={p.id} className="rounded-lg border p-3 space-y-2 bg-card">
-                          <div className="flex items-start gap-2 flex-wrap">
-                            <Badge variant="outline" className="font-mono text-xs mt-2">
-                              {p.codigo}
-                            </Badge>
-                            <Textarea
-                              value={p.texto}
-                              disabled={trava}
-                              onChange={(e) =>
-                                setPergs(
-                                  pergs.map((x) =>
-                                    x.id === p.id ? { ...x, texto: e.target.value } : x,
-                                  ),
-                                )
-                              }
-                              rows={2}
-                              className="flex-1 min-w-[240px]"
-                            />
-                          </div>
-                          <div className="flex flex-wrap items-end gap-3 text-xs">
-                            <div>
-                              <Label className="text-xs">Código</Label>
-                              <Input
-                                className="h-8 w-24 font-mono"
-                                value={p.codigo}
-                                disabled={trava}
-                                onChange={(e) =>
-                                  setPergs(
-                                    pergs.map((x) =>
-                                      x.id === p.id ? { ...x, codigo: e.target.value } : x,
-                                    ),
-                                  )
-                                }
-                              />
-                            </div>
-                            <div>
-                              <Label className="text-xs">Escala</Label>
-                              <Select
-                                value={p.escala}
-                                disabled={trava}
-                                onValueChange={(v) =>
-                                  setPergs(
-                                    pergs.map((x) =>
-                                      x.id === p.id ? { ...x, escala: v as Perg["escala"] } : x,
-                                    ),
-                                  )
-                                }
-                              >
-                                <SelectTrigger className="h-8 w-36">
-                                  <SelectValue />
-                                </SelectTrigger>
-                                <SelectContent>
-                                  <SelectItem value="freq">Frequência (padrão)</SelectItem>
-                                  <SelectItem value="grau">Grau (padrão)</SelectItem>
-                                  <SelectItem value="custom">Personalizada</SelectItem>
-                                </SelectContent>
-                              </Select>
-                            </div>
-                            <div className="flex items-center gap-2">
-                              <Label className="text-xs">Inverter (alto = bom)</Label>
-                              <Switch
-                                checked={p.reverse}
-                                disabled={trava}
-                                onCheckedChange={(v) =>
-                                  setPergs(
-                                    pergs.map((x) => (x.id === p.id ? { ...x, reverse: v } : x)),
-                                  )
-                                }
-                              />
-                            </div>
-                            <div className="flex items-center gap-2">
-                              <Label className="text-xs">Ativa</Label>
-                              <Switch
-                                checked={p.ativo}
-                                onCheckedChange={(v) =>
-                                  setPergs(
-                                    pergs.map((x) => (x.id === p.id ? { ...x, ativo: v } : x)),
-                                  )
-                                }
-                              />
-                            </div>
-                            <div>
-                              <Label className="text-xs">Ordem</Label>
-                              <Input
-                                type="number"
-                                className="h-8 w-16"
-                                value={p.ordem}
-                                onChange={(e) =>
-                                  setPergs(
-                                    pergs.map((x) =>
-                                      x.id === p.id ? { ...x, ordem: Number(e.target.value) } : x,
-                                    ),
-                                  )
-                                }
-                              />
-                            </div>
-                            <div className="ml-auto flex gap-2">
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                onClick={() => savePerg(p)}
-                                disabled={savingId === p.id}
-                              >
-                                {savingId === p.id ? (
-                                  <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" />
-                                ) : (
-                                  <Save className="h-3.5 w-3.5 mr-1" />
-                                )}{" "}
-                                Salvar
-                              </Button>
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                className="text-destructive"
-                                disabled={trava}
-                                aria-label="Remover pergunta"
-                                onClick={() =>
-                                  setConfirmDel({ kind: "perg", id: p.id, nome: p.codigo })
-                                }
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </Button>
-                            </div>
-                          </div>
-
-                          {p.escala === "custom" && (
-                            <div className="mt-2 rounded-md bg-secondary/40 p-3 space-y-2">
-                              <div className="flex items-center justify-between">
-                                <div className="text-xs font-medium">
-                                  Opções personalizadas (valor 1 a 5)
-                                </div>
-                                {pOpcs.length === 0 && (
-                                  <Button
-                                    size="sm"
-                                    variant="outline"
-                                    disabled={trava}
-                                    onClick={() => addOpcsForCustom(p.id)}
-                                  >
-                                    <Plus className="h-3.5 w-3.5 mr-1" /> Criar 5 opções
-                                  </Button>
-                                )}
-                              </div>
-                              {pOpcs.map((o) => (
-                                <div key={o.id} className="flex items-center gap-2">
-                                  <Input
-                                    type="number"
-                                    min={1}
-                                    max={5}
-                                    className="h-8 w-16"
-                                    value={o.valor}
-                                    disabled={trava}
-                                    onChange={(e) =>
-                                      setOpcs(
-                                        opcs.map((x) =>
-                                          x.id === o.id
-                                            ? { ...x, valor: Number(e.target.value) }
-                                            : x,
-                                        ),
-                                      )
-                                    }
-                                  />
-                                  <Input
-                                    className="h-8 flex-1"
-                                    value={o.rotulo}
-                                    disabled={trava}
-                                    onChange={(e) =>
-                                      setOpcs(
-                                        opcs.map((x) =>
-                                          x.id === o.id ? { ...x, rotulo: e.target.value } : x,
-                                        ),
-                                      )
-                                    }
-                                  />
-                                  <Button
-                                    size="sm"
-                                    variant="outline"
-                                    disabled={trava}
-                                    aria-label="Salvar opção"
-                                    onClick={() => saveOpc(o)}
-                                  >
-                                    <Save className="h-3.5 w-3.5" />
-                                  </Button>
-                                </div>
-                              ))}
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })}
-                    <div className="pt-2">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={trava}
-                        onClick={() => addPerg(d.id)}
-                      >
-                        <Plus className="h-4 w-4 mr-1" /> Adicionar pergunta
-                      </Button>
-                    </div>
-                  </CardContent>
-                )}
-              </Card>
-            );
-          })}
+                    </CardContent>
+                  )}
+                </Card>
+              );
+            })}
         </section>
       ))}
 
