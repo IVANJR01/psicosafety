@@ -1,4 +1,6 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
+import { supabase } from "@/integrations/supabase/client";
 import {
   ArrowRight,
   BarChart3,
@@ -24,6 +26,7 @@ import {
 } from "@/components/ui/accordion";
 import { MTE_MAPA } from "@/lib/exports/aep-data";
 import { classifyRisco, type Nivel } from "@/lib/risco-matriz";
+import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -102,26 +105,6 @@ const exigencias = [
   },
 ];
 
-const passos = [
-  {
-    icon: ClipboardList,
-    titulo: "Cadastre a empresa",
-    texto: "Setores (GES) e funções avaliados.",
-  },
-  {
-    icon: UserCheck,
-    titulo: "Envie o questionário",
-    texto: "Link único por campanha, em qualquer aparelho.",
-  },
-  { icon: BarChart3, titulo: "Acompanhe os resultados", texto: "Por empresa, setor e função." },
-  {
-    icon: ListChecks,
-    titulo: "Revise a classificação",
-    texto: "Matriz P × S e inventário de perigos.",
-  },
-  { icon: FileBarChart2, titulo: "Emita o relatório", texto: "AEP em PDF com plano de ação." },
-];
-
 const recursos = [
   {
     icon: ClipboardList,
@@ -181,33 +164,7 @@ const publicos = [
   },
 ];
 
-const planos = [
-  {
-    nome: "Mensal",
-    desc: "Para começar.",
-    preco: "R$ 0,99",
-    capacidade: ["Até 300 avaliações por mês", "R$ 297,00 por mês"],
-    cta: "Começar",
-    destaque: false,
-  },
-  {
-    nome: "Semestral",
-    desc: "Previsibilidade por seis meses.",
-    preco: "R$ 0,79",
-    capacidade: ["Até 3.000 avaliações no semestre", "R$ 2.370,00 à vista ou 6× de R$ 395,00"],
-    cta: "Assinar semestral",
-    destaque: false,
-  },
-  {
-    nome: "Anual",
-    desc: "Menor custo por avaliação.",
-    preco: "R$ 0,59",
-    capacidade: ["Até 12.000 avaliações no ano", "R$ 7.080,00 à vista ou 12× de R$ 590,00"],
-    cta: "Assinar anual",
-    destaque: true,
-  },
-];
-const incluidoEmTodos = ["Várias empresas", "Plano de ação", "Relatório AEP em PDF"];
+const incluidoEmTodos = ["Relatório AEP em PDF", "Plano de ação", "Canal de denúncia"];
 
 const faqs = [
   {
@@ -244,85 +201,217 @@ const faqs = [
   },
 ];
 
-function Secao({
-  id,
-  titulo,
-  subtitulo,
-  children,
-  tom = "claro",
-}: {
-  id?: string;
-  titulo: string;
-  subtitulo?: string;
-  children: React.ReactNode;
-  tom?: "claro" | "suave";
-}) {
+type PlanoPublico = {
+  id: string;
+  nome: string;
+  preco_mensal: number;
+  max_empresas: number;
+  max_avaliacoes: number;
+  destaque: boolean | null;
+};
+
+const brl = (v: number) =>
+  Number(v).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+/** Planos vêm do banco (mesma tabela da tela de assinatura), nunca escritos aqui. */
+function usePlanosPublicos() {
+  const [planos, setPlanos] = useState<PlanoPublico[] | null>(null);
+  const [erro, setErro] = useState(false);
+  useEffect(() => {
+    let vivo = true;
+    supabase
+      .from("plans")
+      .select("id, nome, preco_mensal, max_empresas, max_avaliacoes, destaque")
+      .eq("ativo", true)
+      .order("preco_mensal", { ascending: true })
+      .then(({ data, error }) => {
+        if (!vivo) return;
+        if (error) setErro(true);
+        else setPlanos((data ?? []) as unknown as PlanoPublico[]);
+      });
+    return () => {
+      vivo = false;
+    };
+  }, []);
+  return { planos, erro };
+}
+
+const NIVEIS: Nivel[] = [1, 2, 3, 4, 5];
+
+/** A matriz 5 × 5 do produto. As cores vêm de classifyRisco, a função do sistema. */
+function MatrizViva() {
+  const [foco, setFoco] = useState<{ p: Nivel; s: Nivel } | null>({ p: 4, s: 4 });
+  const atual = foco ? classifyRisco(foco.p, foco.s) : null;
   return (
-    <section
-      id={id}
-      className={`scroll-mt-20 border-t py-16 md:py-20 ${tom === "suave" ? "bg-muted/50" : "bg-background"}`}
-    >
-      <div className="container mx-auto px-5 sm:px-6">
-        <div className="max-w-2xl">
-          <h2 className="text-2xl md:text-3xl font-semibold tracking-tight">{titulo}</h2>
-          {subtitulo && <p className="mt-3 text-muted-foreground">{subtitulo}</p>}
+    <div className="w-full max-w-[460px]">
+      <div className="flex gap-3">
+        <div className="flex flex-col justify-between py-1 text-[11px] text-white/50 tabular-nums">
+          {[...NIVEIS].reverse().map((n) => (
+            <span key={n} className="h-full flex items-center">
+              {n}
+            </span>
+          ))}
         </div>
-        <div className="mt-8 md:mt-10">{children}</div>
+        <div
+          className="grid grid-cols-5 gap-1.5 sm:gap-2 flex-1"
+          role="grid"
+          aria-label="Matriz de probabilidade por severidade"
+        >
+          {[...NIVEIS].reverse().map((p) =>
+            NIVEIS.map((sv) => {
+              const r = classifyRisco(p, sv);
+              const ativo = foco?.p === p && foco?.s === sv;
+              const atraso = (p + sv) * 55;
+              return (
+                <button
+                  key={`${p}-${sv}`}
+                  type="button"
+                  onMouseEnter={() => setFoco({ p, s: sv })}
+                  onFocus={() => setFoco({ p, s: sv })}
+                  aria-label={`Probabilidade ${p}, severidade ${sv}: ${r.label}`}
+                  style={{ animationDelay: `${atraso}ms` }}
+                  className={cn(
+                    "lp-cell aspect-square rounded-md text-xs sm:text-sm font-semibold tabular-nums grid place-items-center",
+                    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-[#0e1b3d]",
+                    r.cls,
+                    ativo ? "ring-2 ring-white ring-offset-2 ring-offset-[#0e1b3d]" : "opacity-90",
+                  )}
+                >
+                  {r.nivel}
+                </button>
+              );
+            }),
+          )}
+        </div>
       </div>
-    </section>
+      <div className="mt-2 ml-6 grid grid-cols-5 text-center text-[11px] text-white/50 tabular-nums">
+        {NIVEIS.map((n) => (
+          <span key={n}>{n}</span>
+        ))}
+      </div>
+      <p className="mt-2 ml-6 text-xs text-white/60">
+        Horizontal: severidade. Vertical: probabilidade. Passe o mouse ou toque numa célula.
+      </p>
+      <div
+        className="mt-5 rounded-lg border border-white/15 bg-white/5 px-4 py-3 text-sm"
+        aria-live="polite"
+      >
+        {atual && foco ? (
+          <>
+            P {foco.p} × S {foco.s} = <strong className="tabular-nums">{atual.nivel}</strong>
+            <span className="text-white/60"> · nível </span>
+            <strong>{atual.label}</strong>
+          </>
+        ) : null}
+      </div>
+    </div>
   );
 }
 
 function Home() {
+  const navigate = useNavigate();
+  const { planos, erro } = usePlanosPublicos();
+
+  const assinar = (nome: string) => {
+    try {
+      sessionStorage.setItem("pendingPlan", nome);
+    } catch {
+      // Sem sessionStorage (modo privado restrito): segue sem pré-selecionar o plano.
+    }
+    navigate({ to: "/admin/assinar" });
+  };
+
   return (
     <div className="bg-background">
-      {/* ABERTURA */}
-      <section className="bg-background py-14 md:py-20">
-        <div className="container mx-auto px-5 sm:px-6 grid gap-12 lg:grid-cols-[1.05fr_1fr] lg:items-center">
+      {/* ABERTURA: a matriz de risco é o objeto principal */}
+      <section className="lp-ink relative overflow-hidden">
+        <div className="container mx-auto px-5 sm:px-6 py-16 md:py-24 grid gap-14 lg:grid-cols-[1.1fr_1fr] lg:items-center">
           <div>
-            <p className="text-sm font-medium text-primary">
-              NR-01 · Guia MTE de Fatores de Riscos Psicossociais
+            <p className="text-sm text-white/70">
+              NR-01 e Guia MTE de Fatores de Riscos Psicossociais
             </p>
-            <h1 className="mt-4 text-3xl sm:text-4xl md:text-5xl font-semibold tracking-tight leading-[1.1]">
-              Avaliação de riscos psicossociais para o PGR, do questionário ao relatório.
+            <h1 className="lp-display mt-5 text-[2.6rem] leading-[1.02] sm:text-6xl lg:text-[4.4rem] font-extrabold">
+              Cada risco psicossocial com nota, nível e plano de ação.
             </h1>
-            <p className="mt-5 text-lg text-muted-foreground max-w-xl">
-              Coleta por setor e função, inventário de perigos conforme o Guia MTE, matriz de
-              probabilidade × severidade e plano de ação — registrados e rastreáveis para compor o
-              GRO/PGR da empresa.
+            <p className="mt-6 text-lg text-white/75 max-w-xl leading-relaxed">
+              Aplique o questionário por setor e função, veja os perigos classificados na matriz
+              probabilidade × severidade e entregue o relatório AEP em PDF para o PGR.
             </p>
-            <div className="mt-8 flex flex-col sm:flex-row gap-3">
-              <Button asChild size="lg" className="h-11 px-6">
+            <div className="mt-9 flex flex-col sm:flex-row gap-3">
+              <Button
+                asChild
+                size="lg"
+                className="h-12 px-7 text-base bg-white text-[#0e1b3d] hover:bg-white/90"
+              >
+                <a href="#planos">Ver planos e preços</a>
+              </Button>
+              <Button
+                asChild
+                size="lg"
+                variant="outline"
+                className="h-12 px-7 text-base bg-transparent text-white border-white/30 hover:bg-white/10 hover:text-white"
+              >
                 <a href={WHATS_DEMO} target="_blank" rel="noopener noreferrer">
-                  Solicitar demonstração <ArrowRight className="h-4 w-4" />
+                  Pedir demonstração
                 </a>
               </Button>
-              <Button asChild size="lg" variant="outline" className="h-11 px-6">
-                <Link to="/como-funciona">Ver como funciona</Link>
-              </Button>
             </div>
-            <ul className="mt-8 grid gap-2 text-sm text-muted-foreground">
-              {[
-                "Questionário com link único por campanha",
-                "Resultados por empresa, setor (GES) e função",
-                "Relatório AEP em PDF, com plano de ação",
-              ].map((t) => (
-                <li key={t} className="flex items-center gap-2">
-                  <Check className="h-4 w-4 text-success shrink-0" />
-                  {t}
+            <p className="mt-6 text-sm text-white/55">
+              Pagamento por cartão ou Pix. Cancele quando quiser.
+            </p>
+          </div>
+          <div className="flex lg:justify-end">
+            <MatrizViva />
+          </div>
+        </div>
+      </section>
+
+      {/* O QUE A NR-01 EXIGE (sequência real: etapas do gerenciamento) */}
+      <section className="border-b">
+        <div className="container mx-auto px-5 sm:px-6 py-16 md:py-20">
+          <h2 className="lp-display text-3xl md:text-4xl font-bold max-w-2xl">
+            O que a NR-01 pede, e onde a plataforma faz isso por você
+          </h2>
+          <ol className="mt-10 grid gap-8 sm:grid-cols-2 lg:grid-cols-4">
+            {exigencias.map((e, i) => (
+              <li key={e.titulo} className="border-t-2 border-foreground pt-5">
+                <span className="lp-display text-4xl font-bold text-primary tabular-nums">
+                  {i + 1}
+                </span>
+                <h3 className="mt-3 font-semibold text-lg">{e.titulo}</h3>
+                <p className="mt-2 text-sm text-muted-foreground leading-relaxed">{e.texto}</p>
+              </li>
+            ))}
+          </ol>
+        </div>
+      </section>
+
+      {/* O QUE ENTREGA + exemplo de inventário */}
+      <section id="recursos" className="scroll-mt-20 bg-muted/40 border-b">
+        <div className="container mx-auto px-5 sm:px-6 py-16 md:py-20 grid gap-12 lg:grid-cols-[1fr_1.1fr] lg:items-start">
+          <div>
+            <h2 className="lp-display text-3xl md:text-4xl font-bold">
+              Do link do questionário ao relatório assinado
+            </h2>
+            <ul className="mt-8 divide-y border-y">
+              {recursos.map((r) => (
+                <li key={r.titulo} className="flex gap-4 py-4">
+                  <r.icon className="h-5 w-5 text-primary shrink-0 mt-0.5" />
+                  <div>
+                    <h3 className="font-semibold">{r.titulo}</h3>
+                    <p className="mt-0.5 text-sm text-muted-foreground">{r.texto}</p>
+                  </div>
                 </li>
               ))}
             </ul>
           </div>
-
-          {/* Exemplo de inventário — ilustrativo, com níveis da função real */}
-          <div className="rounded-xl border bg-card shadow-[var(--shadow-elegant)]">
+          <div className="rounded-2xl border bg-card shadow-[0_24px_60px_-24px_rgba(14,27,61,0.35)] lg:sticky lg:top-24">
             <div className="flex items-center justify-between px-5 py-4 border-b">
               <div>
                 <div className="text-sm font-semibold">Inventário de perigos</div>
-                <div className="text-xs text-muted-foreground">GES 01 · Produção</div>
+                <div className="text-xs text-muted-foreground">Setor de produção, exemplo</div>
               </div>
-              <span className="text-xs text-muted-foreground">Exemplo ilustrativo</span>
+              <FileText className="h-4 w-4 text-muted-foreground" />
             </div>
             <table className="w-full text-sm">
               <thead>
@@ -354,218 +443,223 @@ function Home() {
               </tbody>
             </table>
             <div className="px-5 py-3 border-t text-xs text-muted-foreground">
-              Exemplo ilustrativo de matriz 5 × 5 após avaliação ocupacional (P × S definidos em campo).
+              Exemplo ilustrativo. No sistema, P vem das respostas e S da natureza do perigo.
             </div>
           </div>
         </div>
       </section>
 
-      {/* O QUE A NR-01 EXIGE */}
-      <Secao
-        titulo="O que a NR-01 exige, etapa por etapa"
-        subtitulo="Desde a atualização da NR-01, os fatores de riscos psicossociais entram no gerenciamento de riscos ocupacionais. A plataforma cobre cada etapa."
-        tom="suave"
-      >
-        <ol className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {exigencias.map((e, i) => (
-            <li
-              key={e.titulo}
-              className="rounded-xl border bg-card p-5 flex gap-4 lg:flex-col lg:gap-3"
-            >
-              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-md bg-accent text-accent-foreground">
-                <e.icon className="h-4 w-4" />
-              </span>
-              <div>
-                <h3 className="font-semibold">
-                  <span className="text-muted-foreground font-medium">{i + 1}.</span> {e.titulo}
-                </h3>
-                <p className="mt-1 text-sm text-muted-foreground">{e.texto}</p>
-              </div>
-            </li>
-          ))}
-        </ol>
-      </Secao>
-
-      {/* COMO FUNCIONA */}
-      <Secao titulo="Como funciona" subtitulo="Cinco passos, do cadastro da empresa ao relatório.">
-        <ol className="overflow-hidden rounded-xl border bg-card divide-y sm:divide-y-0 sm:divide-x sm:flex">
-          {passos.map((p, i) => (
-            <li key={p.titulo} className="flex gap-4 p-4 sm:flex-1 sm:flex-col sm:gap-3 sm:p-5">
-              <div className="flex items-center gap-2 text-primary shrink-0">
-                <p.icon className="h-4 w-4" />
-                <span className="text-xs font-semibold tabular-nums">
-                  {String(i + 1).padStart(2, "0")}
-                </span>
-              </div>
-              <div>
-                <h3 className="text-sm font-semibold">{p.titulo}</h3>
-                <p className="mt-1 text-sm text-muted-foreground">{p.texto}</p>
-              </div>
-            </li>
-          ))}
-        </ol>
-        <div className="mt-6">
-          <Link
-            to="/como-funciona"
-            className="inline-flex items-center gap-1.5 text-sm font-medium text-primary hover:underline"
-          >
-            Ver o passo a passo completo <ArrowRight className="h-4 w-4" />
-          </Link>
-        </div>
-      </Secao>
-
-      {/* RECURSOS */}
-      <Secao id="recursos" titulo="O que a plataforma entrega" tom="suave">
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {recursos.map((r) => (
-            <div key={r.titulo} className="rounded-xl border bg-card p-5 flex gap-4">
-              <r.icon className="h-5 w-5 text-primary shrink-0 mt-0.5" />
-              <div>
-                <h3 className="font-semibold">{r.titulo}</h3>
-                <p className="mt-1 text-sm text-muted-foreground">{r.texto}</p>
-              </div>
-            </div>
-          ))}
-        </div>
-      </Secao>
-
-      {/* PERIGOS DO GUIA MTE */}
-      <Secao
-        id="fatores"
-        titulo={`Os ${MTE_MAPA.length} perigos do Guia MTE`}
-        subtitulo="A lista do Guia de Fatores de Riscos Psicossociais do MTE, com a redação original — a mesma usada no inventário do relatório."
-      >
-        <ol className="grid gap-x-8 sm:grid-cols-2 lg:grid-cols-3 border-t">
-          {MTE_MAPA.map((f, i) => (
-            <li key={f.perigo} className="flex gap-3 py-3 border-b text-sm">
-              <span className="w-6 shrink-0 tabular-nums text-muted-foreground">{i + 1}.</span>
-              <span>{f.perigo}</span>
-            </li>
-          ))}
-        </ol>
-        <div className="mt-6">
-          <Link
-            to="/fatores-de-risco"
-            className="inline-flex items-center gap-1.5 text-sm font-medium text-primary hover:underline"
-          >
-            Entenda cada fator <ArrowRight className="h-4 w-4" />
-          </Link>
-        </div>
-      </Secao>
-
       {/* PARA QUEM */}
-      <Secao titulo="Para quem é" tom="suave">
-        <div className="grid gap-4 md:grid-cols-2">
-          {publicos.map((p) => (
-            <div key={p.titulo} className="rounded-xl border bg-card p-6 flex flex-col">
-              <p.icon className="h-5 w-5 text-primary" />
-              <h3 className="mt-3 text-lg font-semibold">{p.titulo}</h3>
-              <p className="mt-1 text-sm text-muted-foreground">{p.texto}</p>
-              <ul className="mt-5 space-y-2 text-sm flex-1">
-                {p.itens.map((t) => (
-                  <li key={t} className="flex items-start gap-2">
-                    <Check className="h-4 w-4 text-success mt-0.5 shrink-0" />
-                    {t}
-                  </li>
-                ))}
-              </ul>
-              <a
-                href="#planos"
-                className="mt-6 inline-flex items-center gap-1.5 text-sm font-medium text-primary hover:underline"
-              >
-                Ver planos <ArrowRight className="h-4 w-4" />
-              </a>
-            </div>
-          ))}
-        </div>
-      </Secao>
-
-      {/* PLANOS */}
-      <Secao
-        id="planos"
-        titulo="Planos"
-        subtitulo="Preço por avaliação respondida. Sem fidelidade."
-      >
-        <div className="grid gap-4 md:grid-cols-3">
-          {planos.map((pl) => (
-            <div
-              key={pl.nome}
-              className={`rounded-xl bg-card p-6 flex flex-col ${pl.destaque ? "border-2 border-primary" : "border"}`}
-            >
-              <div className="flex items-center justify-between">
-                <h3 className="font-semibold">{pl.nome}</h3>
-                {pl.destaque && (
-                  <span className="rounded bg-accent px-2 py-0.5 text-[11px] font-medium text-accent-foreground">
-                    Menor custo
-                  </span>
-                )}
+      <section className="border-b">
+        <div className="container mx-auto px-5 sm:px-6 py-16 md:py-20">
+          <h2 className="lp-display text-3xl md:text-4xl font-bold">Para quem é</h2>
+          <div className="mt-10 grid gap-10 md:grid-cols-2">
+            {publicos.map((p) => (
+              <div key={p.titulo}>
+                <p.icon className="h-6 w-6 text-primary" />
+                <h3 className="mt-3 text-xl font-semibold">{p.titulo}</h3>
+                <p className="mt-1 text-muted-foreground">{p.texto}</p>
+                <ul className="mt-5 space-y-2.5 text-sm">
+                  {p.itens.map((t) => (
+                    <li key={t} className="flex items-start gap-2">
+                      <Check className="h-4 w-4 text-success mt-0.5 shrink-0" />
+                      {t}
+                    </li>
+                  ))}
+                </ul>
               </div>
-              <p className="mt-1 text-sm text-muted-foreground">{pl.desc}</p>
-              <div className="mt-5 flex items-baseline gap-1">
-                <span className="text-3xl font-semibold tracking-tight">{pl.preco}</span>
-                <span className="text-sm text-muted-foreground">/avaliação</span>
-              </div>
-              <ul className="mt-5 space-y-2 text-sm flex-1">
-                {pl.capacidade.map((c) => (
-                  <li key={c} className="flex items-start gap-2">
-                    <Check className="h-4 w-4 text-success mt-0.5 shrink-0" />
-                    {c}
-                  </li>
-                ))}
-              </ul>
-              <Button asChild variant={pl.destaque ? "default" : "outline"} className="mt-6 w-full">
-                <Link to="/admin/assinar">{pl.cta}</Link>
-              </Button>
-            </div>
-          ))}
+            ))}
+          </div>
         </div>
-        <p className="mt-5 text-sm text-muted-foreground">
-          Incluído em todos: {incluidoEmTodos.join(" · ")}. Precisa de outro formato?{" "}
-          <Link to="/contato" className="font-medium text-primary hover:underline">
-            Fale com a equipe
-          </Link>
-          .
-        </p>
-      </Secao>
+      </section>
 
-      {/* FAQ */}
-      <Secao titulo="Perguntas frequentes" tom="suave">
-        <Accordion type="single" collapsible className="max-w-3xl rounded-xl border bg-card px-5">
-          {faqs.map((f, i) => (
-            <AccordionItem
-              key={f.q}
-              value={`faq-${i}`}
-              className={i === faqs.length - 1 ? "border-b-0" : ""}
-            >
-              <AccordionTrigger className="text-left font-medium">{f.q}</AccordionTrigger>
-              <AccordionContent className="text-muted-foreground">{f.a}</AccordionContent>
-            </AccordionItem>
-          ))}
-        </Accordion>
-      </Secao>
-
-      {/* FECHAMENTO */}
-      <section className="border-t py-16 md:py-20" style={{ background: "var(--gradient-hero)" }}>
-        <div className="container mx-auto px-5 sm:px-6 flex flex-col md:flex-row md:items-center md:justify-between gap-8">
-          <div className="max-w-xl">
-            <h2 className="text-2xl md:text-3xl font-semibold tracking-tight text-white">
-              Comece a avaliação psicossocial da sua empresa.
+      {/* PLANOS (do banco) */}
+      <section id="planos" className="scroll-mt-20 lp-ink">
+        <div className="container mx-auto px-5 sm:px-6 py-16 md:py-24">
+          <div className="max-w-2xl">
+            <h2 className="lp-display text-4xl md:text-5xl font-extrabold">
+              Escolha o tamanho da sua operação
             </h2>
-            <p className="mt-3 text-white/70">
-              Mostramos a plataforma com um exemplo do seu setor e tiramos as dúvidas sobre a NR-01.
+            <p className="mt-4 text-white/70 text-lg">
+              Mensal, sem fidelidade. Todos os planos têm relatório AEP, plano de ação e canal de
+              denúncia.
             </p>
           </div>
-          <div className="flex flex-col sm:flex-row gap-3 shrink-0">
-            <Button asChild size="lg" variant="secondary" className="h-11 px-6">
-              <a href={WHATS_DEMO} target="_blank" rel="noopener noreferrer">
-                Solicitar demonstração
+
+          {erro && (
+            <p className="mt-10 rounded-lg border border-white/20 px-4 py-3 text-white/80">
+              Não foi possível carregar os planos agora. Atualize a página ou{" "}
+              <a
+                href={WHATS_ESPECIALISTA}
+                className="underline"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                fale com a equipe
               </a>
+              .
+            </p>
+          )}
+
+          <div className="mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-4 lg:items-stretch">
+            {planos === null && !erro
+              ? Array.from({ length: 4 }).map((_, i) => (
+                  <div key={i} className="h-[360px] rounded-2xl bg-white/5 animate-pulse" />
+                ))
+              : (planos ?? []).map((pl) => {
+                  const destaque = !!pl.destaque;
+                  return (
+                    <div
+                      key={pl.id}
+                      className={cn(
+                        "relative flex flex-col rounded-2xl p-6",
+                        destaque
+                          ? "bg-white text-[#0e1b3d] shadow-[0_30px_80px_-20px_rgba(0,0,0,0.6)] lg:-my-4 lg:py-10"
+                          : "border border-white/15 bg-white/[0.03]",
+                      )}
+                    >
+                      {destaque && (
+                        <span className="absolute -top-3 left-6 rounded-full bg-primary px-3 py-1 text-xs font-semibold text-primary-foreground">
+                          Mais escolhido
+                        </span>
+                      )}
+                      <h3 className="lp-display text-2xl font-bold">{pl.nome}</h3>
+                      <div className="mt-5 flex items-baseline gap-1.5">
+                        <span
+                          className={cn(
+                            "text-sm",
+                            destaque ? "text-[#0e1b3d]/60" : "text-white/60",
+                          )}
+                        >
+                          R$
+                        </span>
+                        <span className="lp-display text-5xl font-extrabold tabular-nums">
+                          {brl(pl.preco_mensal)}
+                        </span>
+                        <span
+                          className={cn(
+                            "text-sm",
+                            destaque ? "text-[#0e1b3d]/60" : "text-white/60",
+                          )}
+                        >
+                          /mês
+                        </span>
+                      </div>
+                      <ul className="mt-6 space-y-2.5 text-sm flex-1">
+                        <li className="flex gap-2">
+                          <Building2 className="h-4 w-4 mt-0.5 shrink-0" />
+                          {pl.max_empresas === 1
+                            ? "1 empresa"
+                            : `Até ${pl.max_empresas.toLocaleString("pt-BR")} empresas`}
+                        </li>
+                        <li className="flex gap-2">
+                          <ClipboardList className="h-4 w-4 mt-0.5 shrink-0" />
+                          {pl.max_avaliacoes.toLocaleString("pt-BR")} respostas por mês
+                        </li>
+                        {incluidoEmTodos.map((t) => (
+                          <li key={t} className="flex gap-2">
+                            <Check
+                              className={cn(
+                                "h-4 w-4 mt-0.5 shrink-0",
+                                destaque ? "text-success" : "text-emerald-300",
+                              )}
+                            />
+                            {t}
+                          </li>
+                        ))}
+                      </ul>
+                      <Button
+                        size="lg"
+                        onClick={() => assinar(pl.nome)}
+                        className={cn(
+                          "mt-8 h-12 w-full text-base font-semibold",
+                          destaque
+                            ? "bg-primary text-primary-foreground hover:bg-primary/90"
+                            : "bg-white text-[#0e1b3d] hover:bg-white/90",
+                        )}
+                      >
+                        Assinar {pl.nome}
+                      </Button>
+                    </div>
+                  );
+                })}
+          </div>
+          <p className="mt-10 text-sm text-white/60">
+            Cartão de crédito ou Pix Automático, processado pelo Stripe. Precisa de mais empresas?{" "}
+            <a
+              href={WHATS_ESPECIALISTA}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-white underline"
+            >
+              Fale com a equipe
+            </a>
+            .
+          </p>
+        </div>
+      </section>
+
+      {/* PERIGOS DO GUIA MTE */}
+      <section id="fatores" className="scroll-mt-20 border-b">
+        <div className="container mx-auto px-5 sm:px-6 py-16 md:py-20">
+          <h2 className="lp-display text-3xl md:text-4xl font-bold max-w-2xl">
+            Os {MTE_MAPA.length} perigos do Guia MTE, com a redação original
+          </h2>
+          <ol className="mt-8 grid gap-x-8 sm:grid-cols-2 lg:grid-cols-3 border-t">
+            {MTE_MAPA.map((f, i) => (
+              <li key={f.perigo} className="flex gap-3 py-3 border-b text-sm">
+                <span className="w-6 shrink-0 tabular-nums text-muted-foreground">{i + 1}.</span>
+                <span>{f.perigo}</span>
+              </li>
+            ))}
+          </ol>
+          <Link
+            to="/fatores-de-risco"
+            className="mt-6 inline-flex items-center gap-1.5 text-sm font-medium text-primary hover:underline"
+          >
+            Entenda cada fator
+          </Link>
+        </div>
+      </section>
+
+      {/* FAQ */}
+      <section className="bg-muted/40">
+        <div className="container mx-auto px-5 sm:px-6 py-16 md:py-20 grid gap-10 lg:grid-cols-[1fr_2fr]">
+          <h2 className="lp-display text-3xl md:text-4xl font-bold">Perguntas frequentes</h2>
+          <Accordion type="single" collapsible className="rounded-xl border bg-card px-5">
+            {faqs.map((f, i) => (
+              <AccordionItem
+                key={f.q}
+                value={`faq-${i}`}
+                className={i === faqs.length - 1 ? "border-b-0" : ""}
+              >
+                <AccordionTrigger className="text-left font-medium">{f.q}</AccordionTrigger>
+                <AccordionContent className="text-muted-foreground">{f.a}</AccordionContent>
+              </AccordionItem>
+            ))}
+          </Accordion>
+        </div>
+      </section>
+
+      {/* FECHAMENTO */}
+      <section className="lp-ink">
+        <div className="container mx-auto px-5 sm:px-6 py-16 md:py-20 flex flex-col md:flex-row md:items-center md:justify-between gap-8">
+          <h2 className="lp-display text-3xl md:text-5xl font-extrabold max-w-2xl leading-[1.05]">
+            Comece a avaliação psicossocial ainda hoje.
+          </h2>
+          <div className="flex flex-col sm:flex-row gap-3 shrink-0">
+            <Button
+              asChild
+              size="lg"
+              className="h-12 px-7 text-base bg-white text-[#0e1b3d] hover:bg-white/90"
+            >
+              <a href="#planos">Ver planos</a>
             </Button>
             <Button
               asChild
               size="lg"
               variant="outline"
-              className="h-11 px-6 bg-transparent text-white border-white/30 hover:bg-white/10 hover:text-white"
+              className="h-12 px-7 text-base bg-transparent text-white border-white/30 hover:bg-white/10 hover:text-white"
             >
               <a href={WHATS_ESPECIALISTA} target="_blank" rel="noopener noreferrer">
                 Falar com especialista
