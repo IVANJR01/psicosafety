@@ -1,23 +1,7 @@
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
-import {
-  ArrowRight,
-  BarChart3,
-  Building2,
-  Briefcase,
-  Check,
-  ClipboardList,
-  FileBarChart2,
-  FileSearch,
-  FileText,
-  ListChecks,
-  Megaphone,
-  ShieldCheck,
-  UserCheck,
-  AlertTriangle,
-  MessageCircle,
-} from "lucide-react";
+import { Building2, Check, ClipboardList, AlertTriangle, MessageCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Accordion,
@@ -75,130 +59,24 @@ const WHATS_ESPECIALISTA =
 
 // Exemplo da abertura. Os níveis NÃO são escritos à mão: vêm de classifyRisco,
 // a mesma função que classifica os riscos dentro do sistema.
-const exemploInventario: { perigo: string; p: Nivel; s: Nivel }[] = [
-  { perigo: "Excesso de demandas no trabalho (sobrecarga)", p: 4, s: 3 },
-  { perigo: "Baixo controle no trabalho/Falta de autonomia", p: 3, s: 2 },
-  { perigo: "Assédio de qualquer natureza no trabalho", p: 2, s: 5 },
-  { perigo: "Baixa clareza de papel/função", p: 2, s: 2 },
-];
-
-const exigencias = [
-  {
-    icon: FileSearch,
-    titulo: "Identificar os perigos",
-    texto: "Questionário aplicado por setor e função aponta os fatores presentes no trabalho.",
-  },
-  {
-    icon: BarChart3,
-    titulo: "Avaliar os riscos",
-    texto:
-      "Probabilidade e severidade combinadas numa matriz 5 × 5, com nível de risco por perigo.",
-  },
-  {
-    icon: ShieldCheck,
-    titulo: "Definir controles",
-    texto: "Plano de ação com medidas sugeridas, prazos e prioridades para cada perigo.",
-  },
-  {
-    icon: FileText,
-    titulo: "Documentar no PGR",
-    texto: "Relatório AEP em PDF, com inventário e plano de ação, para compor o GRO/PGR.",
-  },
-];
-
-const recursos = [
-  {
-    icon: ClipboardList,
-    titulo: "Questionário digital",
-    texto: "Aplicação por link, com respostas organizadas por empresa, setor e função.",
-  },
-  {
-    icon: BarChart3,
-    titulo: "Matriz de risco",
-    texto:
-      "Probabilidade × severidade calculadas a partir das respostas, com faixas fixas e documentadas.",
-  },
-  {
-    icon: Building2,
-    titulo: "Painel por setor e função",
-    texto: "Onde estão os perigos mais críticos, com filtros por empresa, GES e função.",
-  },
-  {
-    icon: FileText,
-    titulo: "Relatório AEP em PDF",
-    texto: "Inventário de perigos conforme o Guia MTE, classificação e plano de ação.",
-  },
-  {
-    icon: ListChecks,
-    titulo: "Plano de ação",
-    texto: "Medidas sugeridas por perigo, para o responsável técnico revisar e adotar.",
-  },
-  {
-    icon: Megaphone,
-    titulo: "Canal de denúncia",
-    texto: "Registro de assédio e violência no trabalho, com consulta por protocolo.",
-  },
-];
-
-const publicos = [
-  {
-    icon: Briefcase,
-    titulo: "Para consultorias de SST",
-    texto: "Atenda várias empresas clientes com o mesmo método.",
-    itens: [
-      "Várias empresas numa só conta",
-      "Painel e relatório por cliente",
-      "Mesmo critério de classificação em todas",
-      "Plano de ação por empresa",
-    ],
-  },
-  {
-    icon: Building2,
-    titulo: "Para empresas",
-    texto: "Conduza a avaliação psicossocial do seu próprio quadro.",
-    itens: [
-      "Avaliação por setor (GES) e função",
-      "Canal de denúncia para os trabalhadores",
-      "Relatório para o PGR da empresa",
-      "Histórico das avaliações",
-    ],
-  },
-];
-
 const incluidoEmTodos = ["Relatório AEP em PDF", "Plano de ação", "Canal de denúncia"];
 
 const faqs = [
   {
     q: "A plataforma substitui o PGR?",
-    a: "Não. Ela apoia a avaliação, a classificação e a documentação dos riscos psicossociais, e produz o material que compõe o GRO/PGR. O PGR continua sendo da empresa, sob responsabilidade técnica.",
+    a: "Não. Ela faz a avaliação, a classificação e o relatório dos riscos psicossociais que compõem o GRO/PGR. O PGR continua sob responsabilidade técnica da empresa.",
   },
   {
     q: "Preciso ser psicólogo para usar?",
-    a: "Não. A plataforma foi feita para profissionais de SST, RH, consultorias e empresas. Conforme o escopo e a interpretação técnica dos resultados, pode ser recomendável envolver profissionais especializados.",
+    a: "Não. A plataforma foi feita para SST, RH, consultorias e empresas. O responsável técnico revisa e assina o relatório.",
   },
   {
     q: "Como o nível de risco é calculado?",
-    a: "Cada perigo recebe probabilidade (a partir das respostas) e severidade (pela natureza do perigo), de 1 a 5. O produto P × S define o nível numa matriz 5 × 5, com faixas fixas: trivial, tolerável, moderado, substancial e intolerável.",
+    a: "Cada um dos 13 perigos do Guia MTE recebe probabilidade (pelas respostas) e severidade, de 1 a 5. O produto P × S define o nível na matriz 5 × 5.",
   },
   {
-    q: "De onde vem a lista de perigos?",
-    a: "Do Guia de Fatores de Riscos Psicossociais do Ministério do Trabalho e Emprego. São os 13 perigos listados no guia, com a mesma redação, usados no inventário do relatório.",
-  },
-  {
-    q: "O relatório já sai pronto?",
-    a: "Sai estruturado, com inventário, classificação e plano de ação. As medidas são sugestões: o responsável técnico revisa, ajusta e assina.",
-  },
-  {
-    q: "Posso avaliar por setor?",
-    a: "Sim. As avaliações são organizadas por empresa, setor (GES) e função.",
-  },
-  {
-    q: "Serve para consultorias?",
-    a: "Sim. Uma mesma conta gerencia várias empresas, cada uma com seu painel e seus relatórios.",
-  },
-  {
-    q: "Como os dados são protegidos?",
-    a: "O acesso aos resultados exige login, e cada conta enxerga apenas as próprias empresas. O tratamento segue as boas práticas da LGPD.",
+    q: "Posso cancelar quando quiser?",
+    a: "Sim. O plano é mensal, sem fidelidade, pago por cartão ou Pix.",
   },
 ];
 
@@ -426,7 +304,7 @@ function Home() {
     <div className="bg-background">
       {/* ABERTURA: a matriz de risco é o objeto principal */}
       <section className="lp-ink relative overflow-hidden">
-        <div className="container mx-auto px-5 sm:px-6 py-16 md:py-24 grid gap-14 lg:grid-cols-[1.1fr_1fr] lg:items-center">
+        <div className="container mx-auto px-5 sm:px-6 py-12 md:py-24 grid gap-14 lg:grid-cols-[1.1fr_1fr] lg:items-center">
           <div>
             <p className="text-sm text-white/70">
               NR-01 e Guia MTE de Fatores de Riscos Psicossociais
@@ -482,92 +360,9 @@ function Home() {
         </div>
       </section>
 
-      {/* O QUE A NR-01 EXIGE (sequência real: etapas do gerenciamento) */}
-      <section className="border-b">
-        <div className="container mx-auto px-5 sm:px-6 py-16 md:py-20">
-          <h2 className="lp-display text-3xl md:text-4xl font-bold max-w-2xl">
-            O que a NR-01 pede, e onde a plataforma faz isso por você
-          </h2>
-          <ol className="mt-10 grid gap-8 sm:grid-cols-2 lg:grid-cols-4">
-            {exigencias.map((e, i) => (
-              <li key={e.titulo} className="border-t-2 border-foreground pt-5">
-                <span className="lp-display text-4xl font-bold text-primary tabular-nums">
-                  {i + 1}
-                </span>
-                <h3 className="mt-3 font-semibold text-lg">{e.titulo}</h3>
-                <p className="mt-2 text-sm text-muted-foreground leading-relaxed">{e.texto}</p>
-              </li>
-            ))}
-          </ol>
-        </div>
-      </section>
-
-      {/* O QUE ENTREGA + exemplo de inventário */}
-      <section id="recursos" className="scroll-mt-20 bg-muted/40 border-b">
-        <div className="container mx-auto px-5 sm:px-6 py-16 md:py-20 grid gap-12 lg:grid-cols-[1fr_1.1fr] lg:items-start">
-          <div>
-            <h2 className="lp-display text-3xl md:text-4xl font-bold">
-              Do link do questionário ao relatório assinado
-            </h2>
-            <ul className="mt-8 divide-y border-y">
-              {recursos.map((r) => (
-                <li key={r.titulo} className="flex gap-4 py-4">
-                  <r.icon className="h-5 w-5 text-primary shrink-0 mt-0.5" />
-                  <div>
-                    <h3 className="font-semibold">{r.titulo}</h3>
-                    <p className="mt-0.5 text-sm text-muted-foreground">{r.texto}</p>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          </div>
-          <div className="rounded-2xl border bg-card shadow-[0_24px_60px_-24px_rgba(14,27,61,0.35)] lg:sticky lg:top-24">
-            <div className="flex items-center justify-between px-5 py-4 border-b">
-              <div>
-                <div className="text-sm font-semibold">Inventário de perigos</div>
-                <div className="text-xs text-muted-foreground">Setor de produção, exemplo</div>
-              </div>
-              <FileText className="h-4 w-4 text-muted-foreground" />
-            </div>
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="text-left text-xs text-muted-foreground">
-                  <th className="font-medium px-5 py-2.5">Perigo (Guia MTE)</th>
-                  <th className="font-medium px-2 py-2.5 text-center">P</th>
-                  <th className="font-medium px-2 py-2.5 text-center">S</th>
-                  <th className="font-medium px-5 py-2.5 text-right">Nível</th>
-                </tr>
-              </thead>
-              <tbody>
-                {exemploInventario.map((l) => {
-                  const r = classifyRisco(l.p, l.s);
-                  return (
-                    <tr key={l.perigo} className="border-t">
-                      <td className="px-5 py-3 leading-snug">{l.perigo}</td>
-                      <td className="px-2 py-3 text-center tabular-nums">{l.p}</td>
-                      <td className="px-2 py-3 text-center tabular-nums">{l.s}</td>
-                      <td className="px-5 py-3 text-right">
-                        <span
-                          className={`inline-block rounded px-2 py-0.5 text-[11px] font-semibold ${r.soft}`}
-                        >
-                          {r.label}
-                        </span>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-            <div className="px-5 py-3 border-t text-xs text-muted-foreground">
-              Exemplo ilustrativo. No sistema, P vem das respostas e S da natureza do perigo.
-            </div>
-          </div>
-        </div>
-      </section>
-
       {/* O QUE VOCÊ RECEBE: painel e relatório (dados fictícios) */}
       <section className="border-b overflow-hidden">
-        <div className="container mx-auto px-5 sm:px-6 py-16 md:py-20">
+        <div className="container mx-auto px-5 sm:px-6 py-12 md:py-20">
           <div className="max-w-2xl">
             <h2 className="lp-display text-3xl md:text-4xl font-bold">O que você recebe</h2>
             <p className="mt-3 text-muted-foreground text-lg">
@@ -577,7 +372,9 @@ function Home() {
           </div>
           <div className="mt-10 grid gap-6 lg:grid-cols-[1.4fr_1fr] items-start">
             <PainelExemplo />
-            <RelatorioExemplo />
+            <div className="hidden lg:block">
+              <RelatorioExemplo />
+            </div>
           </div>
           <p className="mt-4 text-xs text-muted-foreground">
             Telas ilustrativas, com empresa e números fictícios.
@@ -585,33 +382,9 @@ function Home() {
         </div>
       </section>
 
-      {/* PARA QUEM */}
-      <section className="border-b">
-        <div className="container mx-auto px-5 sm:px-6 py-16 md:py-20">
-          <h2 className="lp-display text-3xl md:text-4xl font-bold">Para quem é</h2>
-          <div className="mt-10 grid gap-10 md:grid-cols-2">
-            {publicos.map((p) => (
-              <div key={p.titulo}>
-                <p.icon className="h-6 w-6 text-primary" />
-                <h3 className="mt-3 text-xl font-semibold">{p.titulo}</h3>
-                <p className="mt-1 text-muted-foreground">{p.texto}</p>
-                <ul className="mt-5 space-y-2.5 text-sm">
-                  {p.itens.map((t) => (
-                    <li key={t} className="flex items-start gap-2">
-                      <Check className="h-4 w-4 text-success mt-0.5 shrink-0" />
-                      {t}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
       {/* PLANOS (do banco) */}
       <section id="planos" className="scroll-mt-20 lp-ink">
-        <div className="container mx-auto px-5 sm:px-6 py-16 md:py-24">
+        <div className="container mx-auto px-5 sm:px-6 py-12 md:py-24">
           <div className="max-w-2xl">
             <h2 className="lp-display text-4xl md:text-5xl font-extrabold">
               Escolha o tamanho da sua operação
@@ -637,10 +410,13 @@ function Home() {
             </p>
           )}
 
-          <div className="mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-4 lg:items-stretch">
+          <div className="mt-10 -mx-5 px-5 pt-4 pb-2 flex gap-4 overflow-x-auto snap-x snap-mandatory sm:mx-0 sm:px-0 sm:grid sm:grid-cols-2 sm:overflow-visible lg:grid-cols-4 lg:items-stretch">
             {planos === null && !erro
               ? Array.from({ length: 4 }).map((_, i) => (
-                  <div key={i} className="h-[360px] rounded-2xl bg-white/5 animate-pulse" />
+                  <div
+                    key={i}
+                    className="h-[360px] shrink-0 w-[82%] sm:w-auto rounded-2xl bg-white/5 animate-pulse"
+                  />
                 ))
               : (planos ?? []).map((pl) => {
                   const destaque = !!pl.destaque;
@@ -648,7 +424,7 @@ function Home() {
                     <div
                       key={pl.id}
                       className={cn(
-                        "relative flex flex-col rounded-2xl p-6",
+                        "relative flex flex-col rounded-2xl p-6 snap-center shrink-0 w-[82%] sm:w-auto",
                         destaque
                           ? "bg-white text-[#0e1b3d] shadow-[0_30px_80px_-20px_rgba(0,0,0,0.6)] lg:-my-4 lg:py-10"
                           : "border border-white/15 bg-white/[0.03]",
@@ -720,7 +496,10 @@ function Home() {
                   );
                 })}
           </div>
-          <p className="mt-10 text-sm text-white/60">
+          <p className="mt-3 text-xs text-white/50 sm:hidden">
+            Arraste para o lado para ver os outros planos.
+          </p>
+          <p className="mt-6 sm:mt-10 text-sm text-white/60">
             Cartão de crédito ou Pix Automático, processado pelo Stripe. Precisa de mais empresas?{" "}
             <a
               href={WHATS_ESPECIALISTA}
@@ -735,32 +514,9 @@ function Home() {
         </div>
       </section>
 
-      {/* PERIGOS DO GUIA MTE */}
-      <section id="fatores" className="scroll-mt-20 border-b">
-        <div className="container mx-auto px-5 sm:px-6 py-16 md:py-20">
-          <h2 className="lp-display text-3xl md:text-4xl font-bold max-w-2xl">
-            Os {MTE_MAPA.length} perigos do Guia MTE, com a redação original
-          </h2>
-          <ol className="mt-8 grid gap-x-8 sm:grid-cols-2 lg:grid-cols-3 border-t">
-            {MTE_MAPA.map((f, i) => (
-              <li key={f.perigo} className="flex gap-3 py-3 border-b text-sm">
-                <span className="w-6 shrink-0 tabular-nums text-muted-foreground">{i + 1}.</span>
-                <span>{f.perigo}</span>
-              </li>
-            ))}
-          </ol>
-          <Link
-            to="/fatores-de-risco"
-            className="mt-6 inline-flex items-center gap-1.5 text-sm font-medium text-primary hover:underline"
-          >
-            Entenda cada fator
-          </Link>
-        </div>
-      </section>
-
       {/* FAQ */}
       <section className="bg-muted/40">
-        <div className="container mx-auto px-5 sm:px-6 py-16 md:py-20 grid gap-10 lg:grid-cols-[1fr_2fr]">
+        <div className="container mx-auto px-5 sm:px-6 py-12 md:py-20 grid gap-10 lg:grid-cols-[1fr_2fr]">
           <h2 className="lp-display text-3xl md:text-4xl font-bold">Perguntas frequentes</h2>
           <Accordion type="single" collapsible className="rounded-xl border bg-card px-5">
             {faqs.map((f, i) => (
@@ -779,7 +535,7 @@ function Home() {
 
       {/* FECHAMENTO */}
       <section className="lp-ink">
-        <div className="container mx-auto px-5 sm:px-6 py-16 md:py-20 flex flex-col md:flex-row md:items-center md:justify-between gap-8">
+        <div className="container mx-auto px-5 sm:px-6 py-12 md:py-20 flex flex-col md:flex-row md:items-center md:justify-between gap-8">
           <h2 className="lp-display text-3xl md:text-5xl font-extrabold max-w-2xl leading-[1.05]">
             Comece a avaliação psicossocial ainda hoje.
           </h2>
