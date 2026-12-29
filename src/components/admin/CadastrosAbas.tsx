@@ -4,8 +4,8 @@ import { Link, useRouterState } from "@tanstack/react-router";
 // ganham as mesmas abas no topo, e o menu mostra um item só ("Cadastros").
 const ABAS = [
   { to: "/admin/empresas", label: "Empresas" },
-  { to: "/admin/setores", label: "Setores / GES" },
-  { to: "/admin/cargos", label: "Funções / Cargos" },
+  { to: "/admin/setores", label: "Setores" },
+  { to: "/admin/cargos", label: "Funções" },
 ] as const;
 
 export function CadastrosAbas() {

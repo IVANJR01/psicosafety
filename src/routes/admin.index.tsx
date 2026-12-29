@@ -464,7 +464,7 @@ function Dashboard() {
             </Select>
           </div>
           <div>
-            <Label htmlFor="filtro-setor">GES / Setores</Label>
+            <Label htmlFor="filtro-setor">Setor</Label>
             <Select
               value={setorSel}
               onValueChange={(v) => {
@@ -827,7 +827,7 @@ function BreakdownCard({
                       N {row.n} · média {row.media}%
                     </span>
                   </div>
-                  <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5">
+                  <div className="mt-2 space-y-1.5">
                     {row.porDim.map((p, i) => {
                       const nome = colunas[i]?.titulo ?? p.id;
                       if (p.sigilo || p.score === null) {
@@ -836,7 +836,7 @@ function BreakdownCard({
                             key={p.id}
                             className="flex items-center justify-between gap-2 text-xs"
                           >
-                            <span className="truncate text-muted-foreground">{nome}</span>
+                            <span className="text-muted-foreground">{nome}</span>
                             <span className="text-muted-foreground">
                               {p.sigilo ? "sigilo" : "—"}
                             </span>
@@ -846,7 +846,7 @@ function BreakdownCard({
                       const t = criticidadeFromScorePct(p.score);
                       return (
                         <div key={p.id} className="flex items-center justify-between gap-2 text-xs">
-                          <span className="truncate">{nome}</span>
+                          <span>{nome}</span>
                           <span
                             className="inline-flex px-1.5 py-0.5 rounded font-medium tabular-nums"
                             style={{ background: t.color, color: t.texto }}

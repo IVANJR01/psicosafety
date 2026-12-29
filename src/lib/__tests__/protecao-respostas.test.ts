@@ -20,13 +20,12 @@ describe("excluir empresa", () => {
     expect(bloqueioExclusaoEmpresa(0)).toBeNull();
   });
 
-  it("a tela confere no servidor antes de excluir e não promete mais manter as respostas", () => {
+  it("a tela nunca apaga a empresa: arquiva pelo banco e as respostas ficam guardadas", () => {
     const tela = ler("src/routes/admin.empresas.tsx");
-    expect(tela).not.toContain("Respostas existentes serão mantidas");
-    expect(tela.indexOf("await contarRespostasEmpresa(")).toBeGreaterThan(0);
-    expect(tela.indexOf("await contarRespostasEmpresa(")).toBeLessThan(
-      tela.indexOf("await deleteEmpresa("),
-    );
+    expect(tela).not.toContain("deleteEmpresa(");
+    expect(tela).not.toMatch(/from\("empresas"\)\s*\.delete\(/);
+    expect(tela).toContain('rpc("arquivar_empresa"');
+    expect(tela).toContain("As respostas continuam guardadas");
   });
 });
 

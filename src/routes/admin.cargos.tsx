@@ -293,14 +293,11 @@ function CargosPage() {
   return (
     <div className="space-y-6">
       <CadastrosAbas />
-      <PageHeader
-        title="Cargos"
-        description="Cadastre os cargos/funções vinculadas às empresas e setores."
-      />
+      <PageHeader title="Funções" description="Cadastre as funções de cada empresa e setor." />
 
       <Card>
         <CardHeader className="flex flex-row items-center justify-between gap-3">
-          <CardTitle className="text-base">Novo cargo</CardTitle>
+          <CardTitle className="text-base">Nova função</CardTitle>
           <div className="flex items-center gap-2">
             <input
               ref={fileRef}
@@ -355,7 +352,7 @@ function CargosPage() {
             </SelectContent>
           </Select>
           <Input
-            placeholder="Nome do cargo (ex: Operador)"
+            placeholder="Nome da função (ex: Operador)"
             value={novo}
             onChange={(e) => setNovo(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && adicionar()}
@@ -369,10 +366,12 @@ function CargosPage() {
       <Card>
         <CardHeader>
           <CardTitle className="text-base">
-            Cargos cadastrados
-            <span className="ml-2 text-xs font-normal text-muted-foreground">
-              ({funcoesEmpresa.length})
-            </span>
+            Funções cadastradas
+            {!loading && (
+              <span className="ml-2 text-xs font-normal text-muted-foreground">
+                ({funcoesEmpresa.length})
+              </span>
+            )}
           </CardTitle>
         </CardHeader>
         <CardContent>
