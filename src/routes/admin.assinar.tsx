@@ -234,8 +234,11 @@ function AssinarPage() {
               </div>
               <div className="font-semibold text-lg leading-tight">{currentPlan.nome}</div>
               <div className="text-sm text-muted-foreground">
-                R$ {Number(currentPlan.preco_mensal).toFixed(2)}/mês · {currentPlan.max_avaliacoes}{" "}
-                avaliações
+                R${" "}
+                {Number(currentPlan.preco_mensal).toLocaleString("pt-BR", {
+                  minimumFractionDigits: 2,
+                })}
+                /mês · {currentPlan.max_avaliacoes} avaliações
               </div>
               {cob.cancelamentoAgendado && (
                 <div className="mt-1 text-xs text-amber-700">
@@ -333,7 +336,7 @@ function AssinarPage() {
         >
           <Sparkles className="h-3 w-3" /> Planos PSICOSAFETY
         </Badge>
-        <h1 className="text-4xl md:text-5xl font-bold tracking-tight">
+        <h1 className="text-4xl md:text-4xl font-bold tracking-tight">
           {currentPlan ? "Escolha um novo " : "Escolha o "}
           <span className="text-shimmer">plano ideal</span>
         </h1>
@@ -394,7 +397,7 @@ function AssinarPage() {
           const recursos =
             p.recursos.length > 0 ? p.recursos : ["Relatório AEP completo", "Canal de denúncias"];
           const cardClass = popular ? "card-popular" : "card-premium";
-          const textOnDark = popular;
+          const textOnDark = false;
 
           return (
             <div
@@ -438,9 +441,12 @@ function AssinarPage() {
                     R$
                   </span>
                   <span
-                    className={`text-5xl font-bold tracking-tight ${textOnDark ? "text-white" : ""}`}
+                    className={`text-4xl font-bold tracking-tight ${textOnDark ? "text-white" : ""}`}
                   >
-                    {Number(p.preco_mensal).toFixed(0)}
+                    {Number(p.preco_mensal).toLocaleString("pt-BR", {
+                      minimumFractionDigits: 2,
+                      maximumFractionDigits: 2,
+                    })}
                   </span>
                   <span
                     className={`text-sm ${textOnDark ? "text-white/60" : "text-muted-foreground"}`}
@@ -493,11 +499,7 @@ function AssinarPage() {
                 {data.podeAssinar && (
                   <Button
                     className={`w-full mt-7 h-11 font-semibold rounded-xl ${
-                      popular
-                        ? "bg-white text-primary hover:bg-white/95"
-                        : current
-                          ? ""
-                          : "btn-premium"
+                      current ? "" : "btn-premium"
                     }`}
                     disabled={loading || noPrice || current || bloqueadoTroca}
                     onClick={() =>
