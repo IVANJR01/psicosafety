@@ -37,6 +37,7 @@ import {
   notaTabelaResultado,
   linhaLocalEDataAssinatura,
   pendenciasEmissaoAep,
+  agruparPendencias,
   tabelaResultadoQuestionario,
   type InventarioCalculado,
   type LinhaPlano,
@@ -92,11 +93,14 @@ export function ChecklistPreEmissao({
           <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
           <div className="space-y-1">
             <p className="font-medium">Pré-emissão — ainda falta preencher</p>
-            <ul className="list-disc pl-4 text-xs space-y-0.5">
-              {pendencias.map((p) => (
-                <li key={p.detalhe}>{p.detalhe}</li>
+            <ul className="list-disc pl-4 text-xs space-y-1">
+              {agruparPendencias(pendencias).map((g) => (
+                <li key={g.grupo}>
+                  <span className="font-medium">{g.grupo}:</span> {g.resumo}
+                </li>
               ))}
             </ul>
+            <p className="text-xs">Preencha em Inventário PGR → Editar setor.</p>
           </div>
         </div>
       ) : null}
