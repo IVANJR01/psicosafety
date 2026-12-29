@@ -41,6 +41,8 @@ export const getDadosPainelAdmin = createServerFn({ method: "GET" })
       .select(
         "id,codigo,nome,created_at,owner_user_id,logo_url,cnpj,razao_social,telefone,email,endereco,cidade,estado,responsavel_nome,responsavel_cargo,cnae,grau_risco,num_trabalhadores,resp_formacao,resp_registro",
       )
+      // Arquivada sai do painel (as respostas continuam guardadas no banco).
+      .is("archived_at", null)
       .order("created_at", { ascending: false });
     if (!ehAdmin) {
       if (profileEmpresaId) {
@@ -115,8 +117,19 @@ export const getDadosPainelAdmin = createServerFn({ method: "GET" })
         rows.push(...batch);
         if (batch.length < pageSize) break;
       }
+      // Admin lê todas as respostas: tira só as de empresas arquivadas.
+      let visiveis = rows;
+      if (ehAdmin) {
+        const { data: arq, error: arqErr } = await supabaseAdmin
+          .from("empresas")
+          .select("id")
+          .not("archived_at", "is", null);
+        if (arqErr) throw arqErr;
+        const arquivadas = new Set((arq ?? []).map((e) => e.id));
+        if (arquivadas.size) visiveis = rows.filter((r) => !arquivadas.has(r.empresa_id));
+      }
       // Respostas ocultas ficam guardadas, mas fora dos cálculos.
-      return semOcultas(rows, await idsRespostasOcultas(supabaseAdmin as any));
+      return semOcultas(visiveis, await idsRespostasOcultas(supabaseAdmin as any));
     }
 
     const [{ data: campRows, error: campErr }, respRows, { data: versoesRows }] = await Promise.all(

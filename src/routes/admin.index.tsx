@@ -18,7 +18,6 @@ import {
   Megaphone,
   ClipboardList,
   Layers,
-  ListChecks,
   MessageSquareWarning,
   ArrowRightCircle,
 } from "lucide-react";
@@ -42,11 +41,8 @@ import {
   Tooltip,
   XAxis,
   YAxis,
-  Cell,
   Area,
   AreaChart,
-  PieChart,
-  Pie,
 } from "recharts";
 import {
   Table,
@@ -215,6 +211,7 @@ function Dashboard() {
         const r = triagemDaDimensao(d, avg);
         return {
           name: d.title.split(" ")[0],
+          nomeCompleto: d.title,
           score: avg as number | null,
           label: r.label,
           faixa: r.status,
@@ -229,6 +226,7 @@ function Dashboard() {
       if (!d)
         return {
           name: nome,
+          nomeCompleto: titulo,
           score: null,
           label: "Não medido",
           faixa: "Não medido",
@@ -238,9 +236,10 @@ function Dashboard() {
       const c = criticidadeFromScorePct(pct);
       return {
         name: nome,
+        nomeCompleto: titulo,
         score: pct as number | null,
-        label: `Triagem ${c.label}`,
-        faixa: `Triagem ${c.label}`,
+        label: c.label,
+        faixa: c.label,
         fill: c.color,
       };
     });
@@ -248,7 +247,6 @@ function Dashboard() {
 
   // Domínio não medido (score null) fica fora do "maior percentual" e da média.
   const dimMedidas = dimChart.filter((d): d is typeof d & { score: number } => d.score !== null);
-  const piorDim = [...dimMedidas].sort((a, b) => b.score - a.score)[0];
   const mediaGeral = dimMedidas.length
     ? Math.round(dimMedidas.reduce((a, b) => a + b.score, 0) / dimMedidas.length)
     : 0;
@@ -309,15 +307,6 @@ function Dashboard() {
           ),
     [modoAgregado, filtradas, dimensoes, colunasRisco, sigiloOfensivos],
   );
-
-  // Distribuição por dimensão (donut + barras)
-  const distrib = useMemo(() => {
-    const total = dimChart.reduce((a, b) => a + (b.score ?? 0), 0) || 1;
-    return dimChart.map((d) => ({
-      ...d,
-      pct: d.score === null ? null : Math.round((d.score / total) * 100),
-    }));
-  }, [dimChart]);
 
   // Histórico últimos 6 meses
   const historico = useMemo(() => {
@@ -524,7 +513,13 @@ function Dashboard() {
         const isConsultor = account?.accountType === "consultor";
         const temSigiloAgregado = modoAgregado && resumosSel.some((r) => r.temSetorSigilo);
         const totalEmpresas = empresas.length;
-        const totalAvaliacoesRaw = account ? account.avaliacoesUsadas : respostas.length;
+        // Com empresa escolhida, os cartões mostram só ela (antes: total da conta).
+        const totalAvaliacoesRaw =
+          empresaSel !== ALL
+            ? filtradasTodas.length
+            : account
+              ? account.avaliacoesUsadas
+              : respostas.length;
         const totalAvaliacoes = temSigiloAgregado ? "Sigilo (< 3)" : totalAvaliacoesRaw;
         // Restantes = quota do ciclo no entitlement (não profiles.plan_id).
         const restantes =
@@ -537,15 +532,14 @@ function Dashboard() {
               label="Avaliações realizadas"
               value={totalAvaliacoes}
               hint={
-                // Uso do plano é da conta inteira: com empresa filtrada, dizer isso.
                 empresaSel !== ALL
-                  ? "Total da conta (todas as empresas)"
+                  ? "Respostas desta empresa"
                   : restantes != null
                     ? `${restantes} restantes no ciclo`
                     : undefined
               }
             />
-            {!isConsultor && (
+            {!isConsultor && empresaSel === ALL && (
               <KpiCard
                 carregando={carregando && !dados}
                 icon={Building2}
@@ -563,17 +557,9 @@ function Dashboard() {
             <KpiCard
               carregando={carregando && !dados}
               icon={Layers}
-              label="GES avaliados"
+              label="Setores avaliados"
               value={gesAvaliados}
               hint="Setores com respostas"
-            />
-            {/* O módulo de planos ainda não existe: "—", não um 0 que parece medido. */}
-            <KpiCard
-              carregando={carregando && !dados}
-              icon={ListChecks}
-              label="Planos de ação"
-              value={<span className="text-muted-foreground">—</span>}
-              hint="Módulo em desenvolvimento"
             />
             <KpiCard
               carregando={carregando && !dados}
@@ -601,87 +587,57 @@ function Dashboard() {
         <SkeletonPainel kpis={0} />
       ) : (
         <>
-          {/* Distribuição por dimensão + Histórico */}
+          {/* Um gráfico só por tema (antes eram três com a mesma informação:
+          rosca, barras de peso relativo e barras de risco). */}
           <div className="grid gap-6 lg:grid-cols-2">
-            <Card className="overflow-hidden">
+            <Card>
               <CardContent className="pt-6">
-                <div className="flex items-start justify-between gap-4 mb-4">
-                  <div>
-                    <h2 className="text-lg font-semibold tracking-tight">
-                      Distribuição por domínio de risco
-                    </h2>
-                    <p className="text-xs text-muted-foreground mt-0.5">
-                      Peso relativo de cada domínio de risco (mesmo cálculo da AEP)
-                    </p>
-                  </div>
+                <div className="mb-4">
+                  <h2 className="text-lg font-semibold tracking-tight">Resultado por tema</h2>
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    Quanto maior, mais atenção o tema pede (mesmo cálculo do relatório AEP)
+                  </p>
                 </div>
                 {(!modoAgregado && filtradas.length === 0) ||
                 (modoAgregado && dimChart.every((d) => !d.score)) ? (
-                  <p className="text-sm text-muted-foreground py-12 text-center">Sem dados.</p>
+                  <p className="text-sm text-muted-foreground py-12 text-center">
+                    Sem respostas para o filtro selecionado.
+                  </p>
+                ) : funcaoSel !== ALL &&
+                  !modoAgregado &&
+                  gesAvaliacaoQualitativa(filtradas.length) ? (
+                  <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded p-4 text-center">
+                    O filtro selecionado isola menos de 3 respostas. Resultados ocultos para impedir
+                    identificação indireta.
+                  </p>
                 ) : (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
-                    <div className="h-56 relative">
-                      <ResponsiveContainer width="100%" height="100%">
-                        <PieChart>
-                          <Pie
-                            data={distrib}
-                            dataKey="score"
-                            nameKey="name"
-                            innerRadius={55}
-                            outerRadius={85}
-                            paddingAngle={2}
-                            stroke="none"
+                  <ul className="space-y-4">
+                    {dimChart.map((d) => (
+                      <li key={d.nomeCompleto}>
+                        <div className="flex items-baseline justify-between gap-3 text-sm mb-1.5">
+                          <span className="font-medium">{d.nomeCompleto}</span>
+                          <span
+                            className="shrink-0 tabular-nums font-semibold"
+                            style={{ color: d.score === null ? undefined : d.fill }}
                           >
-                            {distrib.map((d, i) => (
-                              <Cell key={i} fill={d.fill} />
-                            ))}
-                          </Pie>
-                          <Tooltip formatter={(v) => [v == null ? "—" : `${v}%`, "Criticidade"]} />
-                        </PieChart>
-                      </ResponsiveContainer>
-                      <div className="absolute inset-0 grid place-items-center pointer-events-none">
-                        <div className="text-center">
-                          <div className="text-3xl font-extrabold tracking-tight">
-                            {modoAgregado ? "≥ 3" : filtradas.length}
-                          </div>
-                          <div className="text-[10px] uppercase tracking-wider text-muted-foreground">
-                            {modoAgregado ? "grupos coletivos" : "respostas"}
-                          </div>
+                            {d.score === null ? (
+                              <span className="text-muted-foreground font-normal">Não medido</span>
+                            ) : (
+                              <>
+                                {d.score}% <span className="text-xs font-medium">{d.label}</span>
+                              </>
+                            )}
+                          </span>
                         </div>
-                      </div>
-                    </div>
-                    <div className="space-y-2.5">
-                      {distrib.map((d) => (
-                        <div key={d.name}>
-                          <div className="flex items-center justify-between text-xs mb-1">
-                            <span className="inline-flex items-center gap-1.5">
-                              <span
-                                className="h-2 w-2 rounded-full"
-                                style={{ background: d.fill }}
-                              />
-                              <span className="font-medium">{d.name}</span>
-                            </span>
-                            <span
-                              className={
-                                d.pct === null
-                                  ? "text-muted-foreground"
-                                  : "font-semibold tabular-nums"
-                              }
-                              title={d.pct === null ? "Não medido: nenhuma resposta" : undefined}
-                            >
-                              {d.pct === null ? "—" : `${d.pct}%`}
-                            </span>
-                          </div>
-                          <div className="h-1.5 rounded-full bg-muted overflow-hidden">
-                            <div
-                              className="h-full rounded-full"
-                              style={{ width: `${d.pct ?? 0}%`, background: d.fill }}
-                            />
-                          </div>
+                        <div className="h-2.5 rounded-full bg-muted overflow-hidden">
+                          <div
+                            className="h-full rounded-full"
+                            style={{ width: `${d.score ?? 0}%`, background: d.fill }}
+                          />
                         </div>
-                      ))}
-                    </div>
-                  </div>
+                      </li>
+                    ))}
+                  </ul>
                 )}
               </CardContent>
             </Card>
@@ -729,6 +685,7 @@ function Dashboard() {
                         tickLine={false}
                       />
                       <Tooltip
+                        cursor={false}
                         contentStyle={{
                           background: "var(--card)",
                           border: "1px solid var(--border)",
@@ -743,85 +700,6 @@ function Dashboard() {
             </Card>
           </div>
 
-          {/* Risco por dimensão */}
-          <Card>
-            <CardContent className="pt-6">
-              <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
-                <div>
-                  <h2 className="text-lg font-semibold tracking-tight">Risco médio por domínio</h2>
-                  <p className="text-xs text-muted-foreground mt-0.5">
-                    Criticidade por domínio de risco (mesmo cálculo da AEP) · Saúde, satisfação e
-                    canal seguro ficam nos indicadores complementares
-                  </p>
-                </div>
-                {/* Antes: "Crítico: <maior dimensão>" sempre, mesmo com 20%. Agora diz
-                só o que é: a dimensão de maior percentual e a faixa dela. */}
-                {piorDim?.score ? (
-                  <span className="inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full bg-secondary text-foreground font-medium">
-                    <AlertTriangle className="h-3.5 w-3.5" /> Maior percentual: {piorDim.name} •{" "}
-                    {piorDim.score}% ({piorDim.faixa})
-                  </span>
-                ) : null}
-              </div>
-              {(!modoAgregado && filtradas.length === 0) ||
-              (modoAgregado && dimChart.every((d) => !d.score)) ? (
-                <p className="text-sm text-muted-foreground py-12 text-center">
-                  Sem respostas para o filtro selecionado.
-                </p>
-              ) : funcaoSel !== ALL &&
-                !modoAgregado &&
-                gesAvaliacaoQualitativa(filtradas.length) ? (
-                <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded p-4 text-center">
-                  O filtro selecionado isola menos de 3 respostas. Resultados quantitativos
-                  suprimidos para impedir identificação indireta.
-                </p>
-              ) : (
-                <div className="h-72">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={dimChart}>
-                      <CartesianGrid
-                        strokeDasharray="3 3"
-                        stroke="var(--border)"
-                        vertical={false}
-                      />
-                      <XAxis
-                        dataKey="name"
-                        tick={{ fill: "var(--muted-foreground)", fontSize: 12 }}
-                        axisLine={false}
-                        tickLine={false}
-                      />
-                      <YAxis
-                        domain={[0, 100]}
-                        tick={{ fill: "var(--muted-foreground)", fontSize: 12 }}
-                        axisLine={false}
-                        tickLine={false}
-                      />
-                      <Tooltip
-                        contentStyle={{
-                          background: "var(--card)",
-                          border: "1px solid var(--border)",
-                          borderRadius: 8,
-                          color: "var(--foreground)",
-                        }}
-                        formatter={(v, _n, item) => [
-                          v == null
-                            ? "—"
-                            : `${v}% — ${(item?.payload as { label?: string })?.label ?? ""}`,
-                          "Risco",
-                        ]}
-                      />
-                      <Bar dataKey="score" radius={[8, 8, 0, 0]}>
-                        {dimChart.map((d, i) => (
-                          <Cell key={i} fill={d.fill} />
-                        ))}
-                      </Bar>
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
-              )}
-            </CardContent>
-          </Card>
-
           {/* Descritivos fora do risco (mesmo texto da seção 03 do PDF). */}
           {indicadoresDescritivos.length > 0 && (
             <div className="rounded-lg border border-dashed bg-muted/30 px-4 py-3 text-xs text-muted-foreground">
@@ -834,14 +712,14 @@ function Dashboard() {
           metade da largura e as últimas dimensões sumiam numa rolagem interna. */}
           <div className="grid gap-6 2xl:grid-cols-2">
             <BreakdownCard
-              titulo="Triagem por GES / Setores"
+              titulo="Resultado por setor"
               dados={porSetor}
               colunas={colunasTabela}
               ocultarNomesSigilo={false}
               protegerAmostraPequena={false}
             />
             <BreakdownCard
-              titulo="Triagem por Função"
+              titulo="Resultado por função"
               dados={porFuncao}
               colunas={colunasTabela}
               ocultarNomesSigilo={true}
@@ -857,6 +735,7 @@ function Dashboard() {
 function naoMedido(d: Dimension) {
   return {
     name: d.title.split(" ")[0],
+    nomeCompleto: d.title,
     score: null as number | null,
     label: "Não medido",
     faixa: "Não medido",

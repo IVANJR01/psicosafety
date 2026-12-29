@@ -56,15 +56,24 @@ export function separarPorVersao(respostas: Resposta[]): SeparacaoPorVersao {
 }
 
 /**
- * Grupo a exibir: o escolhido, se existir entre os grupos; senão o da versão
- * com a resposta mais recente.
+ * Versão exibida quando ninguém escolheu: a que tem mais respostas (empate: a
+ * mais recente). Antes era sempre a mais recente, e uma versão nova com 3
+ * respostas escondia 194 da anterior ("Mostrando 3 de 197"). Versões
+ * diferentes continuam sem ser somadas.
  */
+export function grupoPadrao(sep: SeparacaoPorVersao): GrupoVersao | null {
+  if (sep.grupos.length === 0) return null;
+  // grupos já vem do mais recente para o mais antigo: reduce mantém o primeiro no empate.
+  return sep.grupos.reduce((m, g) => (g.respostas.length > m.respostas.length ? g : m));
+}
+
+/** Grupo a exibir: o escolhido, se existir entre os grupos; senão o padrão. */
 export function grupoSelecionado(
   sep: SeparacaoPorVersao,
   versaoEscolhida: string | null,
 ): GrupoVersao | null {
   if (sep.grupos.length === 0) return null;
-  return sep.grupos.find((g) => g.versaoId === versaoEscolhida) ?? sep.grupos[0];
+  return sep.grupos.find((g) => g.versaoId === versaoEscolhida) ?? grupoPadrao(sep);
 }
 
 /** Rótulo das respostas anteriores ao versionamento, em telas e relatórios. */
@@ -109,7 +118,7 @@ export type RecorteDaVersao =
  * Recorte de UMA versão para documentos (AEP): as respostas da versão
  * selecionada, com a contagem do que ficou de fora. Respostas sem versão e de
  * outras versões não entram e não impedem o documento da versão escolhida.
- * Sem versão selecionada, usa a mesma regra das telas (a mais recente).
+ * Sem versão selecionada, usa a mesma regra das telas (grupoPadrao).
  */
 export function recorteDaVersao(
   respostas: Resposta[],
@@ -121,7 +130,7 @@ export function recorteDaVersao(
     return { ok: false, motivo: "somente_sem_versao", semVersao: sep.semVersao.length };
   const grupo = versaoSelecionada
     ? sep.grupos.find((g) => g.versaoId === versaoSelecionada)
-    : sep.grupos[0];
+    : grupoPadrao(sep);
   if (!grupo) return { ok: false, motivo: "versao_nao_encontrada", versaoId: versaoSelecionada! };
   return {
     ok: true,
