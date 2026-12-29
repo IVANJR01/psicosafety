@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { CadastrosAbas } from "@/components/admin/CadastrosAbas";
 import { SkeletonTabela } from "@/components/ui/skeleton";
 import { formatGes } from "@/lib/exports/aep-data";
 import { useEffect, useMemo, useState } from "react";
@@ -240,6 +241,7 @@ function SetoresPage() {
 
   return (
     <div className="space-y-6">
+      <CadastrosAbas />
       <PageHeader title="Setores" description="Cadastre e gerencie os setores de cada empresa." />
 
       <Card>

@@ -5,8 +5,6 @@ import {
   LayoutDashboard,
   Building2,
   LogOut,
-  Layers,
-  Briefcase,
   Users,
   MessageSquareWarning,
   ChevronRight,
@@ -81,25 +79,12 @@ const items = [
   // 3. CADASTROS
   {
     to: "/admin/empresas",
-    label: "Empresas",
+    label: "Empresas e setores",
     icon: Building2,
     exact: false as boolean,
     group: "Cadastros",
   },
-  {
-    to: "/admin/setores",
-    label: "Setores / GES",
-    icon: Layers,
-    exact: false as boolean,
-    group: "Cadastros",
-  },
-  {
-    to: "/admin/cargos",
-    label: "Funções / Cargos",
-    icon: Briefcase,
-    exact: false as boolean,
-    group: "Cadastros",
-  },
+
   {
     to: "/admin/usuarios",
     label: "Usuários",
@@ -163,6 +148,15 @@ const items = [
     group: "Dono do sistema",
   },
 ] as const;
+
+// Itens que também ficam marcados em outras telas (Cadastros tem abas).
+const TAMBEM_ATIVO: Record<string, string[]> = {
+  "/admin/empresas": ["/admin/setores", "/admin/cargos"],
+};
+function itemAtivo(it: { to: string; exact: boolean }, path: string) {
+  if (it.exact) return path === it.to;
+  return path.startsWith(it.to) || (TAMBEM_ATIVO[it.to] ?? []).some((p) => path.startsWith(p));
+}
 
 function AdminLayout() {
   const path = useRouterState({ select: (s) => s.location.pathname });
@@ -287,7 +281,7 @@ function AdminLayout() {
     return acc;
   }, {});
 
-  const current = visibleItems.find((it) => (it.exact ? path === it.to : path.startsWith(it.to)));
+  const current = visibleItems.find((it) => itemAtivo(it, path));
 
   const initials = (email || "AA").slice(0, 2).toUpperCase();
   const tipoLabel =
@@ -486,7 +480,7 @@ function NavList({
           )}
           <div className="space-y-0.5">
             {list.map((it) => {
-              const active = it.exact ? path === it.to : path.startsWith(it.to);
+              const active = itemAtivo(it, path);
               return (
                 <Link
                   key={it.to}
