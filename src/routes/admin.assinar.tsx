@@ -68,15 +68,23 @@ function AssinarPage() {
     setConfirming(true);
     let cancelled = false;
     (async () => {
-      for (let i = 0; i < 20 && !cancelled; i++) {
+      // Pix pode levar alguns minutos para o banco confirmar: espera até 10 min.
+      for (let i = 0; i < 200 && !cancelled; i++) {
         try {
           const fresh = await fetchPlans();
           if (!respostaDePlanos(fresh)) throw new Error(mensagemDeErro(fresh));
           setData(fresh);
           const sit = fresh.cobranca.situacao;
           if (sit === "ativa" || sit === "pagamento_recusado") {
-            if (sit === "ativa") toast.success("Pagamento confirmado pelo Stripe.");
-            else toast.error("O pagamento foi recusado pelo Stripe.");
+            if (sit === "ativa") {
+              toast.success("Pagamento confirmado! Sua conta está liberada.");
+              // Recarrega o painel inteiro para todas as telas verem o acesso liberado.
+              setTimeout(() => {
+                window.location.href = "/admin?liberado=1";
+              }, 1500);
+              return;
+            }
+            toast.error("O pagamento foi recusado pelo Stripe.");
             url.searchParams.delete("checkout");
             url.searchParams.delete("session_id");
             window.history.replaceState({}, "", url.pathname + (url.search || ""));
@@ -84,7 +92,7 @@ function AssinarPage() {
             return;
           }
         } catch {}
-        await new Promise((r) => setTimeout(r, 2000));
+        await new Promise((r) => setTimeout(r, 3000));
       }
       if (!cancelled) {
         setConfirming(false);
@@ -216,7 +224,10 @@ function AssinarPage() {
       {confirming && (
         <div className="mb-6 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 flex items-center gap-3">
           <span className="h-4 w-4 rounded-full border-2 border-amber-400 border-t-transparent animate-spin" />
-          Confirmando seu pagamento com o Stripe…
+          <span>
+            Confirmando seu pagamento… No Pix a confirmação do banco pode levar alguns minutos. Não
+            feche esta página: assim que confirmar, você entra no painel com a conta liberada.
+          </span>
         </div>
       )}
 

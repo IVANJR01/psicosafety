@@ -81,6 +81,14 @@ export const Route = createFileRoute("/admin/")({
 const ALL = "__all__";
 
 function Dashboard() {
+  // Chegada logo após o pagamento confirmado (vem da tela de assinatura).
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("liberado") !== "1") return;
+    toast.success("Bem-vindo! Sua assinatura está ativa e a conta foi liberada.");
+    url.searchParams.delete("liberado");
+    window.history.replaceState({}, "", url.pathname + (url.search || ""));
+  }, []);
   const {
     dados,
     carregando,
