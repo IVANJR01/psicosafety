@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { CadastrosAbas } from "@/components/admin/CadastrosAbas";
 import { useDialogo } from "@/components/DialogoProvider";
 import { useEffect, useMemo, useState, useRef } from "react";
 import {
@@ -149,6 +150,7 @@ function Empresas() {
 
   return (
     <div>
+      <CadastrosAbas />
       <PageHeader
         title="Empresas"
         description="Gere códigos únicos e gerencie GES / Setores e funções."

@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { CadastrosAbas } from "@/components/admin/CadastrosAbas";
 import { SkeletonTabela } from "@/components/ui/skeleton";
 import { useDialogo } from "@/components/DialogoProvider";
 import { useEffect, useRef, useState } from "react";
@@ -291,6 +292,7 @@ function CargosPage() {
 
   return (
     <div className="space-y-6">
+      <CadastrosAbas />
       <PageHeader
         title="Cargos"
         description="Cadastre os cargos/funções vinculadas às empresas e setores."

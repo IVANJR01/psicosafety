@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { SkeletonPainel } from "@/components/ui/skeleton";
 import { ordemPtBr } from "@/lib/utils";
 import {
@@ -20,6 +20,7 @@ import {
   Layers,
   ListChecks,
   MessageSquareWarning,
+  ArrowRightCircle,
 } from "lucide-react";
 import { KpiCard } from "@/components/admin/KpiCard";
 import { PageHeader } from "@/components/admin/PageHeader";
@@ -373,6 +374,38 @@ function Dashboard() {
     return filtradas.filter((r) => !r.cargo || String(r.cargo).trim() === "").length;
   }, [modoAgregado, filtradas]);
 
+  // Próximo passo: o que fazer agora, a partir dos mesmos números da tela.
+  const setoresAlto = porSetor.filter(
+    (r) =>
+      !gesAvaliacaoQualitativa(r.n) &&
+      r.porDim.some((p) => !p.sigilo && p.score !== null && p.score >= 80),
+  ).length;
+  const semRespostas = modoAgregado ? resumosSel.length === 0 : pv.contagem.total === 0;
+  const proximoPasso: { texto: string; acao: string; to: string } = semRespostas
+    ? campanhasAtivas === 0
+      ? {
+          texto: "Nenhuma resposta ainda. Crie uma campanha para gerar o link do questionário.",
+          acao: "Criar campanha",
+          to: "/admin/campanhas",
+        }
+      : {
+          texto:
+            "A campanha está aberta, mas ainda não há respostas. Envie o link aos trabalhadores.",
+          acao: "Ver campanhas",
+          to: "/admin/campanhas",
+        }
+    : setoresAlto > 0
+      ? {
+          texto: `${setoresAlto} ${setoresAlto === 1 ? "setor está" : "setores estão"} com resultado alto em algum tema. Defina as medidas de controle.`,
+          acao: "Definir medidas",
+          to: "/admin/medidas-controle",
+        }
+      : {
+          texto: "Os resultados estão prontos. Gere o relatório AEP para o PGR.",
+          acao: "Gerar relatório",
+          to: "/admin/relatorio",
+        };
+
   const empresaNome =
     empresaSel === ALL
       ? "Todas as empresas"
@@ -386,6 +419,21 @@ function Dashboard() {
       />
 
       <AvisoVersaoQuestionario pv={pv} />
+
+      {dados && (
+        <Card className="border-primary/30 bg-primary/5">
+          <CardContent className="py-4 flex flex-col sm:flex-row sm:items-center gap-3">
+            <ArrowRightCircle className="h-6 w-6 text-primary shrink-0" aria-hidden />
+            <div className="flex-1">
+              <div className="text-xs font-medium text-primary">Próximo passo</div>
+              <p className="text-sm">{proximoPasso.texto}</p>
+            </div>
+            <Button asChild size="sm" className="shrink-0">
+              <Link to={proximoPasso.to}>{proximoPasso.acao}</Link>
+            </Button>
+          </CardContent>
+        </Card>
+      )}
 
       {erroPainel && !dados && (
         <Card className="border-destructive/40 bg-destructive/5">
