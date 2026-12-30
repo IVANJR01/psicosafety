@@ -145,7 +145,7 @@ function ClientesPage() {
   const [demo, setDemo] = useState<{ r: ClienteRow; planId: string; dias: string } | null>(null);
   const abrirDemo = (r: ClienteRow) => {
     const doTipo = plans.filter((p) => p.tipo === r.account_type);
-    setDemo({ r, planId: r.plan_id ?? doTipo[0]?.id ?? plans[0]?.id ?? "", dias: "7" });
+    setDemo({ r, planId: r.plan_id ?? doTipo[0]?.id ?? plans[0]?.id ?? "", dias: "3" });
   };
   const confirmarDemo = async () => {
     if (!demo?.planId) return;
@@ -450,14 +450,14 @@ function ClientesPage() {
             <label className="grid gap-1.5 text-sm">
               Prazo
               <Select
-                value={demo?.dias ?? "7"}
+                value={demo?.dias ?? "3"}
                 onValueChange={(v) => demo && setDemo({ ...demo, dias: v })}
               >
                 <SelectTrigger>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {["7", "14", "30"].map((d) => (
+                  {["3", "7", "10", "15"].map((d) => (
                     <SelectItem key={d} value={d}>
                       {d} dias
                     </SelectItem>
