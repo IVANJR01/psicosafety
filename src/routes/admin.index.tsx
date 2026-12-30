@@ -304,6 +304,9 @@ function Dashboard() {
             sigiloOfensivos,
             (r) => r.cargo || "(sem função)",
             ROTULO_DEMAIS_FUNCOES,
+            // Igual aos setores: cada função na própria linha. Agrupar aqui não
+            // protegia ninguém, porque o setor da mesma pessoa já aparece sozinho.
+            false,
           ),
     [modoAgregado, filtradas, dimensoes, colunasRisco, sigiloOfensivos],
   );
@@ -722,7 +725,8 @@ function Dashboard() {
               titulo="Resultado por função"
               dados={porFuncao}
               colunas={colunasTabela}
-              ocultarNomesSigilo={true}
+              ocultarNomesSigilo={false}
+              protegerAmostraPequena={false}
             />
           </div>
         </>
