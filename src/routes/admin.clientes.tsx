@@ -598,11 +598,12 @@ function ClientesPage() {
       </Card>
 
       <p className="text-xs text-muted-foreground mt-4">
-        Todo cadastro novo já entra com <strong>demonstração de 3 dias</strong>, automática, e
-        aparece com o selo <strong>Novo</strong> (o número vermelho no menu avisa quantos chegaram).
-        Quem paga a assinatura é liberado automaticamente (aparece como <strong>Pago</strong>).{" "}
-        <strong>Liberar demonstração</strong> dá acesso completo ao plano escolhido pelo prazo
-        definido, sem pagamento; ao vencer, a conta volta a ser somente consulta e nada é apagado.
+        Todo cadastro novo já entra com <strong>demonstração de 3 dias</strong>, automática (sem
+        emissão de PDF), e aparece com o selo <strong>Novo</strong> (o número vermelho no menu avisa
+        quantos chegaram). Quem paga a assinatura é liberado automaticamente (aparece como{" "}
+        <strong>Pago</strong>). <strong>Liberar demonstração</strong> dá acesso completo ao plano
+        escolhido pelo prazo definido, sem pagamento; ao vencer, a conta volta a ser somente
+        consulta e nada é apagado.
       </p>
 
       <Dialog open={!!demo} onOpenChange={(o) => !o && setDemo(null)}>
