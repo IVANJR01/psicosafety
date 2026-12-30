@@ -196,8 +196,19 @@ export function semPerigosOfensivos(linhas: LinhaPerigo[]): LinhaPerigo[] {
 }
 
 /**
- * Perigos de comportamento ofensivo com relato: ao menos uma pessoa marcou
- * algo acima da opção de menor risco num item do perigo. A média dilui (1 em
+ * Frequência mínima (1–5, já no sentido de risco) para contar como relato:
+ * 4 = "Frequentemente", 5 = "Sempre". "Raramente" e "Às vezes" são episódios
+ * pontuais e entram só pela média (decisão do responsável técnico, dez/2026).
+ */
+export const FREQUENCIA_MINIMA_RELATO = 4;
+/** Criticidade média do perigo (0–100%) a partir da qual há relato mesmo sem frequência alta. */
+export const CRITICIDADE_MINIMA_RELATO = 50;
+
+/**
+ * Perigos de comportamento ofensivo com relato, por gradação: ao menos uma
+ * pessoa marcou "Frequentemente" ou "Sempre" num item do perigo, ou a
+ * criticidade média do perigo chegou a 50%. Antes, um único "Raramente"
+ * já virava relato. A média dilui (1 em
  * 22 com "Sempre" dá 5%), por isso a regra é por pessoa. Assédio (humilhação,
  * assédio moral/sexual, discriminação) e eventos violentos (ameaça,
  * intimidação, agressão) são separados, para não rotular violência como
@@ -214,6 +225,7 @@ export function relatosOfensivos(respostas: RespostaMin[], dims: Dimension[]): P
     if (!itens.length) continue;
     let respondentes = 0;
     let relato = false;
+    const todos: number[] = [];
     for (const r of respostas) {
       const riscos = itens
         .map(({ q, item }) => {
@@ -224,8 +236,13 @@ export function relatosOfensivos(respostas: RespostaMin[], dims: Dimension[]): P
         .filter((v): v is number => v !== null);
       if (!riscos.length) continue;
       respondentes += 1;
-      if (riscos.some((v) => v > 1)) relato = true;
+      todos.push(...riscos);
+      if (riscos.some((v) => v >= FREQUENCIA_MINIMA_RELATO)) relato = true;
     }
+    const criticidade = todos.length
+      ? (todos.reduce((a, v) => a + (v - 1) / 4, 0) / todos.length) * 100
+      : 0;
+    if (criticidade >= CRITICIDADE_MINIMA_RELATO) relato = true;
     if (relato && respondentes >= MIN_RESPOSTAS_ITEM) out.push(perigo);
   }
   return out;

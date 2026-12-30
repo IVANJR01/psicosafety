@@ -333,7 +333,7 @@ export function exposicaoImprimivel(texto: string | null | undefined, r?: number
 export function notaTabelaResultado(data: AepDataset): string {
   return (
     NOTA_TABELA_RESULTADO +
-    " Ofensivos: o percentual por GES não é informado, por sigilo (ver seção 05)."
+    " Ofensivos: relato só quando alguém marca Frequentemente/Sempre ou o tema chega a 50%."
   );
 }
 

@@ -174,13 +174,29 @@ describe("relato: assédio separado de eventos violentos", () => {
   }));
 
   it("só ameaça/violência (of3) → eventos violentos, não assédio", () => {
-    const rs = base.map((r, j) => (j === 0 ? { answers: { ...r.answers, of3: 3 } } : r));
+    const rs = base.map((r, j) => (j === 0 ? { answers: { ...r.answers, of3: 4 } } : r));
     expect(relatosOfensivos(rs, dims)).toEqual([VIOLENCIA]);
+  });
+
+  it("gradação: Raramente/Às vezes isolado não é relato; Frequentemente/Sempre é", () => {
+    for (const v of [2, 3]) {
+      const rs = base.map((r, j) => (j === 0 ? { answers: { ...r.answers, of1: v, of3: v } } : r));
+      expect(relatosOfensivos(rs, dims)).toEqual([]);
+    }
+    for (const v of [4, 5]) {
+      const rs = base.map((r, j) => (j === 0 ? { answers: { ...r.answers, of1: v } } : r));
+      expect(relatosOfensivos(rs, dims)).toEqual([ASSEDIO]);
+    }
+  });
+
+  it("gradação: média do tema em 50% ou mais é relato, mesmo só com Às vezes", () => {
+    const rs = base.map((r) => ({ answers: { ...r.answers, of1: 3, of2: 3 } }));
+    expect(relatosOfensivos(rs, dims)).toEqual([ASSEDIO]);
   });
 
   it("só humilhação (of1) ou discriminação (of2) → assédio", () => {
     for (const c of ["of1", "of2"]) {
-      const rs = base.map((r, j) => (j === 0 ? { answers: { ...r.answers, [c]: 2 } } : r));
+      const rs = base.map((r, j) => (j === 0 ? { answers: { ...r.answers, [c]: 4 } } : r));
       expect(relatosOfensivos(rs, dims)).toEqual([ASSEDIO]);
     }
   });
