@@ -19,7 +19,14 @@ export type ClienteRow = {
   /** Demonstração liberada pelo administrador (fim do prazo), ou null. */
   demo_ate: string | null;
   demo_plan_nome: string | null;
+  /** Assinatura paga e em dia (Stripe): libera o acesso sem aprovação manual. */
+  pago: boolean;
+  pago_plan_nome: string | null;
+  pago_ate: string | null;
 };
+
+/** Situação da assinatura que conta como paga e em dia. */
+export const STATUS_PAGO = ["active", "trialing"] as const;
 
 /** Demonstração no prazo? */
 export function demoVigente(r: Pick<ClienteRow, "demo_ate">, agora = new Date()): boolean {
@@ -68,6 +75,22 @@ export async function listClientes(): Promise<ClienteRow[]> {
     ((demos ?? []) as unknown as Demo[]).map((d) => [d.user_id, d]),
   );
 
+  // Assinaturas pagas (o admin lê todas pela política "Admin le assinaturas").
+  type Assin = {
+    user_id: string;
+    status: string;
+    plan_id: string | null;
+    current_period_end: string | null;
+  };
+  const { data: assins } = await supabase
+    .from("assinaturas" as never)
+    .select("user_id, status, plan_id, current_period_end");
+  const pagoMap = new Map<string, Assin>(
+    ((assins ?? []) as unknown as Assin[])
+      .filter((a) => (STATUS_PAGO as readonly string[]).includes(a.status))
+      .map((a) => [a.user_id, a]),
+  );
+
   // 2. empresas — para contar por owner
   const { data: empresas } = await supabase.from("empresas").select("id, owner_user_id");
   const empByOwner = new Map<string, string[]>();
@@ -88,7 +111,10 @@ export async function listClientes(): Promise<ClienteRow[]> {
   });
 
   return (profiles ?? []).map((p: any) => {
-    const plan = p.plan_id ? planMap.get(p.plan_id) : null;
+    const pago = pagoMap.get(p.user_id);
+    // Quem pagou: o plano que vale é o da assinatura, não o do cadastro.
+    const planId = pago?.plan_id ?? p.plan_id;
+    const plan = planId ? planMap.get(planId) : null;
     const ownedEmpresas = empByOwner.get(p.user_id) ?? [];
     let avaliacoes = 0;
     // Conta "empresa_direta" não tem owner_user_id, então não há como ligar o
@@ -106,7 +132,7 @@ export async function listClientes(): Promise<ClienteRow[]> {
       account_type: p.account_type,
       status: p.status,
       created_at: p.created_at,
-      plan_id: p.plan_id,
+      plan_id: planId,
       plan_nome: plan?.nome ?? null,
       plan_tipo: plan?.tipo ?? null,
       max_empresas: plan?.max_empresas ?? null,
@@ -116,6 +142,9 @@ export async function listClientes(): Promise<ClienteRow[]> {
       avaliacoes_usadas: avaliacoes,
       demo_ate: demoMap.get(p.user_id)?.ate ?? null,
       demo_plan_nome: planMap.get(demoMap.get(p.user_id)?.plan_id ?? "")?.nome ?? null,
+      pago: !!pago,
+      pago_plan_nome: pago ? (planMap.get(pago.plan_id ?? "")?.nome ?? null) : null,
+      pago_ate: pago?.current_period_end ?? null,
     };
   });
 }

@@ -33,6 +33,7 @@ import {
   AlertTriangle,
   ShieldOff,
   PlayCircle,
+  CreditCard,
 } from "lucide-react";
 import {
   Dialog,
@@ -86,7 +87,7 @@ function ClientesPage() {
   }, []);
 
   const stats = useMemo(() => {
-    const pendentes = rows.filter((r) => r.status === "pending").length;
+    const pendentes = rows.filter((r) => r.status === "pending" && !r.pago).length;
     const consultores = rows.filter(
       (r) => r.account_type === "consultor" && r.status === "active",
     ).length;
@@ -100,7 +101,7 @@ function ClientesPage() {
   }, [rows]);
 
   const filtered = rows.filter((r) => {
-    if (filtro === "pending" && r.status !== "pending") return false;
+    if (filtro === "pending" && (r.status !== "pending" || r.pago)) return false;
     if (filtro === "consultor" && r.account_type !== "consultor") return false;
     if (filtro === "empresa_direta" && r.account_type !== "empresa_direta") return false;
     if (busca) {
@@ -346,11 +347,11 @@ function ClientesPage() {
           <Button
             size="sm"
             variant="outline"
-            disabled={busy === "lote" || !marcados.some((r) => r.status === "pending")}
+            disabled={busy === "lote" || !marcados.some((r) => r.status === "pending" && !r.pago)}
             onClick={() =>
               emLote(
                 (r) => setClienteStatus(r.user_id, "active"),
-                marcados.filter((r) => r.status === "pending"),
+                marcados.filter((r) => r.status === "pending" && !r.pago),
                 "Cadastros liberados",
               )
             }
@@ -385,9 +386,9 @@ function ClientesPage() {
           <Button
             size="sm"
             variant="outline"
-            disabled={busy === "lote" || !marcados.some((r) => r.status === "active")}
+            disabled={busy === "lote" || !marcados.some((r) => r.status === "active" && !r.pago)}
             onClick={async () => {
-              const alvos = marcados.filter((r) => r.status === "active");
+              const alvos = marcados.filter((r) => r.status === "active" && !r.pago);
               if (
                 !(await confirmar({
                   titulo: `Suspender ${alvos.length} conta(s)?`,
@@ -510,7 +511,15 @@ function ClientesPage() {
                       )}
                     </TableCell>
                     <TableCell>
-                      {r.status === "active" ? (
+                      {r.pago ? (
+                        <Badge className="gap-1 bg-emerald-600 hover:bg-emerald-700">
+                          <CreditCard className="h-3 w-3" />
+                          Pago{r.pago_plan_nome ? ` · ${r.pago_plan_nome}` : ""}
+                          {r.pago_ate
+                            ? ` até ${new Date(r.pago_ate).toLocaleDateString("pt-BR")}`
+                            : ""}
+                        </Badge>
+                      ) : r.status === "active" ? (
                         <Badge className="gap-1 bg-emerald-600 hover:bg-emerald-700">
                           <CheckCircle2 className="h-3 w-3" />
                           Ativo
@@ -552,7 +561,7 @@ function ClientesPage() {
                           <PlayCircle className="h-4 w-4 mr-1" /> Liberar demonstração
                         </Button>
                       )}
-                      {r.status === "pending" ? (
+                      {r.pago ? null : r.status === "pending" ? (
                         <Button size="sm" onClick={() => aprovar(r)} disabled={busy === r.user_id}>
                           <CheckCircle2 className="h-4 w-4 mr-1" /> Liberar
                         </Button>
@@ -576,9 +585,11 @@ function ClientesPage() {
       </Card>
 
       <p className="text-xs text-muted-foreground mt-4">
-        Novos cadastros entram como <strong>Pendente</strong> e ficam bloqueados até serem liberados
-        aqui. <strong>Liberar demonstração</strong> dá acesso completo ao plano escolhido pelo prazo
-        definido, sem pagamento; ao vencer, a conta volta a ser somente consulta e nada é apagado.
+        Novos cadastros entram como <strong>Pendente</strong>. Quem paga a assinatura é liberado
+        automaticamente (aparece como <strong>Pago</strong>); os demais ficam bloqueados até serem
+        liberados aqui. <strong>Liberar demonstração</strong> dá acesso completo ao plano escolhido
+        pelo prazo definido, sem pagamento; ao vencer, a conta volta a ser somente consulta e nada é
+        apagado.
       </p>
 
       <Dialog open={!!demo} onOpenChange={(o) => !o && setDemo(null)}>

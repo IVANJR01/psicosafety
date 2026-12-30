@@ -10,6 +10,8 @@ import {
   type Empresa,
 } from "@/lib/storage";
 import { supabase } from "@/integrations/supabase/client";
+import { useServerFn } from "@tanstack/react-start";
+import { getMeuEntitlement } from "@/lib/billing.functions";
 import logoPsicosafety from "@/assets/psicosafety-logo.webp";
 
 export const Route = createFileRoute("/empresa")({
@@ -34,6 +36,7 @@ const items = [
 function EmpresaLayout() {
   const path = useRouterState({ select: (s) => s.location.pathname });
   const navigate = useNavigate();
+  const lerEntitlement = useServerFn(getMeuEntitlement);
   const [checking, setChecking] = useState(true);
   const [empresa, setEmpresa] = useState<Empresa | null>(null);
 
@@ -65,8 +68,17 @@ function EmpresaLayout() {
           .eq("user_id", user.id)
           .maybeSingle();
         if (profile?.account_type === "empresa_direta" && profile?.status !== "active") {
-          navigate({ to: "/admin/assinar" });
-          return;
+          // Quem pagou (ou está em demonstração) já tem acesso pelo entitlement,
+          // mesmo que o cadastro não tenha sido aprovado à mão.
+          const ent = (await lerEntitlement().catch(() => null)) as {
+            situacao?: string;
+          } | null;
+          if (!mounted) return;
+          const liberado = ent?.situacao === "ativa" || ent?.situacao === "tolerancia";
+          if (!liberado) {
+            navigate({ to: "/admin/assinar" });
+            return;
+          }
         }
       }
       setEmpresa(emp);
