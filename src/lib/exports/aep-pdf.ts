@@ -371,7 +371,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
           : ""),
       "Questionário anônimo, sem identificação nominal do respondente (Guia MTE). " +
         'Cada GES é avaliado individualmente, independentemente do número de trabalhadores (NR-01, 1.5.4.3.1, "c"). ' +
-        "Comportamentos ofensivos permanecem sem percentual por setor; relato de assédio ou violência vai para verificação sigilosa da empresa toda.",
+        "Comportamentos ofensivos aparecem com percentual por setor, como os demais temas; relato de assédio ou violência também é tratado na verificação da empresa toda.",
     ]);
 
     // ============== 03. GES E RESULTADO DO QUESTIONÁRIO ==============

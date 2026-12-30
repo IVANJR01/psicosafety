@@ -139,7 +139,7 @@ describe("tela e PDF mostram as mesmas linhas", async () => {
   const inv = calcularInventario(ds);
   const p = await pdf(ds);
 
-  it("seção 03 (Respostas): tabela idêntica, com sigilo e ofensivos ocultos no relato", () => {
+  it("seção 03 (Respostas): tabela idêntica, com ofensivos em percentual", () => {
     const { colunas, linhas } = tabelaResultadoQuestionario(ds);
     expect(p.sec03.head.slice(3)).toEqual(colunas.map(([, t]) => t));
     expect(p.sec03.body).toEqual(
@@ -147,7 +147,7 @@ describe("tela e PDF mostram as mesmas linhas", async () => {
     );
     expect(ds.relatoOfensivo).toBe(true);
     const col = colunas.findIndex(([id]) => id === "ofensivos");
-    expect(linhas.every((l) => l.valores[col] === "sigilo")).toBe(true);
+    expect(linhas.every((l) => /%$/.test(l.valores[col]))).toBe(true);
     expect(linhas.some((l) => l.label.includes(ROTULO_DEMAIS_SETORES))).toBe(false);
     expect(linhas.some((l) => l.sigilo)).toBe(false);
     for (const nome of ["Administrativo", "Limpeza"]) {

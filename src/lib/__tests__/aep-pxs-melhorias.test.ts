@@ -220,11 +220,11 @@ describe("sigilo de comportamentos ofensivos por GES", () => {
     }
   });
 
-  it("seção 03 não imprime % de ofensivos por GES", async () => {
+  it("seção 03 imprime % de ofensivos por GES (decisão do responsável técnico)", async () => {
     const { estatistica, estatisticaHead } = await gerar(ds);
     const col = estatisticaHead.indexOf("Ofensivos");
     expect(col).toBeGreaterThan(0);
-    for (const linha of estatistica) expect(linha[col]).toBe("sigilo");
+    for (const linha of estatistica) expect(linha[col]).toMatch(/%$/);
   });
 
   it("seção 05: relato vindo de GES com 3+ respostas mostra a nota geral", async () => {
@@ -251,12 +251,12 @@ describe("sigilo de comportamentos ofensivos por GES", () => {
     expect(l[7]).toContain("VERIFICAÇÃO SIGILOSA");
   });
 
-  it("o percentual de ofensivos por GES não é impresso, com ou sem relato", async () => {
+  it("o percentual de ofensivos por GES é impresso, com ou sem relato", async () => {
     const semRelato = montar([...grupo("Costura", 6), ...grupo("Loja", 4)]);
     expect(semRelato.relatoOfensivo).toBe(false);
     const { estatistica, estatisticaHead } = await gerar(semRelato);
     const col = estatisticaHead.indexOf("Ofensivos");
-    expect(estatistica.every((l) => l[col] === "sigilo")).toBe(true);
+    expect(estatistica.every((l) => /%$/.test(l[col]))).toBe(true);
   });
 });
 

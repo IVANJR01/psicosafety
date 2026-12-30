@@ -171,7 +171,7 @@ async function renderPgrPdfDocument(input: PgrRenderInput) {
     yNotaTabela1,
   );
 
-  // POR SETOR (cada GES na própria linha; ofensivos sem percentual por setor)
+  // POR SETOR (cada GES na própria linha; ofensivos com percentual, como os demais)
   if (setoresVisiveis.length > 0 || temSetorSigilo) {
     doc.addPage();
     doc.setFontSize(14);
@@ -187,9 +187,7 @@ async function renderPgrPdfDocument(input: PgrRenderInput) {
         body: setoresVisiveis.map((s) => [
           s.setor,
           String(s.n),
-          ...s.porDim.map((d) =>
-            d.dimId === "ofensivos" ? "sigilo" : d.n > 0 ? `${d.score}%` : "—",
-          ),
+          ...s.porDim.map((d) => (d.n > 0 ? `${d.score}%` : "—")),
         ]),
         headStyles: { fillColor: [15, 23, 42], textColor: 255, fontSize: 7 },
         bodyStyles: { fontSize: 8 },
