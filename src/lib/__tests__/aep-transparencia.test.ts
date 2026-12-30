@@ -336,7 +336,7 @@ describe("revisão técnica dez/2026: auditoria de P, sigilo de GES < 3 e supres
     expect(consolidado.linhasExibicao).toEqual(["Costureira (4)"]);
   });
 
-  it("nome de função suprimida não reaparece em nenhuma seção ou campo do PDF", async () => {
+  it("funções saem com nome e quantidade, como no painel (o setor já mostra o próprio N)", async () => {
     const textosPdf: string[] = [];
     const savedFiles: string[] = [];
     const origCarregar = pdfLoader.carregarJsPdf;
@@ -417,22 +417,16 @@ describe("revisão técnica dez/2026: auditoria de P, sigilo de GES < 3 e supres
       const conteudoCompleto = textosPdf.join("\n");
       const conteudoNormalizado = conteudoCompleto.replace(/\s+/g, " ");
       expect(conteudoCompleto).toContain("OperadorPrincipal");
-      expect(conteudoCompleto).not.toContain("FuncaoSigilosaAlfa");
-      expect(conteudoCompleto).not.toContain("FuncaoUnicaSigilosa");
-      // GES Apoio (< 3 respostas) aparece nas tabelas (Caracterização, Subsídios PGR e Recomendações) em modo qualitativo, sem cargo individual ou contagem/escore
-      expect(conteudoCompleto).not.toContain("FuncaoPequenaGes");
+      expect(conteudoNormalizado).toContain("OperadorPrincipal (15)");
+      expect(conteudoNormalizado).toContain("FuncaoSigilosaAlfa (3)");
+      expect(conteudoNormalizado).toContain("FuncaoUnicaSigilosa (3)");
+      expect(conteudoNormalizado).toContain("FuncaoPequenaGes (2)");
       expect(conteudoNormalizado).toContain("Apoio");
-      expect(conteudoNormalizado).toContain("Função(ões) omitida(s) por sigilo");
+      expect(conteudoNormalizado).not.toContain("omitida(s) por sigilo");
+      expect(conteudoNormalizado).not.toContain("Demais funções — omitidas por sigilo");
       expect(conteudoNormalizado).not.toContain("Sem nota por sigilo (menos de 3 respostas)");
       expect(conteudoNormalizado).not.toContain("2 respostas — resultado provisório");
       expect(conteudoNormalizado).toContain("Respostas válidas 23");
-      expect(conteudoCompleto).not.toContain("(15)");
-      expect(conteudoNormalizado).not.toContain("FuncaoSigilosaAlfa (3)");
-      expect(conteudoNormalizado).not.toContain("FuncaoUnicaSigilosa (3)");
-      expect(conteudoNormalizado).toContain("Demais funções — omitidas por sigilo");
-      expect(conteudoNormalizado).toContain(
-        "Funções e quantidades com até 3 respostas são omitidas por sigilo.",
-      );
       expect(conteudoNormalizado).not.toContain('[Informar controles ou "Nenhuma"]');
       // Decisão do responsável técnico (dez/2026): o AEP traz classificação
       // P × S PROVISÓRIA (NR-01, 1.5.7.3.2 "i"), marcada para confirmação em campo.

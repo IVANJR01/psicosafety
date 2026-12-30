@@ -54,7 +54,6 @@ import {
   type Nivel5,
   ROTULO_DEMAIS_SETORES,
   dominiosNaoMedidos,
-  suprimirSubgruposFuncoes,
 } from "./aep-data";
 
 // ---------------------------------------------------------------- rótulos
@@ -138,7 +137,9 @@ export function tabelaResultadoQuestionario(
   const funcoesDoGes = (label: string): string => {
     const g = data.gesInventario.find((x) => x.label === label);
     if (!g) return "—";
-    return suprimirSubgruposFuncoes(g.funcoes).linhasExibicao.join("\n") || "—";
+    // Igual ao painel: o setor já aparece com o próprio N, então esconder a
+    // função não protegia ninguém. Lista cada função com a quantidade.
+    return listarFuncoesDoGes(g.funcoes).join("\n") || "—";
   };
   const linhas = data.estatisticaQuestionario.map((l): LinhaResultadoGes => {
     const agrupado = l.label.startsWith(`${ROTULO_DEMAIS_SETORES}:`);
@@ -185,7 +186,22 @@ export const CELULA_AUSENTE = "—";
 
 export const NOTA_TABELA_RESULTADO =
   "Valores = criticidade média do domínio. 0% = nenhum risco percebido na escala; 100% = máximo da escala. " +
-  "n/a = domínio não medido nesta versão. Funções e quantidades com até 3 respostas são omitidas por sigilo.";
+  "n/a = domínio não medido nesta versão.";
+
+/** Funções do GES com a quantidade, sem repetição e da maior para a menor. */
+export function listarFuncoesDoGes(funcoes: { funcao: string | null; n: number }[]): string[] {
+  const mapa = new Map<string, number>();
+  for (const f of funcoes) {
+    const k = String(f.funcao ?? "")
+      .replace(/[,;\s]+$/g, "")
+      .trim();
+    if (!k) continue;
+    mapa.set(k, (mapa.get(k) ?? 0) + f.n);
+  }
+  return [...mapa]
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "pt-BR"))
+    .map(([funcao, n]) => `${funcao} (${n})`);
+}
 
 /** Fórmulas da seção 02, em ASCII (o × do Helvetica saía corrompido no PDF). */
 export const TEXTO_FORMULA_CRITICIDADE =
