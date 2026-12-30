@@ -130,3 +130,11 @@ if [ "$q1" != 1 ] || [ "$t1" != 100 ] || [ "$q2" != 5 ] || [ "$t2" != 100 ]; the
 fi
 echo "OK: concorrência da quota de respostas"
 
+
+# Demonstração automática no cadastro (aplicada por último: os testes acima
+# criam perfis que devem nascer sem demonstração).
+echo "→ aplicando 20261230180000_demonstracao_automatica.sql"
+psql_db -f "$RAIZ/supabase/migrations/20261230180000_demonstracao_automatica.sql"
+psql_db -f "$RAIZ/supabase/migrations/20261230180000_demonstracao_automatica.sql"
+echo "→ testes demonstracao-automatica.test.sql"
+psql_db -f "$RAIZ/supabase/tests/demonstracao-automatica.test.sql"

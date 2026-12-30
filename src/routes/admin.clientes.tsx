@@ -45,6 +45,8 @@ import {
 } from "@/components/ui/dialog";
 import {
   listClientes,
+  clientesVistosEm,
+  marcarClientesVistos,
   setClienteStatus,
   setClientePlan,
   liberarDemonstracao,
@@ -74,6 +76,11 @@ function ClientesPage() {
   );
   const [busca, setBusca] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
+  // Cadastros depois da última visita ganham o selo "Novo"; abrir a tela zera o aviso.
+  const [vistoAntes] = useState(() => clientesVistosEm());
+  useEffect(() => {
+    marcarClientesVistos();
+  }, []);
   // Antes de qualquer uso (filtros e contagens abaixo leem a seleção).
   const [selecionados, setSelecionados] = useState<Set<string>>(new Set());
 
@@ -540,6 +547,12 @@ function ClientesPage() {
                     </TableCell>
                     <TableCell className="text-xs text-muted-foreground">
                       {new Date(r.created_at).toLocaleDateString("pt-BR")}
+                      {r.account_type !== "admin" &&
+                        Date.parse(r.created_at) > Date.parse(vistoAntes) && (
+                          <Badge className="ml-2 bg-red-500 hover:bg-red-500 text-[10px]">
+                            Novo
+                          </Badge>
+                        )}
                     </TableCell>
                     <TableCell className="text-right space-x-2 whitespace-nowrap">
                       {demoVigente(r) ? (
@@ -585,11 +598,11 @@ function ClientesPage() {
       </Card>
 
       <p className="text-xs text-muted-foreground mt-4">
-        Novos cadastros entram como <strong>Pendente</strong>. Quem paga a assinatura é liberado
-        automaticamente (aparece como <strong>Pago</strong>); os demais ficam bloqueados até serem
-        liberados aqui. <strong>Liberar demonstração</strong> dá acesso completo ao plano escolhido
-        pelo prazo definido, sem pagamento; ao vencer, a conta volta a ser somente consulta e nada é
-        apagado.
+        Todo cadastro novo já entra com <strong>demonstração de 3 dias</strong>, automática, e
+        aparece com o selo <strong>Novo</strong> (o número vermelho no menu avisa quantos chegaram).
+        Quem paga a assinatura é liberado automaticamente (aparece como <strong>Pago</strong>).{" "}
+        <strong>Liberar demonstração</strong> dá acesso completo ao plano escolhido pelo prazo
+        definido, sem pagamento; ao vencer, a conta volta a ser somente consulta e nada é apagado.
       </p>
 
       <Dialog open={!!demo} onOpenChange={(o) => !o && setDemo(null)}>

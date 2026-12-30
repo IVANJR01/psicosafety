@@ -170,3 +170,41 @@ export async function getCurrentProfileStatus(): Promise<"pending" | "active" | 
   if (error) return null;
   return (data as any) ?? null;
 }
+
+// ---------------------------------------------------------------------------
+// Aviso de cadastros novos para o dono do sistema.
+// "Visto em" fica no navegador: é só para o aviso, não decide acesso.
+// ---------------------------------------------------------------------------
+const CHAVE_VISTO = "psicosafety:clientes-vistos-em";
+export const EVENTO_CLIENTES_VISTOS = "psicosafety:clientes-vistos";
+
+/** Última vez que o admin abriu Liberações (padrão: 7 dias atrás). */
+export function clientesVistosEm(agora = new Date()): string {
+  try {
+    const v = localStorage.getItem(CHAVE_VISTO);
+    if (v && !Number.isNaN(Date.parse(v))) return v;
+  } catch {
+    // sem localStorage: usa o padrão
+  }
+  return new Date(agora.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString();
+}
+
+export function marcarClientesVistos(agora = new Date()) {
+  try {
+    localStorage.setItem(CHAVE_VISTO, agora.toISOString());
+  } catch {
+    // sem localStorage: o aviso só não zera
+  }
+  if (typeof window !== "undefined") window.dispatchEvent(new Event(EVENTO_CLIENTES_VISTOS));
+}
+
+/** Quantos cadastros (não admin) entraram depois de `desde`. */
+export async function contarCadastrosNovos(desde: string): Promise<number> {
+  const { count, error } = await supabase
+    .from("profiles")
+    .select("user_id", { count: "exact", head: true })
+    .neq("account_type", "admin")
+    .gt("created_at", desde);
+  if (error) return 0;
+  return count ?? 0;
+}

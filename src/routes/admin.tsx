@@ -29,6 +29,11 @@ import { useEntitlement } from "@/hooks/use-entitlement";
 import { temUsoParaMostrar } from "@/lib/entitlement";
 import { AvisoAssinatura } from "@/components/admin/AvisoAssinatura";
 import { supabase } from "@/integrations/supabase/client";
+import {
+  clientesVistosEm,
+  contarCadastrosNovos,
+  EVENTO_CLIENTES_VISTOS,
+} from "@/lib/admin-clientes";
 import { toast } from "sonner";
 import logoPsicosafety from "@/assets/psicosafety-logo.webp";
 
@@ -165,6 +170,25 @@ function AdminLayout() {
   const [email, setEmail] = useState<string>("");
   const [account, setAccount] = useState<AccountUsage | null>(null);
   const [profileStatus, setProfileStatus] = useState<"pending" | "active" | null>(null);
+  // Aviso de cadastros novos (só para o dono do sistema).
+  const [novosCadastros, setNovosCadastros] = useState(0);
+  const ehDono = account?.accountType === "admin";
+  useEffect(() => {
+    if (!ehDono) return;
+    let ativo = true;
+    const atualizar = () =>
+      contarCadastrosNovos(clientesVistosEm()).then((n) => {
+        if (ativo) setNovosCadastros(n);
+      });
+    atualizar();
+    const intervalo = window.setInterval(atualizar, 60_000);
+    window.addEventListener(EVENTO_CLIENTES_VISTOS, atualizar);
+    return () => {
+      ativo = false;
+      window.clearInterval(intervalo);
+      window.removeEventListener(EVENTO_CLIENTES_VISTOS, atualizar);
+    };
+  }, [ehDono, path]);
   // Estado comercial (plano, uso, se pode operar): sempre do entitlement.
   const { ent, carregando: carregandoEnt } = useEntitlement(path);
 
@@ -329,7 +353,7 @@ function AdminLayout() {
               </div>
             </div>
           )}
-          <NavList grouped={grouped} path={path} />
+          <NavList grouped={grouped} path={path} novosCadastros={novosCadastros} />
 
           <div className="p-3 border-t border-white/10">
             <div className="flex items-center gap-3 px-2 py-2 rounded-lg bg-white/5">
@@ -402,7 +426,7 @@ function AdminLayout() {
                       {tipoLabel}
                     </div>
                   </SheetHeader>
-                  <NavList grouped={grouped} path={path} />
+                  <NavList grouped={grouped} path={path} novosCadastros={novosCadastros} />
                   <div className="p-3 border-t border-white/10">
                     <Button
                       variant="ghost"
@@ -467,9 +491,11 @@ function UsageBar({ label, used, max }: { label: string; used: number; max: numb
 function NavList({
   grouped,
   path,
+  novosCadastros = 0,
 }: {
   grouped: Record<string, (typeof items)[number][]>;
   path: string;
+  novosCadastros?: number;
 }) {
   return (
     <nav className="flex-1 px-3 py-4 space-y-6 overflow-y-auto">
@@ -496,6 +522,14 @@ function NavList({
                     className={`h-4 w-4 shrink-0 ${active ? "text-white" : "text-white/55"}`}
                   />
                   <span className="truncate">{it.label}</span>
+                  {it.to === "/admin/clientes" && novosCadastros > 0 && (
+                    <span
+                      className="ml-auto rounded-full bg-red-500 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-white"
+                      aria-label={`${novosCadastros} cadastro(s) novo(s)`}
+                    >
+                      {novosCadastros > 99 ? "99+" : novosCadastros}
+                    </span>
+                  )}
                 </Link>
               );
             })}
