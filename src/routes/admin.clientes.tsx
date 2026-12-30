@@ -21,6 +21,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   CheckCircle2,
   Clock,
@@ -108,6 +109,19 @@ function ClientesPage() {
     return true;
   });
 
+  const marcados = rows.filter((r) => selecionados.has(r.user_id));
+  const todosVisiveisMarcados =
+    filtered.length > 0 && filtered.every((r) => selecionados.has(r.user_id));
+  const marcarVisiveis = (marcar: boolean) =>
+    setSelecionados((atual) => {
+      const novo = new Set(atual);
+      for (const r of filtered) {
+        if (marcar) novo.add(r.user_id);
+        else novo.delete(r.user_id);
+      }
+      return novo;
+    });
+
   const aprovar = async (r: ClienteRow) => {
     setBusy(r.user_id);
     try {
@@ -142,26 +156,73 @@ function ClientesPage() {
       setBusy(null);
     }
   };
-  const [demo, setDemo] = useState<{ r: ClienteRow; planId: string; dias: string } | null>(null);
-  const abrirDemo = (r: ClienteRow) => {
+  const [demo, setDemo] = useState<{ alvos: ClienteRow[]; planId: string; dias: string } | null>(
+    null,
+  );
+  const abrirDemo = (alvos: ClienteRow[]) => {
+    const r = alvos[0];
+    if (!r) return;
     const doTipo = plans.filter((p) => p.tipo === r.account_type);
-    setDemo({ r, planId: r.plan_id ?? doTipo[0]?.id ?? plans[0]?.id ?? "", dias: "3" });
+    setDemo({ alvos, planId: r.plan_id ?? doTipo[0]?.id ?? plans[0]?.id ?? "", dias: "3" });
   };
   const confirmarDemo = async () => {
     if (!demo?.planId) return;
-    const { r } = demo;
-    setBusy(r.user_id);
-    try {
-      if (r.status === "pending") await setClienteStatus(r.user_id, "active");
-      await liberarDemonstracao(r.user_id, demo.planId, Number(demo.dias));
-      toast.success(`Demonstração liberada para ${r.email} por ${demo.dias} dias`);
-      setDemo(null);
-      await reload();
-    } catch (e) {
-      toast.error((e as Error).message);
-    } finally {
-      setBusy(null);
+    const { alvos } = demo;
+    setBusy("lote");
+    let ok = 0;
+    const falhas: string[] = [];
+    for (const r of alvos) {
+      try {
+        if (r.status === "pending") await setClienteStatus(r.user_id, "active");
+        await liberarDemonstracao(r.user_id, demo.planId, Number(demo.dias));
+        ok++;
+      } catch (e) {
+        falhas.push(`${r.email}: ${(e as Error).message}`);
+      }
     }
+    if (ok)
+      toast.success(
+        alvos.length === 1
+          ? `Demonstração liberada para ${alvos[0].email} por ${demo.dias} dias`
+          : `Demonstração liberada para ${ok} conta(s) por ${demo.dias} dias`,
+      );
+    if (falhas.length) toast.error(`Não liberou ${falhas.length}: ${falhas[0]}`);
+    setDemo(null);
+    setSelecionados(new Set());
+    await reload();
+    setBusy(null);
+  };
+
+  // Seleção em lote
+  const [selecionados, setSelecionados] = useState<Set<string>>(new Set());
+  const alternar = (id: string, marcado: boolean) =>
+    setSelecionados((atual) => {
+      const novo = new Set(atual);
+      if (marcado) novo.add(id);
+      else novo.delete(id);
+      return novo;
+    });
+  const emLote = async (
+    acao: (r: ClienteRow) => Promise<unknown>,
+    alvos: ClienteRow[],
+    sucesso: string,
+  ) => {
+    setBusy("lote");
+    let ok = 0;
+    const falhas: string[] = [];
+    for (const r of alvos) {
+      try {
+        await acao(r);
+        ok++;
+      } catch (e) {
+        falhas.push(`${r.email}: ${(e as Error).message}`);
+      }
+    }
+    if (ok) toast.success(`${sucesso}: ${ok} conta(s)`);
+    if (falhas.length) toast.error(`Falhou em ${falhas.length}: ${falhas[0]}`);
+    setSelecionados(new Set());
+    await reload();
+    setBusy(null);
   };
   const encerrarDemo = async (r: ClienteRow) => {
     if (
@@ -265,12 +326,110 @@ function ClientesPage() {
         </div>
       </div>
 
+      {marcados.length > 0 && (
+        <div
+          role="region"
+          aria-label="Ações em lote"
+          className="sticky top-2 z-10 mt-4 flex flex-wrap items-center gap-2 rounded-lg border bg-background p-3 shadow-sm"
+        >
+          <span className="text-sm font-medium mr-2">
+            {marcados.length} selecionada{marcados.length === 1 ? "" : "s"}
+          </span>
+          <Button
+            size="sm"
+            disabled={busy === "lote" || plans.length === 0}
+            onClick={() => abrirDemo(marcados)}
+          >
+            <PlayCircle className="h-4 w-4 mr-1" /> Liberar demonstração
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busy === "lote" || !marcados.some((r) => r.status === "pending")}
+            onClick={() =>
+              emLote(
+                (r) => setClienteStatus(r.user_id, "active"),
+                marcados.filter((r) => r.status === "pending"),
+                "Cadastros liberados",
+              )
+            }
+          >
+            <CheckCircle2 className="h-4 w-4 mr-1" /> Liberar cadastro
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busy === "lote" || !marcados.some((r) => demoVigente(r))}
+            onClick={async () => {
+              const alvos = marcados.filter((r) => demoVigente(r));
+              if (
+                !(await confirmar({
+                  titulo: `Encerrar ${alvos.length} demonstração(ões)?`,
+                  descricao:
+                    "As contas voltam a ter acesso somente para consulta. Empresas, campanhas e respostas continuam guardadas.",
+                  confirmar: "Encerrar",
+                  destrutivo: true,
+                }))
+              )
+                return;
+              await emLote(
+                (r) => encerrarDemonstracao(r.user_id),
+                alvos,
+                "Demonstrações encerradas",
+              );
+            }}
+          >
+            Encerrar demonstração
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busy === "lote" || !marcados.some((r) => r.status === "active")}
+            onClick={async () => {
+              const alvos = marcados.filter((r) => r.status === "active");
+              if (
+                !(await confirmar({
+                  titulo: `Suspender ${alvos.length} conta(s)?`,
+                  descricao:
+                    "Elas deixam de entrar no sistema até serem reativadas. Nenhum dado é apagado.",
+                  confirmar: "Suspender",
+                  destrutivo: true,
+                }))
+              )
+                return;
+              await emLote(
+                (r) => setClienteStatus(r.user_id, "pending"),
+                alvos,
+                "Contas suspensas",
+              );
+            }}
+          >
+            <ShieldOff className="h-4 w-4 mr-1" /> Suspender
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            className="ml-auto"
+            onClick={() => setSelecionados(new Set())}
+          >
+            Limpar seleção
+          </Button>
+        </div>
+      )}
+
       {/* Tabela */}
       <Card className="mt-4">
         <CardContent className="pt-6 overflow-x-auto">
           <Table>
             <TableHeader>
               <TableRow>
+                <TableHead className="w-10">
+                  <Checkbox
+                    aria-label="Selecionar todas as contas visíveis"
+                    checked={todosVisiveisMarcados}
+                    onCheckedChange={(v) => marcarVisiveis(v === true)}
+                  />
+                </TableHead>
                 <TableHead>Cliente</TableHead>
                 <TableHead>Tipo</TableHead>
                 <TableHead>Plano</TableHead>
@@ -283,7 +442,7 @@ function ClientesPage() {
             <TableBody>
               {filtered.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={7} className="text-center py-10 text-muted-foreground">
+                  <TableCell colSpan={8} className="text-center py-10 text-muted-foreground">
                     <Users className="h-8 w-8 mx-auto mb-2 opacity-50" />
                     Nenhum cliente nesse filtro.
                   </TableCell>
@@ -297,7 +456,17 @@ function ClientesPage() {
                 const tipoLabel = r.account_type === "consultor" ? "Consultor" : "Empresa direta";
                 const TipoIcon = r.account_type === "consultor" ? Briefcase : Building2;
                 return (
-                  <TableRow key={r.user_id}>
+                  <TableRow
+                    key={r.user_id}
+                    data-state={selecionados.has(r.user_id) ? "selected" : undefined}
+                  >
+                    <TableCell>
+                      <Checkbox
+                        aria-label={`Selecionar ${r.email}`}
+                        checked={selecionados.has(r.user_id)}
+                        onCheckedChange={(v) => alternar(r.user_id, v === true)}
+                      />
+                    </TableCell>
                     <TableCell>
                       <div className="font-medium">{r.display_name ?? "—"}</div>
                       <div className="text-xs text-muted-foreground">{r.email}</div>
@@ -376,7 +545,7 @@ function ClientesPage() {
                         <Button
                           size="sm"
                           variant="outline"
-                          onClick={() => abrirDemo(r)}
+                          onClick={() => abrirDemo([r])}
                           disabled={busy === r.user_id || plans.length === 0}
                         >
                           <PlayCircle className="h-4 w-4 mr-1" /> Liberar demonstração
@@ -416,8 +585,11 @@ function ClientesPage() {
           <DialogHeader>
             <DialogTitle>Liberar demonstração</DialogTitle>
             <DialogDescription>
-              {demo?.r.email} poderá cadastrar empresas, abrir campanhas e coletar respostas com os
-              limites do plano escolhido. Ao vencer, a conta volta a ser somente consulta.
+              {demo && demo.alvos.length > 1
+                ? `${demo.alvos.length} contas poderão`
+                : `${demo?.alvos[0]?.email} poderá`}{" "}
+              cadastrar empresas, abrir campanhas e coletar respostas com os limites do plano
+              escolhido. Ao vencer, a conta volta a ser somente consulta.
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-4 sm:grid-cols-2">
@@ -470,7 +642,7 @@ function ClientesPage() {
             <Button variant="ghost" onClick={() => setDemo(null)}>
               Cancelar
             </Button>
-            <Button onClick={confirmarDemo} disabled={!demo?.planId || busy === demo?.r.user_id}>
+            <Button onClick={confirmarDemo} disabled={!demo?.planId || busy === "lote"}>
               Liberar demonstração
             </Button>
           </DialogFooter>
