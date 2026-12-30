@@ -482,31 +482,11 @@ export function pendenciasEmissaoAep(
     out.push({ tipo, detalhe, grupo, item });
   };
   const limpo = (t: string) => t.replace(/\s+/g, " ").trim();
-  const resultado = tabelaResultadoQuestionario(data, efetivoPorGes, avaliacoes);
-  for (const l of resultado.linhas) {
-    if (l.efetivo === CELULA_AUSENTE) {
-      push(
-        "efetivo",
-        `Efetivo total: ${l.rotulo.replace(/\n/g, " ")}`,
-        limpo(l.rotulo),
-        "efetivo total",
-      );
-    }
-  }
+  // Efetivo e expostos são opcionais: sem eles o PDF mostra "—" e não é pendência.
   const blocos = blocosInventario(inv, efetivoPorGes, avaliacoes);
   for (const s of blocos.setores) {
-    const processoVazio = !s.processo || s.processo === CELULA_AUSENTE;
-    const expostosVazio = !s.expostos || s.expostos === CELULA_AUSENTE;
-    if (processoVazio || expostosVazio) {
-      const falta = [processoVazio ? "Processo" : null, expostosVazio ? "Expostos" : null]
-        .filter(Boolean)
-        .join("/");
-      push(
-        "processo_expostos",
-        `${falta}: ${s.setor}`,
-        limpo(s.setor),
-        falta.toLowerCase().replace("/", " e "),
-      );
+    if (!s.processo || s.processo === CELULA_AUSENTE) {
+      push("processo_expostos", `Processo: ${s.setor}`, limpo(s.setor), "processo");
     }
   }
   for (const a of inv.ajustesFeitos) {

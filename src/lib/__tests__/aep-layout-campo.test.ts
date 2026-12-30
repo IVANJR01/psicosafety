@@ -199,7 +199,11 @@ describe("seção 05: os 9 itens da NR-01 em colunas próprias", () => {
     const riscos = tabelas.filter((t) => t.head.includes("Perigo e fonte"));
     expect(riscos[idx].body[0][0]).not.toMatch(/Pendente de avaliação em campo/);
     expect(riscos[idx].body.some((l) => /^[1-5]$/.test(l[4]) && /^[1-5]$/.test(l[5]))).toBe(true);
-    expect(riscos[idx].body.some((l) => /^(Trivial|Tolerável|Moderado|Substancial|Intolerável)$/.test(l[6]))).toBe(true);
+    expect(
+      riscos[idx].body.some((l) =>
+        /^(Trivial|Tolerável|Moderado|Substancial|Intolerável)$/.test(l[6]),
+      ),
+    ).toBe(true);
     expect(texto).toContain(
       "O P do questionário é provisório até confirmação em campo (NR-01, 1.5.4.4.5.3).",
     );
@@ -341,17 +345,19 @@ describe("seção 07: local e data", () => {
   it("fonte única: Cidade/UF e data America/Fortaleza; em branco só sob flag", () => {
     expect(formatarLocalAssinaturaAep({ cidade: "Fortaleza", estado: "ce" })).toBe("Fortaleza/CE");
     expect(
-      formatarLocalAssinaturaAep({ endereco: "Rua das Flores, 10, Centro, Juazeiro do Norte - CE" }),
+      formatarLocalAssinaturaAep({
+        endereco: "Rua das Flores, 10, Centro, Juazeiro do Norte - CE",
+      }),
     ).toBe("Juazeiro do Norte/CE");
     expect(formatarLocalAssinaturaAep({ cidade: "  ", estado: "" })).toBe("");
     expect(formatarDataEmissaoAep(agora)).toBe("20/12/2026");
     expect(formatarDataEmissaoAep("20/12/2026")).toBe("20/12/2026");
-    expect(
-      linhaLocalEDataAssinatura({ cidade: "Fortaleza", estado: "CE" }, { agora }),
-    ).toBe("Local e data: Fortaleza/CE, 20/12/2026");
-    expect(linhaLocalEDataAssinatura({ cidade: "Fortaleza", estado: "CE" }, { emBranco: true })).toBe(
-      LOCAL_E_DATA_ASSINATURA,
+    expect(linhaLocalEDataAssinatura({ cidade: "Fortaleza", estado: "CE" }, { agora })).toBe(
+      "Local e data: Fortaleza/CE, 20/12/2026",
     );
+    expect(
+      linhaLocalEDataAssinatura({ cidade: "Fortaleza", estado: "CE" }, { emBranco: true }),
+    ).toBe(LOCAL_E_DATA_ASSINATURA);
     expect(linhaLocalEDataAssinatura(null, { agora })).toBe(
       "Local e data: ________________________, 20/12/2026",
     );
@@ -428,22 +434,21 @@ describe("fórmulas, faixas de P e exposição sem vazamento de R", () => {
 });
 
 describe("checklist de pré-emissão", () => {
-  it("lista efetivo, processo/expostos, justificativa genérica e cidade/UF", () => {
+  it("não cobra efetivo nem expostos; lista justificativa genérica e cidade/UF", () => {
     const ds = montar(base());
     const inv = calcularInventario(ds);
     const pend = pendenciasEmissaoAep(ds, inv);
-    expect(pend.some((p) => p.tipo === "efetivo")).toBe(true);
-    expect(pend.some((p) => p.tipo === "processo_expostos")).toBe(true);
-    expect(pend.filter((p) => p.tipo === "processo_expostos").every((p) => p.detalhe.startsWith("Expostos:"))).toBe(
-      true,
-    );
+    expect(pend.some((p) => p.tipo === "efetivo")).toBe(false);
+    expect(pend.map((p) => p.detalhe).join("\n")).not.toMatch(/Efetivo|Expostos/);
     expect(pend.some((p) => p.tipo === "assinatura")).toBe(true);
     expect(pend.find((p) => p.tipo === "assinatura")?.detalhe).toMatch(/Cidade\/UF/);
     expect(pend.map((p) => p.detalhe).join("\n")).not.toMatch(/\[Preencher\]|\/20__/);
     const comLocal = montar(base(), { nome: "Fictícia", cidade: "Fortaleza", estado: "CE" });
-    expect(pendenciasEmissaoAep(comLocal, calcularInventario(comLocal)).some((p) => p.tipo === "assinatura")).toBe(
-      false,
-    );
+    expect(
+      pendenciasEmissaoAep(comLocal, calcularInventario(comLocal)).some(
+        (p) => p.tipo === "assinatura",
+      ),
+    ).toBe(false);
   });
 
   it("justificativaImprimivel recusa genérico e rR=/Tc; exposicaoImprimivel recusa 8", () => {
@@ -451,7 +456,9 @@ describe("checklist de pré-emissão", () => {
     expect(justificativaImprimivel("Verificado em campo")).toBe(false);
     expect(justificativaImprimivel("rR= Tc")).toBe(false);
     expect(
-      justificativaImprimivel("Visita em 10/11: metas trocadas sem aviso, relatado por toda a equipe."),
+      justificativaImprimivel(
+        "Visita em 10/11: metas trocadas sem aviso, relatado por toda a equipe.",
+      ),
     ).toBe(true);
     expect(exposicaoImprimivel("8", 8)).toBe("—");
     expect(exposicaoImprimivel("8 horas/dia")).toBe("8 horas/dia");
