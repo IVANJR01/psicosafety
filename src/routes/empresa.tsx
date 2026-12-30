@@ -12,6 +12,8 @@ import {
 import { supabase } from "@/integrations/supabase/client";
 import { useServerFn } from "@tanstack/react-start";
 import { getMeuEntitlement } from "@/lib/billing.functions";
+import { useEntitlement } from "@/hooks/use-entitlement";
+import { AvisoAssinatura } from "@/components/admin/AvisoAssinatura";
 import logoPsicosafety from "@/assets/psicosafety-logo.webp";
 
 export const Route = createFileRoute("/empresa")({
@@ -37,6 +39,8 @@ function EmpresaLayout() {
   const path = useRouterState({ select: (s) => s.location.pathname });
   const navigate = useNavigate();
   const lerEntitlement = useServerFn(getMeuEntitlement);
+  // Aviso de demonstração / assinatura no topo da área da empresa.
+  const { ent } = useEntitlement(path);
   const [checking, setChecking] = useState(true);
   const [empresa, setEmpresa] = useState<Empresa | null>(null);
 
@@ -193,6 +197,7 @@ function EmpresaLayout() {
           })}
         </nav>
         <main className="flex-1 p-4 md:p-8">
+          <AvisoAssinatura ent={ent} />
           <Outlet />
         </main>
       </div>

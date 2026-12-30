@@ -114,5 +114,26 @@ export const getMeuEntitlement = createServerFn({ method: "GET" })
       console.error("[entitlement]", error.message);
       throw new Error("Não foi possível ler o uso do plano.");
     }
-    return lerEntitlement(data);
+    const ent = lerEntitlement(data);
+    // Demonstração que já acabou: a tela avisa e leva para os planos.
+    if (!ent.demonstracao && !ent.podeOperar && ent.situacao !== "admin") {
+      const { data: demo } = await (
+        supabaseAdmin as unknown as {
+          from: (t: string) => {
+            select: (c: string) => {
+              eq: (
+                k: string,
+                v: string,
+              ) => { maybeSingle: () => Promise<{ data: { ate: string } | null }> };
+            };
+          };
+        }
+      )
+        .from("demonstracoes")
+        .select("ate")
+        .eq("user_id", context.userId)
+        .maybeSingle();
+      if (demo?.ate && Date.parse(demo.ate) <= Date.now()) ent.demonstracaoEncerradaEm = demo.ate;
+    }
+    return ent;
   });

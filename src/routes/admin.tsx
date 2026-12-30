@@ -26,7 +26,7 @@ import { adminLogout, getCurrentUser } from "@/lib/storage";
 import { getCurrentAccountInfo, type AccountUsage } from "@/lib/account";
 import { getCurrentProfileStatus } from "@/lib/admin-clientes";
 import { useEntitlement } from "@/hooks/use-entitlement";
-import { temUsoParaMostrar } from "@/lib/entitlement";
+import { demonstracaoEncerrada, temUsoParaMostrar } from "@/lib/entitlement";
 import { AvisoAssinatura } from "@/components/admin/AvisoAssinatura";
 import { supabase } from "@/integrations/supabase/client";
 import {
@@ -191,6 +191,18 @@ function AdminLayout() {
   }, [ehDono, path]);
   // Estado comercial (plano, uso, se pode operar): sempre do entitlement.
   const { ent, carregando: carregandoEnt } = useEntitlement(path);
+  // Demonstração encerrada: leva para os planos (uma vez por sessão; depois
+  // o aviso no topo continua mostrando o caminho).
+  useEffect(() => {
+    if (!ent || !demonstracaoEncerrada(ent) || path === "/admin/assinar") return;
+    try {
+      if (sessionStorage.getItem("psicosafety:demo-encerrada-levou")) return;
+      sessionStorage.setItem("psicosafety:demo-encerrada-levou", "1");
+    } catch {
+      // sem sessionStorage: leva mesmo assim
+    }
+    navigate({ to: "/admin/assinar" });
+  }, [ent, path, navigate]);
 
   useEffect(() => {
     if (path === "/admin/login") {
@@ -453,7 +465,11 @@ function AdminLayout() {
             largas abria uma faixa vazia entre a sidebar e o conteúdo e o título
             ficava fora do alinhamento do breadcrumb. */}
         <main className="flex-1 min-w-0 overflow-x-hidden p-4 md:p-8 max-w-[1600px] w-full">
-          {path !== "/admin/assinar" && <AvisoAssinatura ent={ent} />}
+          {path !== "/admin/assinar" ? (
+            <AvisoAssinatura ent={ent} />
+          ) : (
+            ent && demonstracaoEncerrada(ent) && <AvisoAssinatura ent={ent} semAcao />
+          )}
           <Outlet />
         </main>
       </div>
