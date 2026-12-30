@@ -73,6 +73,8 @@ function ClientesPage() {
   );
   const [busca, setBusca] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
+  // Antes de qualquer uso (filtros e contagens abaixo leem a seleção).
+  const [selecionados, setSelecionados] = useState<Set<string>>(new Set());
 
   const reload = async () => {
     const [c, p] = await Promise.all([listClientes(), listPlans()]);
@@ -193,8 +195,7 @@ function ClientesPage() {
     setBusy(null);
   };
 
-  // Seleção em lote
-  const [selecionados, setSelecionados] = useState<Set<string>>(new Set());
+  // Seleção em lote (estado declarado no topo do componente)
   const alternar = (id: string, marcado: boolean) =>
     setSelecionados((atual) => {
       const novo = new Set(atual);
