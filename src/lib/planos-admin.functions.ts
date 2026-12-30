@@ -4,6 +4,7 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { ConfiguracaoStripeError, criarClienteStripe } from "@/lib/stripe/config";
 import { repoPlanosSupabase } from "@/lib/stripe/planos-admin-repo";
+import { valorMensalCentavos } from "@/lib/receita";
 import {
   alterarPrecoNoStripe,
   carregarCentral,
@@ -168,5 +169,61 @@ export const getAuditoriaPlanos = createServerFn({ method: "GET" })
     legivel(async () => {
       await exigirAdmin(repo(), context.userId);
       return repo().listarAuditoria(data.planId, 50);
+    }),
+  );
+
+/**
+ * Receita real por cliente: valor do preço do Stripe da assinatura paga
+ * (active/trialing), convertido para mensal. Só admin. Lê com a chave de
+ * servidor porque a tabela de preços não é aberta ao navegador.
+ */
+export const getReceitaClientes = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) =>
+    legivel(async () => {
+      await exigirAdmin(repo(), context.userId);
+      const db = supabaseAdmin as unknown as {
+        from: (t: string) => {
+          select: (c: string) => {
+            in: (k: string, v: string[]) => Promise<{ data: unknown[] | null; error: unknown }>;
+          };
+        };
+      };
+      const { data: assins } = await db
+        .from("assinaturas")
+        .select("user_id, modo, status, stripe_price_id")
+        .in("status", ["active", "trialing"]);
+      const lista = (assins ?? []) as {
+        user_id: string;
+        modo: string;
+        stripe_price_id: string | null;
+      }[];
+      const ids = [...new Set(lista.map((a) => a.stripe_price_id).filter(Boolean))] as string[];
+      const { data: precos } = ids.length
+        ? await db
+            .from("plan_stripe_prices")
+            .select("stripe_price_id, valor_centavos, intervalo, intervalo_qtd")
+            .in("stripe_price_id", ids)
+        : { data: [] };
+      const porPreco = new Map(
+        (
+          (precos ?? []) as {
+            stripe_price_id: string;
+            valor_centavos: number;
+            intervalo: string;
+            intervalo_qtd: number;
+          }[]
+        ).map((p) => [p.stripe_price_id, p]),
+      );
+      return lista.map((a) => {
+        const p = a.stripe_price_id ? porPreco.get(a.stripe_price_id) : undefined;
+        return {
+          user_id: a.user_id,
+          modo: a.modo,
+          mensalCentavos: p
+            ? valorMensalCentavos(p.valor_centavos, p.intervalo, p.intervalo_qtd)
+            : null,
+        };
+      });
     }),
   );
