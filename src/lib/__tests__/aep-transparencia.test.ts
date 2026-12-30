@@ -581,8 +581,7 @@ describe("revisão técnica dez/2026: auditoria de P, sigilo de GES < 3 e supres
       const textoNorm = textosPdf.join(" ").replace(/\s+/g, " ");
       expect(textoNorm).toContain("Costura 4");
       expect(textoNorm).toContain("Limpeza 1");
-      expect(textoNorm).toContain("sigilo");
-      expect(textoNorm).not.toContain("Limpeza 1 0% 0% 100% 75% 100%");
+      expect(textoNorm).not.toMatch(/Limpeza 1[^\n]*sigilo/);
       expect(textoNorm).toContain("Total de respondentes: 5");
       expect(textoNorm).not.toContain("Omitido por sigilo (setores < 3 respostas)");
       // Sem P×S definitivo nem prazos automáticos de 30/90/180/1 ano

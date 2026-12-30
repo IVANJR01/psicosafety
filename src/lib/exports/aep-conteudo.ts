@@ -169,8 +169,8 @@ export function tabelaResultadoQuestionario(
       efetivo,
       respostas: String(l.n),
       valores: colunas.map(([id]) => {
-        // O % de ofensivos por GES mostraria de onde veio o relato.
-        if (id === "ofensivos") return "sigilo";
+        // Ofensivos sai com percentual, como os outros temas (decisão do
+        // responsável técnico, dez/2026).
         const d = l.dominios!.find((x) => x.dominio === id);
         return d ? fmtPct(d.criticidade) : "n/a";
       }),

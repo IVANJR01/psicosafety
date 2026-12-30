@@ -190,7 +190,9 @@ function Dashboard() {
       .map(([id, titulo]) => ({ id, titulo }));
   }, [dimensoes]);
   // Percentual de ofensivos por grupo identifica a origem do relato.
-  const sigiloOfensivos = true;
+  // Decisão do responsável técnico (dez/2026): ofensivos com percentual por
+  // setor e função, como os outros temas, para orientar a ação de melhoria.
+  const sigiloOfensivos = false;
   const colunasTabela = modoAgregado
     ? dimensoes.map((d) => ({ id: d.id, titulo: d.title.split(" ")[0] }))
     : colunasRisco;

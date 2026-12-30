@@ -248,7 +248,7 @@ export function MatrizCriterios() {
 
 // -------------------------------------------------------------- Respostas
 
-/** Seção 03 do PDF: resultado por GES, com ofensivos em sigilo. */
+/** Seção 03 do PDF: resultado por GES. */
 export function AepResultadoGes({
   data,
   efetivoPorGes,
