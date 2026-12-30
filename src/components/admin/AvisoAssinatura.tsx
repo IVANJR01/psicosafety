@@ -10,7 +10,14 @@ const TOM = {
 } as const;
 
 /** Aviso do estado da assinatura no topo do painel (só informa). */
-export function AvisoAssinatura({ ent }: { ent: Entitlement | null }) {
+export function AvisoAssinatura({
+  ent,
+  semAcao = false,
+}: {
+  ent: Entitlement | null;
+  /** Na própria tela de planos o botão não faz sentido. */
+  semAcao?: boolean;
+}) {
   const estado = ent ? estadoComercial(ent) : null;
   if (!estado) return null;
   const { classe, Icone } = TOM[estado.tom];
@@ -24,7 +31,7 @@ export function AvisoAssinatura({ ent }: { ent: Entitlement | null }) {
         <p className="font-semibold">{estado.titulo}</p>
         <p className="text-sm text-muted-foreground">{estado.descricao}</p>
       </div>
-      {estado.acao && (
+      {estado.acao && !semAcao && (
         <Button asChild size="sm">
           <Link to="/admin/assinar">
             <CreditCard className="mr-2 h-4 w-4" /> {estado.acao}

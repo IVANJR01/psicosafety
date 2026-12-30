@@ -32,6 +32,11 @@ export type Entitlement = {
   /** Acesso liberado pelo administrador como demonstração, com prazo. */
   demonstracao: boolean;
   demonstracaoAte: string | null;
+  /**
+   * Fim de uma demonstração que já acabou (a conta não opera mais por ela).
+   * Preenchido pelo servidor; null se nunca houve demonstração ou se ela vale.
+   */
+  demonstracaoEncerradaEm: string | null;
 };
 
 const SITUACOES: ReadonlySet<string> = new Set([
@@ -83,6 +88,7 @@ export function lerEntitlement(raw: unknown): Entitlement {
     cancelamentoAgendado: o.cancelamento_agendado === true,
     demonstracao: o.demonstracao === true,
     demonstracaoAte: textoOuNulo(o.demonstracao_ate),
+    demonstracaoEncerradaEm: textoOuNulo(o.demonstracao_encerrada_em),
   };
 }
 
@@ -150,7 +156,44 @@ export type EstadoComercial = {
  * Texto do aviso de assinatura, a partir do entitlement (nunca de
  * profiles.status). Admin e assinatura ativa sem pendência: sem aviso.
  */
+function dataHora(iso: string | null): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleString("pt-BR", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "America/Sao_Paulo",
+  });
+}
+
+/** Demonstração acabou e a conta não opera: hora de escolher um plano. */
+export function demonstracaoEncerrada(e: Entitlement): boolean {
+  return !!e.demonstracaoEncerradaEm && !e.podeOperar && e.situacao !== "admin";
+}
+
 export function estadoComercial(e: Entitlement): EstadoComercial | null {
+  if (e.situacao === "ativa" && e.demonstracao) {
+    const ate = dataHora(e.demonstracaoAte);
+    return {
+      titulo: "Você está em demonstração",
+      descricao: `Acesso completo${ate ? ` até ${ate}` : ""}, exceto a emissão de relatórios em PDF, que fica disponível com um plano assinado. Assine para continuar sem interrupção.`,
+      tom: "alerta",
+      acao: "Ver planos",
+    };
+  }
+  if (demonstracaoEncerrada(e)) {
+    return {
+      titulo: "Sua demonstração terminou",
+      descricao:
+        "Escolha um plano e faça o pagamento para continuar. Assim que o pagamento for confirmado, a plataforma é liberada. Seus dados continuam guardados.",
+      tom: "bloqueio",
+      acao: "Escolher um plano",
+    };
+  }
   switch (e.situacao) {
     case "admin":
       return null;
