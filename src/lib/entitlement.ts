@@ -29,6 +29,9 @@ export type Entitlement = {
   respostasConsumidas: number | null;
   respostasRestantes: number | null;
   cancelamentoAgendado: boolean;
+  /** Acesso liberado pelo administrador como demonstração, com prazo. */
+  demonstracao: boolean;
+  demonstracaoAte: string | null;
 };
 
 const SITUACOES: ReadonlySet<string> = new Set([
@@ -78,6 +81,8 @@ export function lerEntitlement(raw: unknown): Entitlement {
     respostasConsumidas: numeroOuNulo(o.respostas_consumidas),
     respostasRestantes: numeroOuNulo(o.respostas_restantes),
     cancelamentoAgendado: o.cancelamento_agendado === true,
+    demonstracao: o.demonstracao === true,
+    demonstracaoAte: textoOuNulo(o.demonstracao_ate),
   };
 }
 

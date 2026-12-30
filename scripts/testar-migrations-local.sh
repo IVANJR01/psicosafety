@@ -25,15 +25,17 @@ for m in \
   20261228120000_stripe_fase2_assinaturas.sql \
   20261228150000_central_planos.sql \
   20261229100000_entitlement_limites.sql \
-  20261229120000_modelo_a_proprietario.sql; do
+  20261229120000_modelo_a_proprietario.sql \
+  20261230140000_demonstracao.sql; do
   echo "→ aplicando $m"
   psql_db -f "$RAIZ/supabase/migrations/$m"
 done
 # Aplicar de novo não pode falhar (idempotência).
 psql_db -f "$RAIZ/supabase/migrations/20261229100000_entitlement_limites.sql"
 psql_db -f "$RAIZ/supabase/migrations/20261229120000_modelo_a_proprietario.sql"
+psql_db -f "$RAIZ/supabase/migrations/20261230140000_demonstracao.sql"
 
-for t in entitlement.test.sql catalogo-global.test.sql modelo-a.test.sql coleta.test.sql; do
+for t in entitlement.test.sql catalogo-global.test.sql modelo-a.test.sql coleta.test.sql demonstracao.test.sql; do
   echo "→ testes $t"
   psql_db -f "$RAIZ/supabase/tests/$t"
 done

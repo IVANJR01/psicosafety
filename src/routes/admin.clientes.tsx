@@ -31,11 +31,23 @@ import {
   BadgeDollarSign,
   AlertTriangle,
   ShieldOff,
+  PlayCircle,
 } from "lucide-react";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import {
   listClientes,
   setClienteStatus,
   setClientePlan,
+  liberarDemonstracao,
+  encerrarDemonstracao,
+  demoVigente,
   type ClienteRow,
 } from "@/lib/admin-clientes";
 import { listPlans } from "@/lib/account";
@@ -126,6 +138,48 @@ function ClientesPage() {
       await reload();
     } catch (e: any) {
       toast.error(e.message);
+    } finally {
+      setBusy(null);
+    }
+  };
+  const [demo, setDemo] = useState<{ r: ClienteRow; planId: string; dias: string } | null>(null);
+  const abrirDemo = (r: ClienteRow) => {
+    const doTipo = plans.filter((p) => p.tipo === r.account_type);
+    setDemo({ r, planId: r.plan_id ?? doTipo[0]?.id ?? plans[0]?.id ?? "", dias: "7" });
+  };
+  const confirmarDemo = async () => {
+    if (!demo?.planId) return;
+    const { r } = demo;
+    setBusy(r.user_id);
+    try {
+      if (r.status === "pending") await setClienteStatus(r.user_id, "active");
+      await liberarDemonstracao(r.user_id, demo.planId, Number(demo.dias));
+      toast.success(`Demonstração liberada para ${r.email} por ${demo.dias} dias`);
+      setDemo(null);
+      await reload();
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  };
+  const encerrarDemo = async (r: ClienteRow) => {
+    if (
+      !(await confirmar({
+        titulo: "Encerrar demonstração?",
+        descricao: `${r.email} volta a ter acesso somente para consulta. Empresas, campanhas e respostas continuam guardadas.`,
+        confirmar: "Encerrar",
+        destrutivo: true,
+      }))
+    )
+      return;
+    setBusy(r.user_id);
+    try {
+      await encerrarDemonstracao(r.user_id);
+      toast.success("Demonstração encerrada");
+      await reload();
+    } catch (e) {
+      toast.error((e as Error).message);
     } finally {
       setBusy(null);
     }
@@ -297,11 +351,37 @@ function ClientesPage() {
                           Pendente
                         </Badge>
                       )}
+                      {demoVigente(r) && (
+                        <Badge variant="outline" className="mt-1 gap-1 border-sky-300 text-sky-800">
+                          <PlayCircle className="h-3 w-3" />
+                          Demonstração até {new Date(r.demo_ate!).toLocaleDateString("pt-BR")}
+                          {r.demo_plan_nome ? ` · ${r.demo_plan_nome}` : ""}
+                        </Badge>
+                      )}
                     </TableCell>
                     <TableCell className="text-xs text-muted-foreground">
                       {new Date(r.created_at).toLocaleDateString("pt-BR")}
                     </TableCell>
-                    <TableCell className="text-right">
+                    <TableCell className="text-right space-x-2 whitespace-nowrap">
+                      {demoVigente(r) ? (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => encerrarDemo(r)}
+                          disabled={busy === r.user_id}
+                        >
+                          Encerrar demonstração
+                        </Button>
+                      ) : (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => abrirDemo(r)}
+                          disabled={busy === r.user_id || plans.length === 0}
+                        >
+                          <PlayCircle className="h-4 w-4 mr-1" /> Liberar demonstração
+                        </Button>
+                      )}
                       {r.status === "pending" ? (
                         <Button size="sm" onClick={() => aprovar(r)} disabled={busy === r.user_id}>
                           <CheckCircle2 className="h-4 w-4 mr-1" /> Liberar
@@ -327,8 +407,75 @@ function ClientesPage() {
 
       <p className="text-xs text-muted-foreground mt-4">
         Novos cadastros entram como <strong>Pendente</strong> e ficam bloqueados até serem liberados
-        aqui.
+        aqui. <strong>Liberar demonstração</strong> dá acesso completo ao plano escolhido pelo prazo
+        definido, sem pagamento; ao vencer, a conta volta a ser somente consulta e nada é apagado.
       </p>
+
+      <Dialog open={!!demo} onOpenChange={(o) => !o && setDemo(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Liberar demonstração</DialogTitle>
+            <DialogDescription>
+              {demo?.r.email} poderá cadastrar empresas, abrir campanhas e coletar respostas com os
+              limites do plano escolhido. Ao vencer, a conta volta a ser somente consulta.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <label className="grid gap-1.5 text-sm">
+              Plano
+              <Select
+                value={demo?.planId ?? ""}
+                onValueChange={(v) => demo && setDemo({ ...demo, planId: v })}
+              >
+                <SelectTrigger>
+                  <SelectValue placeholder="Escolha o plano" />
+                </SelectTrigger>
+                <SelectContent>
+                  {(
+                    plans as {
+                      id: string;
+                      nome: string;
+                      max_empresas: number;
+                      max_avaliacoes: number;
+                    }[]
+                  ).map((p) => (
+                    <SelectItem key={p.id} value={p.id}>
+                      {p.nome} ({p.max_empresas >= 9999 ? "ilimitadas" : p.max_empresas} emp.,{" "}
+                      {p.max_avaliacoes} resp.)
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </label>
+            <label className="grid gap-1.5 text-sm">
+              Prazo
+              <Select
+                value={demo?.dias ?? "7"}
+                onValueChange={(v) => demo && setDemo({ ...demo, dias: v })}
+              >
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {["7", "14", "30"].map((d) => (
+                    <SelectItem key={d} value={d}>
+                      {d} dias
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </label>
+          </div>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setDemo(null)}>
+              Cancelar
+            </Button>
+            <Button onClick={confirmarDemo} disabled={!demo?.planId || busy === demo?.r.user_id}>
+              Liberar demonstração
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

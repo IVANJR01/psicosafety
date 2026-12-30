@@ -55,7 +55,10 @@ export function UsoDoPlano() {
           Uso do plano neste ciclo
         </h2>
         <span className="text-xs text-muted-foreground">
-          {data(ent.cicloInicio)} a {data(ent.cicloFim)} · {ROTULO_SITUACAO[ent.situacao]}
+          {data(ent.cicloInicio)} a {data(ent.cicloFim)} ·{" "}
+          {ent.demonstracao
+            ? `Demonstração até ${data(ent.demonstracaoAte)}`
+            : ROTULO_SITUACAO[ent.situacao]}
         </span>
       </div>
 

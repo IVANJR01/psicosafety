@@ -16,7 +16,37 @@ export type ClienteRow = {
   preco_mensal: number | null;
   empresas_usadas: number;
   avaliacoes_usadas: number;
+  /** Demonstração liberada pelo administrador (fim do prazo), ou null. */
+  demo_ate: string | null;
+  demo_plan_nome: string | null;
 };
+
+/** Demonstração no prazo? */
+export function demoVigente(r: Pick<ClienteRow, "demo_ate">, agora = new Date()): boolean {
+  return !!r.demo_ate && new Date(r.demo_ate).getTime() > agora.getTime();
+}
+
+/** Libera (ou prorroga) a demonstração. Só administrador; o banco confere. */
+type RpcSemTipo = (
+  fn: string,
+  args: Record<string, unknown>,
+) => PromiseLike<{ error: { message: string } | null }>;
+const rpc = supabase.rpc.bind(supabase) as unknown as RpcSemTipo;
+
+export async function liberarDemonstracao(userId: string, planId: string, dias: number) {
+  const { error } = await rpc("liberar_demonstracao", {
+    _user_id: userId,
+    _plan_id: planId,
+    _dias: dias,
+  });
+  if (error) throw error;
+}
+
+/** Encerra a demonstração agora. Dados e respostas ficam guardados. */
+export async function encerrarDemonstracao(userId: string) {
+  const { error } = await rpc("encerrar_demonstracao", { _user_id: userId });
+  if (error) throw error;
+}
 
 export async function listClientes(): Promise<ClienteRow[]> {
   // 1. profiles + plans
@@ -28,6 +58,15 @@ export async function listClientes(): Promise<ClienteRow[]> {
 
   const { data: plans } = await supabase.from("plans" as any).select("*");
   const planMap = new Map<string, any>((plans ?? []).map((p: any) => [p.id, p]));
+
+  // Demonstrações (tabela nova: se ainda não existir, segue sem elas).
+  type Demo = { user_id: string; plan_id: string; ate: string };
+  const { data: demos } = await supabase
+    .from("demonstracoes" as never)
+    .select("user_id, plan_id, ate");
+  const demoMap = new Map<string, Demo>(
+    ((demos ?? []) as unknown as Demo[]).map((d) => [d.user_id, d]),
+  );
 
   // 2. empresas — para contar por owner
   const { data: empresas } = await supabase.from("empresas").select("id, owner_user_id");
@@ -75,6 +114,8 @@ export async function listClientes(): Promise<ClienteRow[]> {
       preco_mensal: plan ? Number(plan.preco_mensal) : null,
       empresas_usadas: empresasUsadas,
       avaliacoes_usadas: avaliacoes,
+      demo_ate: demoMap.get(p.user_id)?.ate ?? null,
+      demo_plan_nome: planMap.get(demoMap.get(p.user_id)?.plan_id ?? "")?.nome ?? null,
     };
   });
 }
