@@ -318,10 +318,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
       ["Endereço", String((e as any)?.endereco ?? "").trim() || "—"],
       ["Período da coleta", dataColeta],
       ["Versão do questionário", data.versaoQuestionario?.nome ?? "—"],
-      [
-        "Respostas válidas",
-        String(data.totalRespostas),
-      ],
+      ["Respostas válidas", String(data.totalRespostas)],
       ["Responsável técnico", respNome],
       ["Formação / registro", [respForm, respReg].filter(Boolean).join(" — ") || "—"],
       ["Cargo", respCargo || "—"],
@@ -373,7 +370,7 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
           ? ` Nesta versão, ${data.itensForaDoRisco} pergunta(s) ficaram fora do cálculo por isso.`
           : ""),
       "Questionário anônimo, sem identificação nominal do respondente (Guia MTE). " +
-        "Cada GES é avaliado individualmente, independentemente do número de trabalhadores (NR-01, 1.5.4.3.1, \"c\"). " +
+        'Cada GES é avaliado individualmente, independentemente do número de trabalhadores (NR-01, 1.5.4.3.1, "c"). ' +
         "Comportamentos ofensivos permanecem sem percentual por setor; relato de assédio ou violência vai para verificação sigilosa da empresa toda.",
     ]);
 
@@ -384,26 +381,19 @@ export async function gerarRelatorioAEPpdf(data: AepDataset, opts: AepPdfOptions
     const domCols = resultado.colunas;
     autoTable(doc, {
       startY: y,
-      head: [["GES / Setores", "Funções", "Efetivo total", "Resp.", ...domCols.map(([, t]) => t)]],
-      body: resultado.linhas.map((l) => [
-        l.rotulo,
-        l.funcoes,
-        l.efetivo,
-        l.respostas,
-        ...l.valores,
-      ]),
+      head: [["GES / Setores", "Funções", "Resp.", ...domCols.map(([, t]) => t)]],
+      body: resultado.linhas.map((l) => [l.rotulo, l.funcoes, l.respostas, ...l.valores]),
       headStyles: { fillColor: ACCENT, textColor: 255, fontSize: 7.5, halign: "center" },
       styles: { fontSize: 7.5, cellPadding: 3, valign: "middle", overflow: "linebreak" },
       alternateRowStyles: { fillColor: [248, 250, 252] },
       columnStyles: {
         0: { fontStyle: "bold", cellWidth: 112 },
         1: { cellWidth: 95 },
-        2: { halign: "center", cellWidth: 48 },
-        3: { halign: "center", cellWidth: 30 },
+        2: { halign: "center", cellWidth: 30 },
         ...Object.fromEntries(
           domCols.map((_, i) => [
-            i + 4,
-            { cellWidth: (pageW - margin * 2 - 285) / domCols.length },
+            i + 3,
+            { cellWidth: (pageW - margin * 2 - 237) / domCols.length },
           ]),
         ),
       },

@@ -42,7 +42,6 @@ import { salvarAvaliacaoCampo } from "@/lib/avaliacao-campo-db";
 import { formatarErroSupabase } from "@/lib/supabase-erro";
 import type { PerigoInventario } from "@/lib/exports/aep-conteudo";
 import {
-  AJUDA_EFETIVO_TOTAL,
   AJUDA_EXPOSICAO,
   AJUDA_MEDIDAS_EXISTENTES,
   PLACEHOLDER_EXPOSICAO,
@@ -82,10 +81,7 @@ function limparRascunhoSetor(chave: string, gesChave: string) {
   else gravarRascunho(chave, atual);
 }
 
-function avaliacaoAtual(
-  edicao: EdicaoCampoInventario,
-  gesChave: string,
-): AvaliacaoCampoSetor {
+function avaliacaoAtual(edicao: EdicaoCampoInventario, gesChave: string): AvaliacaoCampoSetor {
   const chave = chaveRascunhoCampo(edicao.empresaId, edicao.campanhaId);
   const rascunho = lerRascunho(chave);
   return mesclarAvaliacaoCampo(
@@ -133,10 +129,7 @@ function normalizarMedidasDoSetor(setor: AvaliacaoCampoSetor): AvaliacaoCampoSet
   };
 }
 
-async function persistir(
-  edicao: EdicaoCampoInventario,
-  setor: AvaliacaoCampoSetor,
-): Promise<void> {
+async function persistir(edicao: EdicaoCampoInventario, setor: AvaliacaoCampoSetor): Promise<void> {
   const gravar = normalizarMedidasDoSetor(setor);
   await salvarAvaliacaoCampo(edicao.empresaId, edicao.campanhaId, gravar);
   limparRascunhoSetor(chaveRascunhoCampo(edicao.empresaId, edicao.campanhaId), setor.gesChave);
@@ -167,9 +160,7 @@ export function DialogoEditarSetor({
   const aplicarModelo = (base: AvaliacaoCampoSetor, avisar: boolean) => {
     const r = aplicarModeloMedidasNoSetor({
       gesChave,
-      perigos: perigosInventario.length
-        ? perigosInventario
-        : base.perigos.map((p) => p.perigo),
+      perigos: perigosInventario.length ? perigosInventario : base.perigos.map((p) => p.perigo),
       extras: base.perigos,
       ajustesP: base.ajustesP ?? {},
       processo: base.processo,
@@ -279,23 +270,7 @@ export function DialogoEditarSetor({
               value={form.processo}
               onChange={(e) => atualizar({ processo: e.target.value })}
             />
-            <p className="text-xs text-muted-foreground">
-              Sai no PDF no cabeçalho do setor, junto com o efetivo.
-            </p>
-          </div>
-          <div className="space-y-1">
-            <Label>Efetivo total</Label>
-            <Input
-              type="number"
-              min={0}
-              value={form.expostos ?? ""}
-              onChange={(e) =>
-                atualizar({
-                  expostos: e.target.value === "" ? null : Number(e.target.value),
-                })
-              }
-            />
-            <p className="text-xs text-muted-foreground">{AJUDA_EFETIVO_TOTAL}</p>
+            <p className="text-xs text-muted-foreground">Sai no PDF no cabeçalho do setor.</p>
           </div>
           {form.perigos.map((p, i) => (
             <div key={`${p.perigo}-${i}`} className="rounded-md border p-3 space-y-2">
@@ -380,9 +355,7 @@ export function DialogoEditarSetor({
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={() =>
-                  atualizar({ perigos: form.perigos.filter((_, idx) => idx !== i) })
-                }
+                onClick={() => atualizar({ perigos: form.perigos.filter((_, idx) => idx !== i) })}
               >
                 Remover
               </Button>
@@ -407,7 +380,9 @@ export function DialogoEditarSetor({
             <Button type="button" onClick={salvar} disabled={salvando}>
               {salvando ? "Salvando…" : "Salvar avaliação"}
             </Button>
-            {status === "salvo" && <span className="text-sm text-emerald-700">Avaliação salva.</span>}
+            {status === "salvo" && (
+              <span className="text-sm text-emerald-700">Avaliação salva.</span>
+            )}
             {status === "erro" && <span className="text-sm text-destructive">{erro}</span>}
           </div>
         </DialogFooter>
@@ -445,8 +420,7 @@ export function DialogoEditarPerigo({
     const atual = avaliacaoAtual(edicao, gesChave);
     setForm(atual);
     if (perigo.origemCampo) {
-      const encontrado =
-        atual.perigos.find((p) => p.perigo === perigo.perigo) ?? null;
+      const encontrado = atual.perigos.find((p) => p.perigo === perigo.perigo) ?? null;
       setExtra(encontrado);
       setDetalhe(detalhePerigoVazio());
     } else {
@@ -647,11 +621,7 @@ export function DialogoEditarPerigo({
                 id="just-perigo"
                 rows={3}
                 aria-invalid={destaque}
-                className={
-                  destaque
-                    ? "border-destructive ring-2 ring-destructive/40"
-                    : undefined
-                }
+                className={destaque ? "border-destructive ring-2 ring-destructive/40" : undefined}
                 placeholder="O que a visita a campo mostrou (atividade, controles existentes, pessoas ouvidas)"
                 value={detalhe.justificativa}
                 onChange={(e) => atualizarDetalhe({ justificativa: e.target.value })}
@@ -687,8 +657,7 @@ export function DialogoEditarPerigo({
                   ? salva?.perigos.find((p) => p.perigo === extra.perigo)?.exposicao
                   : salva?.ajustesP?.[nome as Perigo]?.exposicao;
                 const expModelo = modeloDoGes(gesChave).exposicao;
-                const aplicaExp =
-                  campoMedidasVazio(expAtual) && campoMedidasVazio(expSalvo);
+                const aplicaExp = campoMedidasVazio(expAtual) && campoMedidasVazio(expSalvo);
                 if (r.aplicou || aplicaExp) {
                   extra
                     ? atualizarExtra({
@@ -700,10 +669,7 @@ export function DialogoEditarPerigo({
                         ...(aplicaExp ? { exposicao: expModelo } : {}),
                       });
                 }
-                avisarModelo(
-                  (r.aplicou ? 1 : 0) + (aplicaExp ? 1 : 0),
-                  r.recusou ? 1 : 0,
-                );
+                avisarModelo((r.aplicou ? 1 : 0) + (aplicaExp ? 1 : 0), r.recusou ? 1 : 0);
               }}
             >
               Aplicar modelo do setor
@@ -711,7 +677,9 @@ export function DialogoEditarPerigo({
             <Button type="button" onClick={salvar} disabled={salvando}>
               {salvando ? "Salvando…" : "Salvar avaliação"}
             </Button>
-            {status === "salvo" && <span className="text-sm text-emerald-700">Avaliação salva.</span>}
+            {status === "salvo" && (
+              <span className="text-sm text-emerald-700">Avaliação salva.</span>
+            )}
             {status === "erro" && <span className="text-sm text-destructive">{erro}</span>}
           </div>
         </DialogFooter>

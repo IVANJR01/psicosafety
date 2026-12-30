@@ -57,7 +57,11 @@ function linhasPerigo(perigos: PerigoInventario[], pendente: boolean): string[][
 }
 
 /** Mesma quebra do desenho: o autoTable reserva a altura do título longo (ex.: difícil comunicação). */
-function linhasPerigoFonte(doc: jsPDF, bruto: string, maxW: number): { perigo: string[]; fonte: string[] } {
+function linhasPerigoFonte(
+  doc: jsPDF,
+  bruto: string,
+  maxW: number,
+): { perigo: string[]; fonte: string[] } {
   const quebra = bruto.indexOf("\n");
   const titulo = quebra < 0 ? bruto : bruto.slice(0, quebra);
   const resto = quebra < 0 ? "" : bruto.slice(quebra + 1);
@@ -84,7 +88,13 @@ function tabelaRiscos(
     head: [[...CABECALHO_INVENTARIO]],
     body,
     showHead: "everyPage",
-    headStyles: { fillColor: ACCENT, textColor: 255, fontSize: 8, valign: "middle", halign: "center" },
+    headStyles: {
+      fillColor: ACCENT,
+      textColor: 255,
+      fontSize: 8,
+      valign: "middle",
+      halign: "center",
+    },
     styles: { fontSize: 8, cellPadding: 4, valign: "top", overflow: "linebreak" },
     columnStyles: {
       0: { cellWidth: largura * 0.27, halign: "left" },
@@ -214,14 +224,13 @@ export function desenharInventarioSecao05(
     autoTable(doc, {
       startY: y,
       head: [[...CABECALHO_SETOR_INVENTARIO]],
-      body: [[setor.setor, setor.expostos, setor.processo]],
+      body: [[setor.setor, setor.processo]],
       showHead: "everyPage",
       headStyles: { fillColor: PRIMARY, textColor: 255, fontSize: 8 },
       styles: { fontSize: 8, cellPadding: 4, valign: "middle", overflow: "linebreak" },
       columnStyles: {
         0: { cellWidth: largura * 0.34, fontStyle: "bold" },
-        1: { cellWidth: largura * 0.14 },
-        2: { cellWidth: largura * 0.52 },
+        1: { cellWidth: largura * 0.66 },
       },
       rowPageBreak: "avoid",
       margin: { left: margin, right: margin, top: margin + 22, bottom: 36 },

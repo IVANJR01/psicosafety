@@ -268,7 +268,6 @@ export function AepResultadoGes({
             <TableRow>
               <TableHead>GES / Setores</TableHead>
               <TableHead>Funções</TableHead>
-              <TableHead className="text-center">Efetivo total</TableHead>
               <TableHead className="text-center">Resp.</TableHead>
               {colunas.map(([id, t]) => (
                 <TableHead key={id} className="text-center">
@@ -286,7 +285,6 @@ export function AepResultadoGes({
                 <TableCell className="text-xs text-muted-foreground min-w-[160px]">
                   <Multilinha texto={l.funcoes} />
                 </TableCell>
-                <TableCell className="text-center text-xs">{l.efetivo}</TableCell>
                 <TableCell className="text-center tabular-nums">{l.respostas}</TableCell>
                 {l.valores.map((v, i) => (
                   <TableCell
@@ -347,18 +345,12 @@ export function AepInventario({
         />
         {blocos.setores.map((setor) => (
           <div key={setor.label} className="rounded-lg border overflow-hidden">
-            <div className="grid gap-2 bg-muted/40 px-4 py-3 md:grid-cols-[1.2fr_0.4fr_1.6fr_auto]">
+            <div className="grid gap-2 bg-muted/40 px-4 py-3 md:grid-cols-[1.2fr_1.6fr_auto]">
               <div>
                 <div className="text-[11px] uppercase tracking-wide text-muted-foreground">
                   Setor
                 </div>
                 <div className="font-medium">{setor.setor}</div>
-              </div>
-              <div>
-                <div className="text-[11px] uppercase tracking-wide text-muted-foreground">
-                  Expostos
-                </div>
-                <div>{setor.expostos}</div>
               </div>
               <div>
                 <div className="text-[11px] uppercase tracking-wide text-muted-foreground">
