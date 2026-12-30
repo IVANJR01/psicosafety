@@ -196,14 +196,28 @@ export function semPerigosOfensivos(linhas: LinhaPerigo[]): LinhaPerigo[] {
 }
 
 /**
- * Perigos de comportamento ofensivo com relato: ao menos uma pessoa marcou
- * algo acima da opção de menor risco num item do perigo. A média dilui (1 em
+ * Limite do diagnóstico: criticidade consolidada do perigo (0–100%, a mesma
+ * escala da tabela) a partir da qual se constata comportamento ofensivo
+ * (decisão do responsável técnico, dez/2026). O questionário não muda.
+ */
+export const CRITICIDADE_MINIMA_RELATO = 50;
+
+/**
+ * Perigos de comportamento ofensivo constatados: depois de juntar as
+ * respostas, a criticidade do perigo chegou ao limite (50%). Abaixo disso o
+ * percentual continua na tabela, mas não há constatação. Antes, uma única
+ * resposta acima de "Nunca" já virava relato. A média dilui (1 em
  * 22 com "Sempre" dá 5%), por isso a regra é por pessoa. Assédio (humilhação,
  * assédio moral/sexual, discriminação) e eventos violentos (ameaça,
  * intimidação, agressão) são separados, para não rotular violência como
  * assédio. Exige 3+ respondentes no perigo; nunca diz quantos nem de onde.
  */
-export function relatosOfensivos(respostas: RespostaMin[], dims: Dimension[]): Perigo[] {
+export function relatosOfensivos(
+  respostas: RespostaMin[],
+  dims: Dimension[],
+  minRespondentes = MIN_RESPOSTAS_ITEM,
+  limite = CRITICIDADE_MINIMA_RELATO,
+): Perigo[] {
   const out: Perigo[] = [];
   for (const perigo of PERIGOS_OFENSIVOS) {
     const itens = dims.flatMap((d) =>
@@ -214,6 +228,7 @@ export function relatosOfensivos(respostas: RespostaMin[], dims: Dimension[]): P
     if (!itens.length) continue;
     let respondentes = 0;
     let relato = false;
+    const todos: number[] = [];
     for (const r of respostas) {
       const riscos = itens
         .map(({ q, item }) => {
@@ -224,9 +239,13 @@ export function relatosOfensivos(respostas: RespostaMin[], dims: Dimension[]): P
         .filter((v): v is number => v !== null);
       if (!riscos.length) continue;
       respondentes += 1;
-      if (riscos.some((v) => v > 1)) relato = true;
+      todos.push(...riscos);
     }
-    if (relato && respondentes >= MIN_RESPOSTAS_ITEM) out.push(perigo);
+    const criticidade = todos.length
+      ? (todos.reduce((a, v) => a + (v - 1) / 4, 0) / todos.length) * 100
+      : 0;
+    if (criticidade > 0 && criticidade >= limite) relato = true;
+    if (relato && respondentes >= minRespondentes) out.push(perigo);
   }
   return out;
 }

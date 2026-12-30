@@ -290,7 +290,7 @@ describe("seção 05: os 9 itens da NR-01 em colunas próprias", () => {
   });
 
   it("com relato, Ofensivos sai com % por GES e uma linha da empresa, sem número de expostos (uma linha por perigo relatado)", async () => {
-    const comRelato = montar([...base(), ...grupo("Costura", 1, { ofensivos: 5 })]);
+    const comRelato = montar([...base(), ...grupo("Expedição", 1, { ofensivos: 5 })]);
     expect(comRelato.relatoOfensivo).toBe(true);
     const { estatistica, tabelas, texto } = await gerar(comRelato);
     const col = estatistica.head.indexOf("Ofensivos");

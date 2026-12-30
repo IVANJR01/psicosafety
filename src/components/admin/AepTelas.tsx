@@ -10,7 +10,15 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { nivelDoRisco, P_ROTULO, PRAZO, vaiParaPlano, type Nivel } from "@/lib/aep-calculo";
+import {
+  fmtPct,
+  nivelDoRisco,
+  P_ROTULO,
+  PRAZO,
+  probabilidade,
+  vaiParaPlano,
+  type Nivel,
+} from "@/lib/aep-calculo";
 import type { AepDataset } from "@/lib/exports/aep-data";
 import type { AvaliacoesCampo } from "@/lib/avaliacao-campo";
 import {
@@ -138,9 +146,11 @@ export function AepVisaoGeral({ data, inv }: { data: AepDataset; inv: Inventario
           dica="Apenas riscos R ≥ 9 (Moderado, Substancial ou Intolerável)"
         />
         <Resumo
-          rotulo="Relato de comportamento ofensivo"
+          rotulo="Comportamento ofensivo constatado"
           valor={data.relatoOfensivo ? "Sim" : "Não"}
-          dica={data.relatoOfensivo ? "verificação sigilosa na seção 05" : "nenhum relato"}
+          dica={`maior percentual ${fmtPct(data.ofensivosMaiorPct)} (P${probabilidade(
+            data.ofensivosMaiorPct,
+          )} — ${P_ROTULO[probabilidade(data.ofensivosMaiorPct)]}); limite 50%`}
         />
       </div>
       <Card>

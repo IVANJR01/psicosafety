@@ -127,11 +127,11 @@ async function pdf(
 
 // 5 GES: três com nota (um com sobrecarga alta), dois com menos de 3 respostas.
 const RESPOSTAS = [
-  ...grupo("Costura", 8, 4, { of1: 4 }),
+  ...grupo("Costura", 8, 4),
   ...grupo("Separação", 5, 3),
   ...grupo("Loja", 4, 2),
   ...grupo("Administrativo", 2, 3),
-  ...grupo("Limpeza", 1, 2),
+  ...grupo("Limpeza", 1, 2, { of1: 5, of2: 5 }),
 ];
 
 describe("tela e PDF mostram as mesmas linhas", async () => {
