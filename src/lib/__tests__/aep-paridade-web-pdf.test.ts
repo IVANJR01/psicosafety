@@ -141,9 +141,9 @@ describe("tela e PDF mostram as mesmas linhas", async () => {
 
   it("seção 03 (Respostas): tabela idêntica, com sigilo e ofensivos ocultos no relato", () => {
     const { colunas, linhas } = tabelaResultadoQuestionario(ds);
-    expect(p.sec03.head.slice(4)).toEqual(colunas.map(([, t]) => t));
+    expect(p.sec03.head.slice(3)).toEqual(colunas.map(([, t]) => t));
     expect(p.sec03.body).toEqual(
-      linhas.map((l) => [l.rotulo, l.funcoes, l.efetivo, l.respostas, ...l.valores]),
+      linhas.map((l) => [l.rotulo, l.funcoes, l.respostas, ...l.valores]),
     );
     expect(ds.relatoOfensivo).toBe(true);
     const col = colunas.findIndex(([id]) => id === "ofensivos");
@@ -284,8 +284,7 @@ describe("telas sem textos antigos", () => {
     expect(edicao).toContain("PLACEHOLDER_MEDIDAS_EXISTENTES");
     expect(edicao).toContain("AJUDA_EXPOSICAO");
     expect(edicao).toContain("AJUDA_MEDIDAS_EXISTENTES");
-    expect(edicao).toContain("Efetivo total");
-    expect(edicao).toContain("AJUDA_EFETIVO_TOTAL");
+    expect(edicao).not.toContain("Efetivo total");
     expect(edicao).toContain("Processo, ambiente ou atividade");
     expect(edicao).not.toMatch(/getRecomendacoesPorFaixa/);
   });
@@ -346,17 +345,18 @@ describe("Editar setor: efetivo, processo e exposição iguais na tela e nos PDF
     gerarInventarioPgrPdf(ds, inv, { salvar: false, avaliacaoCampo, efetivoPorGes }),
   );
 
-  it("Efetivo total da seção 03 e processo/expostos do inventário vêm do Editar setor", () => {
+  it("processo do inventário vem do Editar setor; efetivo não é impresso", () => {
     expect(web.expostos).toBe("18");
     expect(web.processo).toBe(processo);
-    expect(tabelaResultadoQuestionario(ds, efetivoPorGes).linhas.find((l) => l.label === rotulo)?.efetivo).toBe(
-      "18",
-    );
+    expect(
+      tabelaResultadoQuestionario(ds, efetivoPorGes).linhas.find((l) => l.label === rotulo)
+        ?.efetivo,
+    ).toBe("18");
     const setorAep = aep.setores.find((t) => t.body.some((l) => /Costura/.test(l[0])))!;
     const setorPgr = pgr.setores.find((t) => t.body.some((l) => /Costura/.test(l[0])))!;
-    expect(setorAep.body[0]).toEqual([web.setor, web.expostos, web.processo]);
+    expect(setorAep.body[0]).toEqual([web.setor, web.processo]);
     expect(setorPgr.body[0]).toEqual(setorAep.body[0]);
-    expect(aep.sec03.body.find((l) => /Costura/.test(l[0]))?.[2]).toBe("18");
+    expect(aep.sec03.head).not.toContain("Efetivo total");
   });
 
   it("Exposição aceita só jornada e medidas existentes saem sem Manter", () => {

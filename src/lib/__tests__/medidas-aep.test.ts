@@ -92,9 +92,9 @@ describe("NR-01: medidas existentes × plano de ação", () => {
     expect(semPrefixoManter("Manter e recordar práticas do plano")).toBe("");
     expect(medidasExistentesImprimiveis("")).toBe(TEXTO_NENHUMA_MEDIDA);
     expect(medidasExistentesImprimiveis("—")).toBe(TEXTO_NENHUMA_MEDIDA);
-    expect(medidasExistentesImprimiveis("Revisar distribuição de lotes de produção com a supervisão")).toBe(
-      TEXTO_NENHUMA_MEDIDA,
-    );
+    expect(
+      medidasExistentesImprimiveis("Revisar distribuição de lotes de produção com a supervisão"),
+    ).toBe(TEXTO_NENHUMA_MEDIDA);
     expect(medidasExistentesParaGravar("Manter pausas já existentes")).toBe("pausas já existentes");
     expect(medidasExistentesParaGravar("Nenhuma medida implementada")).toBe("");
   });
@@ -112,13 +112,15 @@ describe("NR-01: medidas existentes × plano de ação", () => {
     expect(
       medidasExistentesImprimiveis(clareza, "GES 05 — LIMPEZA", "Baixa clareza de papel/função"),
     ).not.toMatch(/costureira|especificações das peças/i);
-    expect(medidasExistentesImprimiveis(clareza, "GES 02 — COSTURA", "Baixa clareza de papel/função")).toMatch(
-      /costureira/i,
-    );
+    expect(
+      medidasExistentesImprimiveis(clareza, "GES 02 — COSTURA", "Baixa clareza de papel/função"),
+    ).toMatch(/costureira/i);
     expect(medidasExistentesImprimiveis(sobrecarga, "GES 05 — LIMPEZA", SOBRECARGA)).toContain(
       "higienização",
     );
-    expect(medidasExistentesImprimiveis("", "GES 05 — LIMPEZA", SOBRECARGA)).toBe(TEXTO_NENHUMA_MEDIDA);
+    expect(medidasExistentesImprimiveis("", "GES 05 — LIMPEZA", SOBRECARGA)).toBe(
+      TEXTO_NENHUMA_MEDIDA,
+    );
   });
 
   it("cabeçalho do GES acha efetivo/processo mesmo com traço diferente na chave", () => {
@@ -135,8 +137,8 @@ describe("NR-01: medidas existentes × plano de ação", () => {
     };
     expect(avaliacaoDoGes(avaliacaoCampo, rotulo)?.expostos).toBe(2);
     const efetivo = efetivoDasAvaliacoes(avaliacaoCampo);
-    const limpeza = blocosInventario(calcularInventario(ds), efetivo, avaliacaoCampo).setores.find((s) =>
-      /Limpeza/.test(s.label),
+    const limpeza = blocosInventario(calcularInventario(ds), efetivo, avaliacaoCampo).setores.find(
+      (s) => /Limpeza/.test(s.label),
     )!;
     expect(limpeza.expostos).toBe("2");
     expect(limpeza.processo).toBe("Higienização de piso, sanitários e áreas comuns");
@@ -264,7 +266,9 @@ describe("NR-01: medidas existentes × plano de ação", () => {
     expect(acoesPlanoDoPerigo(SOBRECARGA, "GES 05 — LIMPEZA")).toEqual(
       MODELOS_SETOR.limpeza.acoes[SOBRECARGA],
     );
-    expect(acoesPlanoDoPerigo(SOBRECARGA, "GES 02 — COSTURA")).toEqual(MODELO_ACOES_PLANO[SOBRECARGA]);
+    expect(acoesPlanoDoPerigo(SOBRECARGA, "GES 02 — COSTURA")).toEqual(
+      MODELO_ACOES_PLANO[SOBRECARGA],
+    );
 
     for (const [setor, modelo] of Object.entries(MODELOS_SETOR)) {
       expect(modelo.exposicao, setor).toBe(EXEMPLO_EXPOSICAO);
@@ -280,7 +284,9 @@ describe("NR-01: medidas existentes × plano de ação", () => {
   });
 
   it("cabeçalho vazio dos GES da Holanda recebe o processo do modelo, sem inventar efetivo", async () => {
-    expect(processoImprimivel("", "GES 01 — ADMINISTRATIVO")).toBe(MODELOS_SETOR.administrativo.processo);
+    expect(processoImprimivel("", "GES 01 — ADMINISTRATIVO")).toBe(
+      MODELOS_SETOR.administrativo.processo,
+    );
     expect(processoImprimivel("  ", "GES 03 — SEPARAÇÃO")).toBe(MODELOS_SETOR.separacao.processo);
     expect(processoImprimivel("", "GES 04 — LOJA")).toBe(MODELOS_SETOR.loja.processo);
     expect(processoImprimivel("", "GES 05 — LIMPEZA")).toBe(MODELOS_SETOR.limpeza.processo);
@@ -347,26 +353,33 @@ describe("NR-01: medidas existentes × plano de ação", () => {
     const setoresPdf = tabelas.filter((t) => t.head.includes("Processo, ambiente ou atividade"));
     expect(setoresPdf.length).toBe(blocos.setores.length);
     for (const t of setoresPdf) {
-      expect(t.body[0][1]).toBe("—");
-      expect(t.body[0][2]).not.toBe("—");
+      expect(t.body[0]).toHaveLength(2);
+      expect(t.body[0][1]).not.toBe("—");
     }
-    expect(setoresPdf.find((t) => /Administrativo/.test(t.body[0][0]))!.body[0][2]).toBe(
+    expect(setoresPdf.find((t) => /Administrativo/.test(t.body[0][0]))!.body[0][1]).toBe(
       MODELOS_SETOR.administrativo.processo,
     );
-    expect(setoresPdf.find((t) => /Costura/.test(t.body[0][0]))!.body[0][2]).toBe(MODELOS_SETOR.costura.processo);
-    expect(setoresPdf.find((t) => /Separação/.test(t.body[0][0]))!.body[0][2]).toBe(MODELOS_SETOR.separacao.processo);
-    expect(setoresPdf.find((t) => /Loja/.test(t.body[0][0]))!.body[0][2]).toBe(MODELOS_SETOR.loja.processo);
-    expect(setoresPdf.find((t) => /Limpeza/.test(t.body[0][0]))!.body[0][2]).toBe(MODELOS_SETOR.limpeza.processo);
-    const sec03 = tabelas.find((t) => t.head.includes("Efetivo total"))!;
-    expect(sec03.body.every((l) => l[2] === "—")).toBe(true);
+    expect(setoresPdf.find((t) => /Costura/.test(t.body[0][0]))!.body[0][1]).toBe(
+      MODELOS_SETOR.costura.processo,
+    );
+    expect(setoresPdf.find((t) => /Separação/.test(t.body[0][0]))!.body[0][1]).toBe(
+      MODELOS_SETOR.separacao.processo,
+    );
+    expect(setoresPdf.find((t) => /Loja/.test(t.body[0][0]))!.body[0][1]).toBe(
+      MODELOS_SETOR.loja.processo,
+    );
+    expect(setoresPdf.find((t) => /Limpeza/.test(t.body[0][0]))!.body[0][1]).toBe(
+      MODELOS_SETOR.limpeza.processo,
+    );
+    expect(tabelas.some((t) => t.head.includes("Efetivo total"))).toBe(false);
   });
 
   it("inventário vazio mostra Nenhuma; salvo aparece igual na tela e no plano não copia", () => {
     const ds = montar();
     const rotulo = ds.gesInventario.find((g) => /Costura/.test(g.label))!.label;
     const inv = calcularInventario(ds);
-    const vazio = blocosInventario(inv).setores
-      .find((s) => s.label === rotulo)!
+    const vazio = blocosInventario(inv)
+      .setores.find((s) => s.label === rotulo)!
       .perigos.find((p) => p.perigo === SOBRECARGA)!;
     expect(vazio.medidas).toBe(TEXTO_NENHUMA_MEDIDA);
     expect(vazio.exposicao).toBe("—");
@@ -453,12 +466,12 @@ describe("NR-01: medidas existentes × plano de ação", () => {
     expect(linha?.[3]).toBe("Jornada diurna, 8h");
     expect(linha?.[2]).not.toBe(MODELO_MEDIDAS_EXISTENTES[SOBRECARGA]);
     const setorPdf = tabelas.find(
-      (t) => t.head.includes("Processo, ambiente ou atividade") && t.body.some((l) => /Costura/.test(l[0])),
+      (t) =>
+        t.head.includes("Processo, ambiente ou atividade") &&
+        t.body.some((l) => /Costura/.test(l[0])),
     );
-    expect(setorPdf?.body[0][1]).toBe("18");
-    expect(setorPdf?.body[0][2]).toBe("Costura de peças em linha");
-    const sec03 = tabelas.find((t) => t.head.includes("Efetivo total"));
-    expect(sec03?.body.find((l) => /Costura/.test(l[0]))?.[2]).toBe("18");
+    expect(setorPdf?.body[0][1]).toBe("Costura de peças em linha");
+    expect(tabelas.some((t) => t.head.includes("Efetivo total"))).toBe(false);
   });
 
   it("PDF da Loja imprime processo e medidas do GES 04, sem texto de Costura", async () => {
@@ -479,11 +492,16 @@ describe("NR-01: medidas existentes × plano de ação", () => {
         },
       },
     };
-    const web = blocosInventario(calcularInventario(ds), efetivoDasAvaliacoes(avaliacaoCampo), avaliacaoCampo)
-      .setores.find((s) => s.label === rotulo)!;
+    const web = blocosInventario(
+      calcularInventario(ds),
+      efetivoDasAvaliacoes(avaliacaoCampo),
+      avaliacaoCampo,
+    ).setores.find((s) => s.label === rotulo)!;
     expect(web.processo).toBe(modelo.processo);
     expect(web.expostos).toBe("3");
-    expect(web.perigos.find((p) => p.perigo === SOBRECARGA)?.medidas).not.toMatch(/costureira|lotes de produção/i);
+    expect(web.perigos.find((p) => p.perigo === SOBRECARGA)?.medidas).not.toMatch(
+      /costureira|lotes de produção/i,
+    );
 
     const tabelas: Array<{ head: string[]; body: string[][] }> = [];
     const orig = pdfLoader.carregarJsPdf;
@@ -512,17 +530,18 @@ describe("NR-01: medidas existentes × plano de ação", () => {
       spy.mockRestore();
     }
     const setorPdf = tabelas.find(
-      (t) => t.head.includes("Processo, ambiente ou atividade") && t.body.some((l) => /Loja/.test(l[0])),
+      (t) =>
+        t.head.includes("Processo, ambiente ou atividade") && t.body.some((l) => /Loja/.test(l[0])),
     );
-    expect(setorPdf?.body[0][1]).toBe("3");
-    expect(setorPdf?.body[0][2]).toBe(modelo.processo);
-    expect(tabelas.find((t) => t.head.includes("Efetivo total"))?.body.find((l) => /Loja/.test(l[0]))?.[2]).toBe("3");
+    expect(setorPdf?.body[0][1]).toBe(modelo.processo);
     const sobrecargaLoja = web.perigos.find((p) => p.perigo === SOBRECARGA)!;
     const riscos = tabelas.filter((t) => t.head.includes("Perigo e fonte"));
     const idx = tabelas
       .filter((t) => t.head.includes("Processo, ambiente ou atividade"))
       .findIndex((t) => t.body.some((l) => /Loja/.test(l[0])));
-    expect(riscos[idx]?.body.find((l) => l[0].includes(SOBRECARGA))?.[2]).toBe(sobrecargaLoja.medidas);
+    expect(riscos[idx]?.body.find((l) => l[0].includes(SOBRECARGA))?.[2]).toBe(
+      sobrecargaLoja.medidas,
+    );
     expect(riscos[idx]?.body.find((l) => l[0].includes(SOBRECARGA))?.[3]).toBe(EXEMPLO_EXPOSICAO);
   });
 
@@ -584,13 +603,11 @@ describe("NR-01: medidas existentes × plano de ação", () => {
       spy.mockRestore();
     }
     const setorPdf = tabelas.find(
-      (t) => t.head.includes("Processo, ambiente ou atividade") && t.body.some((l) => /Limpeza/.test(l[0])),
+      (t) =>
+        t.head.includes("Processo, ambiente ou atividade") &&
+        t.body.some((l) => /Limpeza/.test(l[0])),
     );
-    expect(setorPdf?.body[0][1]).toBe("2");
-    expect(setorPdf?.body[0][2]).toBe(MODELOS_SETOR.limpeza.processo);
-    expect(tabelas.find((t) => t.head.includes("Efetivo total"))?.body.find((l) => /Limpeza/.test(l[0]))?.[2]).toBe(
-      "2",
-    );
+    expect(setorPdf?.body[0][1]).toBe(MODELOS_SETOR.limpeza.processo);
     const riscos = tabelas.filter((t) => t.head.includes("Perigo e fonte"));
     const idx = tabelas
       .filter((t) => t.head.includes("Processo, ambiente ou atividade"))
@@ -600,9 +617,11 @@ describe("NR-01: medidas existentes × plano de ação", () => {
     expect(linha?.[2]).not.toMatch(/costureira|especificações das peças/i);
     const dificil = riscos.flatMap((t) => t.body).filter((l) => /difícil comunicação/.test(l[0]));
     expect(dificil.length).toBeGreaterThan(0);
-    expect(dificil.every((l) => (l[0].match(/Trabalho em condições de difícil comunicação/g) ?? []).length === 1)).toBe(
-      true,
-    );
+    expect(
+      dificil.every(
+        (l) => (l[0].match(/Trabalho em condições de difícil comunicação/g) ?? []).length === 1,
+      ),
+    ).toBe(true);
   });
 
   it("botão Aplicar modelo do setor existe e o inventário não puxa recomendações do plano", () => {

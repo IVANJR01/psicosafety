@@ -908,11 +908,7 @@ export function avisosPlano(data: AepDataset, _inv: InventarioCalculado): string
 // exportado usam estas mesmas colunas, então os dois PDFs não divergem.
 // ---------------------------------------------------------------------------
 
-export const CABECALHO_SETOR_INVENTARIO = [
-  "Setor",
-  "Expostos",
-  "Processo, ambiente ou atividade",
-] as const;
+export const CABECALHO_SETOR_INVENTARIO = ["Setor", "Processo, ambiente ou atividade"] as const;
 
 export const CABECALHO_INVENTARIO = [
   "Perigo e fonte",

@@ -139,19 +139,13 @@ describe("seção 01: CNPJ e CNAE formatados", () => {
 describe("seção 03: efetivo e indicadores complementares", () => {
   const ds = montar(base());
 
-  it("coluna Efetivo total: traço sem cadastro; número quando informado", async () => {
+  it("sem coluna Efetivo total: Resp. logo após Funções", async () => {
     const sem = await gerar(ds);
-    const col = sem.estatistica.head.indexOf("Efetivo total");
-    expect(col).toBe(2);
-    expect(sem.estatistica.body.every((l) => l[col] === "—")).toBe(true);
+    expect(sem.estatistica.head).not.toContain("Efetivo total");
+    expect(sem.estatistica.head.indexOf("Resp.")).toBe(2);
     expect(sem.texto).not.toContain("[Preencher]");
-
-    const rotuloCostura = ds.gesInventario.find((g) => /Costura/.test(g.label))!.label;
-    const com = await gerar(ds, { efetivoPorGes: { [rotuloCostura]: 25 } });
-    const costura = com.estatistica.body.find((l) => /Costura/.test(l[0]))!;
-    expect(costura[col]).toBe("25");
-    // Nº de respostas continua na própria coluna, separado do efetivo.
-    expect(costura[col + 1]).toBe("6");
+    const costura = sem.estatistica.body.find((l) => /Costura/.test(l[0]))!;
+    expect(costura[2]).toBe("6");
   });
 
   it("indicadores descritivos ficam fora da tabela de risco, numa linha própria", async () => {
@@ -173,7 +167,7 @@ describe("seção 05: os 9 itens da NR-01 em colunas próprias", () => {
 
   it("cabeçalho curto, sem letras entre parênteses", async () => {
     const { inventario, setores } = await gerar(ds);
-    expect(setores[0].head).toEqual(["Setor", "Expostos", "Processo, ambiente ou atividade"]);
+    expect(setores[0].head).toEqual(["Setor", "Processo, ambiente ou atividade"]);
     expect(inventario.head).toEqual([
       "Perigo e fonte",
       "Agravos",
@@ -189,8 +183,8 @@ describe("seção 05: os 9 itens da NR-01 em colunas próprias", () => {
   it("sem avaliação de campo, o PDF usa traço e o GES pequeno também tem P × S", async () => {
     const { setores, tabelas, texto } = await gerar(ds);
     const costura = setores.find((s) => /Costura/.test(s.body[0][0]))!;
-    expect(costura.body[0][1]).toBe("—");
-    expect(costura.body[0][2]).toBe(MODELOS_SETOR.costura.processo);
+    expect(costura.body[0]).toHaveLength(2);
+    expect(costura.body[0][1]).toBe(MODELOS_SETOR.costura.processo);
     expect(texto).not.toContain("[Descrever em campo]");
     expect(texto).not.toContain("total: [X]");
     expect(texto).not.toContain('[Informar controles ou "Nenhuma"]');
@@ -212,7 +206,7 @@ describe("seção 05: os 9 itens da NR-01 em colunas próprias", () => {
 
     const rotulo = ds.gesInventario.find((g) => /Limpeza/.test(g.label))!.label;
     const com = await gerar(ds, { efetivoPorGes: { [rotulo]: 7 } });
-    expect(com.setores.find((s) => /Limpeza/.test(s.body[0][0]))!.body[0][1]).toBe("7");
+    expect(com.setores.find((s) => /Limpeza/.test(s.body[0][0]))!.body[0]).not.toContain("7");
   });
 
   it("com avaliação de campo, imprime o que foi salvo e não a pendência", async () => {
@@ -239,8 +233,7 @@ describe("seção 05: os 9 itens da NR-01 em colunas próprias", () => {
       },
     });
     const limpeza = setores.find((s) => /Limpeza/.test(s.body[0][0]))!;
-    expect(limpeza.body[0][1]).toBe("4");
-    expect(limpeza.body[0][2]).toBe("Higienização do piso e dos sanitários");
+    expect(limpeza.body[0][1]).toBe("Higienização do piso e dos sanitários");
     const riscos = tabelas.filter((t) => t.head.includes("Perigo e fonte"));
     const salva = riscos[setores.indexOf(limpeza)].body.find((l) =>
       l[0].includes("Excesso de demandas no trabalho (sobrecarga)"),
@@ -254,7 +247,7 @@ describe("seção 05: os 9 itens da NR-01 em colunas próprias", () => {
     expect(texto).not.toMatch(/Limpeza[\s\S]{0,80}Pendente de avaliação em campo/);
   });
 
-  it("Editar setor: efetivo/expostos/processo saem nas seções 03 e 05 mesmo com traço diferente", async () => {
+  it("Editar setor: processo sai na seção 05 mesmo com traço diferente; efetivo não é impresso", async () => {
     const rotulo = ds.gesInventario.find((g) => /Limpeza/.test(g.label))!.label;
     const chave = rotulo.replace(/[—–]/g, "-");
     expect(chave).not.toBe(rotulo);
@@ -269,13 +262,12 @@ describe("seção 05: os 9 itens da NR-01 em colunas próprias", () => {
       avaliacaoCampo,
       efetivoPorGes: efetivoDasAvaliacoes(avaliacaoCampo),
     });
-    const col = estatistica.head.indexOf("Efetivo total");
-    expect(estatistica.body.find((l) => /Limpeza/.test(l[0]))?.[col]).toBe("2");
+    expect(estatistica.head).not.toContain("Efetivo total");
     const limpeza = setores.find((s) => /Limpeza/.test(s.body[0][0]))!;
-    expect(limpeza.body[0][1]).toBe("2");
-    expect(limpeza.body[0][2]).toBe("Higienização de piso, sanitários e áreas comuns");
-    expect(limpeza.body[0][1]).not.toBe("—");
-    expect(limpeza.body[0][2]).not.toBe("—");
+    expect(limpeza.body[0]).toEqual([
+      limpeza.body[0][0],
+      "Higienização de piso, sanitários e áreas comuns",
+    ]);
   });
 
   it("difícil comunicação fica numa só linha de 7 colunas, sem bloco vazio", async () => {
