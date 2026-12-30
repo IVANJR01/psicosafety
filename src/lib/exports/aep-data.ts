@@ -33,6 +33,8 @@ import {
   itensForaDoRisco,
   perigosDoGrupo,
   relatosOfensivos,
+  PERIGOS_OFENSIVOS,
+  CRITICIDADE_MINIMA_RELATO,
   semPerigosOfensivos,
   type LinhaPerigo,
 } from "@/lib/aep-calculo";
@@ -1359,6 +1361,8 @@ export type AepDataset = {
    * Nunca diz quantas pessoas nem de qual setor.
    */
   relatosOfensivos: Perigo[];
+  /** Maior percentual de Ofensivos da seção 03 (empresa toda ou um GES), 0–100. */
+  ofensivosMaiorPct: number;
   /**
    * Inventário (seção 05): uma entrada por GES, NUNCA agrupada, inclusive
    * com 1 ou 2 respostas.
@@ -1847,7 +1851,24 @@ export function buildAepDataset(opts: {
     return [...m.entries()].map(([funcao, n]) => ({ funcao, n })).sort((a, b) => b.n - a.n);
   };
   // Com relato, nenhum GES mostra assédio / eventos violentos (indicaria o setor).
-  const relatos = relatosOfensivos(respostas, dims);
+  // Constatação pelo percentual consolidado: da empresa toda ou de algum GES
+  // (o mesmo número da tabela da seção 03).
+  // O número é o mesmo da coluna Ofensivos da seção 03 (empresa toda e cada
+  // GES). Chegou a 50%: constata-se, nos perigos que tiveram marcação no grupo.
+  const pctOfensivos = (items: Resposta[]) =>
+    dominiosDoGrupo(items, dims).find((x) => x.dominio === "ofensivos")?.criticidade ?? 0;
+  const gruposOfensivos = [respostas, ...descritores.map((d) => d.b.items)];
+  const ofensivosMaiorPct = Math.max(0, ...gruposOfensivos.map(pctOfensivos));
+  const relatos =
+    respostas.length < MIN_RESPOSTAS_REPRESENTATIVAS
+      ? []
+      : PERIGOS_OFENSIVOS.filter((p) =>
+          gruposOfensivos.some(
+            (items) =>
+              pctOfensivos(items) >= CRITICIDADE_MINIMA_RELATO &&
+              relatosOfensivos(items, dims, 1, 0).includes(p),
+          ),
+        );
   const gesInventario: GesInventario[] = [...descritores]
     .sort(
       (a, b) => ordemGes(a.b.ges) - ordemGes(b.b.ges) || a.label.localeCompare(b.label, "pt-BR"),
@@ -1912,6 +1933,7 @@ export function buildAepDataset(opts: {
       .filter((q) => respostas.some((r) => r.answers?.[q.id])).length,
     relatoOfensivo: relatos.length > 0,
     relatosOfensivos: relatos,
+    ofensivosMaiorPct,
     fundamentacaoSeveridade: fundamentacaoSeveridade(dims),
     setores,
     top10,

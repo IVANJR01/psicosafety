@@ -196,25 +196,28 @@ export function semPerigosOfensivos(linhas: LinhaPerigo[]): LinhaPerigo[] {
 }
 
 /**
- * Frequência mínima (1–5, já no sentido de risco) para contar como relato:
- * 4 = "Frequentemente", 5 = "Sempre". "Raramente" e "Às vezes" são episódios
- * pontuais e entram só pela média (decisão do responsável técnico, dez/2026).
+ * Limite do diagnóstico: criticidade consolidada do perigo (0–100%, a mesma
+ * escala da tabela) a partir da qual se constata comportamento ofensivo
+ * (decisão do responsável técnico, dez/2026). O questionário não muda.
  */
-export const FREQUENCIA_MINIMA_RELATO = 4;
-/** Criticidade média do perigo (0–100%) a partir da qual há relato mesmo sem frequência alta. */
 export const CRITICIDADE_MINIMA_RELATO = 50;
 
 /**
- * Perigos de comportamento ofensivo com relato, por gradação: ao menos uma
- * pessoa marcou "Frequentemente" ou "Sempre" num item do perigo, ou a
- * criticidade média do perigo chegou a 50%. Antes, um único "Raramente"
- * já virava relato. A média dilui (1 em
+ * Perigos de comportamento ofensivo constatados: depois de juntar as
+ * respostas, a criticidade do perigo chegou ao limite (50%). Abaixo disso o
+ * percentual continua na tabela, mas não há constatação. Antes, uma única
+ * resposta acima de "Nunca" já virava relato. A média dilui (1 em
  * 22 com "Sempre" dá 5%), por isso a regra é por pessoa. Assédio (humilhação,
  * assédio moral/sexual, discriminação) e eventos violentos (ameaça,
  * intimidação, agressão) são separados, para não rotular violência como
  * assédio. Exige 3+ respondentes no perigo; nunca diz quantos nem de onde.
  */
-export function relatosOfensivos(respostas: RespostaMin[], dims: Dimension[]): Perigo[] {
+export function relatosOfensivos(
+  respostas: RespostaMin[],
+  dims: Dimension[],
+  minRespondentes = MIN_RESPOSTAS_ITEM,
+  limite = CRITICIDADE_MINIMA_RELATO,
+): Perigo[] {
   const out: Perigo[] = [];
   for (const perigo of PERIGOS_OFENSIVOS) {
     const itens = dims.flatMap((d) =>
@@ -237,13 +240,12 @@ export function relatosOfensivos(respostas: RespostaMin[], dims: Dimension[]): P
       if (!riscos.length) continue;
       respondentes += 1;
       todos.push(...riscos);
-      if (riscos.some((v) => v >= FREQUENCIA_MINIMA_RELATO)) relato = true;
     }
     const criticidade = todos.length
       ? (todos.reduce((a, v) => a + (v - 1) / 4, 0) / todos.length) * 100
       : 0;
-    if (criticidade >= CRITICIDADE_MINIMA_RELATO) relato = true;
-    if (relato && respondentes >= MIN_RESPOSTAS_ITEM) out.push(perigo);
+    if (criticidade > 0 && criticidade >= limite) relato = true;
+    if (relato && respondentes >= minRespondentes) out.push(perigo);
   }
   return out;
 }

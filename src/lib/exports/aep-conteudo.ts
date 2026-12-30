@@ -333,7 +333,7 @@ export function exposicaoImprimivel(texto: string | null | undefined, r?: number
 export function notaTabelaResultado(data: AepDataset): string {
   return (
     NOTA_TABELA_RESULTADO +
-    " Ofensivos: relato só quando alguém marca Frequentemente/Sempre ou o tema chega a 50%."
+    " Ofensivos: comportamento ofensivo só é constatado quando o percentual chega a 50% (empresa ou GES); abaixo disso, segue a faixa de P da seção 04."
   );
 }
 

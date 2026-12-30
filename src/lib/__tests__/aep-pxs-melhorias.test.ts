@@ -173,57 +173,53 @@ describe("relato: assédio separado de eventos violentos", () => {
     answers: Object.fromEntries(CATALOGO_20.map((i) => [i.codigo, 1])),
   }));
 
+  const todos = (extra: Record<string, number>) =>
+    base.map((r) => ({ answers: { ...r.answers, ...extra } }));
+
   it("só ameaça/violência (of3) → eventos violentos, não assédio", () => {
-    const rs = base.map((r, j) => (j === 0 ? { answers: { ...r.answers, of3: 4 } } : r));
-    expect(relatosOfensivos(rs, dims)).toEqual([VIOLENCIA]);
+    expect(relatosOfensivos(todos({ of3: 5 }), dims)).toEqual([VIOLENCIA]);
   });
 
-  it("gradação: Raramente/Às vezes isolado não é relato; Frequentemente/Sempre é", () => {
-    for (const v of [2, 3]) {
-      const rs = base.map((r, j) => (j === 0 ? { answers: { ...r.answers, of1: v, of3: v } } : r));
-      expect(relatosOfensivos(rs, dims)).toEqual([]);
-    }
-    for (const v of [4, 5]) {
-      const rs = base.map((r, j) => (j === 0 ? { answers: { ...r.answers, of1: v } } : r));
-      expect(relatosOfensivos(rs, dims)).toEqual([ASSEDIO]);
-    }
-  });
-
-  it("gradação: média do tema em 50% ou mais é relato, mesmo só com Às vezes", () => {
-    const rs = base.map((r) => ({ answers: { ...r.answers, of1: 3, of2: 3 } }));
-    expect(relatosOfensivos(rs, dims)).toEqual([ASSEDIO]);
+  it("constatação pelo percentual: abaixo de 50% não há; 50% ou mais há", () => {
+    // Uma pessoa com "Sempre" em tudo: o percentual fica baixo, sem constatação.
+    const um = base.map((r, j) =>
+      j === 0 ? { answers: { ...r.answers, of1: 5, of2: 5, of3: 5 } } : r,
+    );
+    expect(relatosOfensivos(um, dims)).toEqual([]);
+    // Todos em "Raramente" (25%): abaixo do limite.
+    expect(relatosOfensivos(todos({ of1: 2, of2: 2, of3: 2 }), dims)).toEqual([]);
+    // Todos em "Às vezes" (50%): chega ao limite.
+    expect(relatosOfensivos(todos({ of1: 3, of2: 3 }), dims)).toEqual([ASSEDIO]);
   });
 
   it("só humilhação (of1) ou discriminação (of2) → assédio", () => {
-    for (const c of ["of1", "of2"]) {
-      const rs = base.map((r, j) => (j === 0 ? { answers: { ...r.answers, [c]: 4 } } : r));
-      expect(relatosOfensivos(rs, dims)).toEqual([ASSEDIO]);
-    }
+    expect(relatosOfensivos(todos({ of1: 5, of2: 5 }), dims)).toEqual([ASSEDIO]);
   });
 
   it("menos de 3 respondentes: nenhum relato", () => {
     expect(relatosOfensivos([{ answers: { of1: 5, of3: 5 } }], dims)).toEqual([]);
   });
 
-  it("no PDF, cada relato tem sua linha; violência não é rotulada como assédio", async () => {
+  it("no PDF, cada relato tem sua linha; violência isolada abaixo de 50% não é constatada", async () => {
+    // Só ameaça (of3) em todos: a coluna Ofensivos fica abaixo de 50%.
+    const so = montar([...grupo("Costura", 6, () => ({ of3: 4 })), ...grupo("Loja", 4)]);
+    expect(so.relatosOfensivos).toEqual([]);
+    expect(so.ofensivosMaiorPct).toBeLessThan(50);
     const ds = montar([
-      ...grupo("Costura", 6, (j) => (j === 0 ? { of3: 4 } : {})),
+      ...grupo("Costura", 6, () => ({ of1: 5, of2: 5, of3: 5 })),
       ...grupo("Loja", 4),
     ]);
-    expect(ds.relatosOfensivos).toEqual([VIOLENCIA]);
-    const { inventario, plano } = await gerar(ds);
+    expect(ds.relatosOfensivos).toEqual([ASSEDIO, VIOLENCIA]);
+    const { inventario } = await gerar(ds);
     const relato = inventario.filter((l) => /Verificação sigilosa/.test(l[0]));
-    expect(relato.map((l) => l[1])).toEqual([VIOLENCIA]);
-    expect(inventario.some((l) => l[1] === ASSEDIO)).toBe(false);
-    // Relato diluído abaixo de R 9 fica só na verificação sigilosa.
-    expect((plano ?? []).some((l) => l[1] === VIOLENCIA || l[1] === ASSEDIO)).toBe(false);
+    expect(relato.map((l) => l[1])).toEqual([ASSEDIO, VIOLENCIA]);
   });
 });
 
 describe("sigilo de comportamentos ofensivos por GES", () => {
   // Relato em GES com 3+ respostas (Costura).
   const ds = montar([
-    ...grupo("Costura", 6, (j) => (j === 0 ? { of1: 5, of3: 5 } : {})),
+    ...grupo("Costura", 6, () => ({ of1: 5, of2: 5, of3: 5 })),
     ...grupo("Loja", 4),
   ]);
 
@@ -256,13 +252,15 @@ describe("sigilo de comportamentos ofensivos por GES", () => {
   it("seção 05: relato só de GES com menos de 3 respostas sai sem nota (sem contraste)", async () => {
     const pequeno = montar([
       ...grupo("Costura", 6),
-      ...grupo("Loja", 2, (j) => (j ? {} : { of1: 5 })),
+      ...grupo("Loja", 2, () => ({ of1: 5, of2: 5 })),
     ]);
-    // 8 respondentes no total: o relato vale para a empresa.
+    // Loja chega a 100% na tabela: constatado para a empresa, sem nota geral
+    // (a empresa toda fica abaixo de 50%; a nota apontaria o GES pequeno).
     expect(pequeno.relatosOfensivos).toEqual([ASSEDIO]);
     const { inventario } = await gerar(pequeno);
     const l = inventario.find((x) => /Verificação sigilosa/.test(x[0]))!;
-    expect(l[2]).toMatch(/Nota geral do questionário: \d+(,\d)?%\. Houve relato\./);
+    expect(l[2]).toMatch(/Houve relato/);
+    expect(l[2]).not.toMatch(/Nota geral/);
     expect(l[0]).not.toMatch(/Costura|Loja/);
     expect(l[7]).toContain("VERIFICAÇÃO SIGILOSA");
   });
