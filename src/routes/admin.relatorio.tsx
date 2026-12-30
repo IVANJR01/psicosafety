@@ -83,6 +83,7 @@ import {
 import { carregarGesCadastradosDoModuloSetores } from "@/lib/exports/aep-ges-client";
 import { mensagemSemGesCadastrado } from "@/lib/exports/aep-ges-mensagens";
 import { gerarRelatorioAEPpdf } from "@/lib/exports/aep-pdf";
+import { PdfBloqueadoNaDemonstracao } from "@/lib/pdf-liberacao";
 import { AEPErrorDialog, type AEPErrorInfo } from "@/components/admin/AEPErrorDialog";
 import { CorrigirFuncoesDialog } from "@/components/admin/CorrigirFuncoesDialog";
 import { CorrigirSetorDialog } from "@/components/admin/CorrigirSetorDialog";
@@ -1119,6 +1120,10 @@ function Relatorio() {
                   toast.success("PDF AEP Premium gerado com sucesso.");
                 } catch (err) {
                   toast.dismiss(loadingId);
+                  if (err instanceof PdfBloqueadoNaDemonstracao) {
+                    toast.error(err.message);
+                    return;
+                  }
                   abrirErro(err, etapa);
                 } finally {
                   setGerandoPdf(false);
@@ -1784,7 +1789,9 @@ function Relatorio() {
                     toast.success("Subsídios ao PGR gerados.");
                   } catch (err) {
                     toast.error(
-                      `Falha ao gerar PGR: ${err instanceof Error ? err.message : String(err)}`,
+                      err instanceof PdfBloqueadoNaDemonstracao
+                        ? err.message
+                        : `Falha ao gerar PGR: ${err instanceof Error ? err.message : String(err)}`,
                     );
                   }
                 }}
