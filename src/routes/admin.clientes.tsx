@@ -55,6 +55,9 @@ import {
   type ClienteRow,
 } from "@/lib/admin-clientes";
 import { listPlans } from "@/lib/account";
+import { useServerFn } from "@tanstack/react-start";
+import { getReceitaClientes } from "@/lib/planos-admin.functions";
+import { mrrCentavos, type ReceitaCliente } from "@/lib/receita";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/admin/PageHeader";
 
@@ -84,7 +87,14 @@ function ClientesPage() {
   // Antes de qualquer uso (filtros e contagens abaixo leem a seleção).
   const [selecionados, setSelecionados] = useState<Set<string>>(new Set());
 
+  const lerReceita = useServerFn(getReceitaClientes);
+  const [receitas, setReceitas] = useState<ReceitaCliente[]>([]);
+  const receitaPorUsuario = useMemo(() => new Map(receitas.map((r) => [r.user_id, r])), [receitas]);
+
   const reload = async () => {
+    lerReceita()
+      .then((r) => setReceitas(Array.isArray(r) ? r : []))
+      .catch(() => setReceitas([]));
     const [c, p] = await Promise.all([listClientes(), listPlans()]);
     setRows(c.filter((r) => r.account_type !== "admin"));
     setPlans(p);
@@ -95,17 +105,14 @@ function ClientesPage() {
 
   const stats = useMemo(() => {
     const pendentes = rows.filter((r) => r.status === "pending" && !r.pago).length;
-    const consultores = rows.filter(
-      (r) => r.account_type === "consultor" && r.status === "active",
-    ).length;
-    const empresas = rows.filter(
-      (r) => r.account_type === "empresa_direta" && r.status === "active",
-    ).length;
-    const mrr = rows
-      .filter((r) => r.status === "active")
-      .reduce((s, r) => s + (r.preco_mensal ?? 0), 0);
-    return { pendentes, consultores, empresas, mrr };
-  }, [rows]);
+    // Quem paga de verdade (assinatura em dia no Stripe), não o cadastro aprovado.
+    const consultores = rows.filter((r) => r.account_type === "consultor" && r.pago).length;
+    const empresas = rows.filter((r) => r.account_type === "empresa_direta" && r.pago).length;
+    const emDemonstracao = rows.filter((r) => !r.pago && demoVigente(r)).length;
+    // Valor real cobrado no Stripe (modo live), convertido para mês.
+    const mrr = mrrCentavos(receitas) / 100;
+    return { pendentes, consultores, empresas, emDemonstracao, mrr };
+  }, [rows, receitas]);
 
   const filtered = rows.filter((r) => {
     if (filtro === "pending" && (r.status !== "pending" || r.pago)) return false;
@@ -289,7 +296,7 @@ function ClientesPage() {
           <CardContent className="pt-5">
             <div className="flex items-center gap-2 text-xs text-muted-foreground">
               <Briefcase className="h-3.5 w-3.5 text-primary" />
-              Consultores ativos
+              Consultores pagantes
             </div>
             <div className="text-2xl font-bold mt-1">{stats.consultores}</div>
           </CardContent>
@@ -298,7 +305,7 @@ function ClientesPage() {
           <CardContent className="pt-5">
             <div className="flex items-center gap-2 text-xs text-muted-foreground">
               <Building2 className="h-3.5 w-3.5 text-primary" />
-              Empresas diretas ativas
+              Empresas diretas pagantes
             </div>
             <div className="text-2xl font-bold mt-1">{stats.empresas}</div>
           </CardContent>
@@ -307,9 +314,15 @@ function ClientesPage() {
           <CardContent className="pt-5">
             <div className="flex items-center gap-2 text-xs text-muted-foreground">
               <BadgeDollarSign className="h-3.5 w-3.5 text-emerald-600" />
-              MRR estimado
+              Receita mensal (MRR)
             </div>
-            <div className="text-2xl font-bold mt-1">R$ {stats.mrr.toFixed(2)}</div>
+            <div className="text-2xl font-bold mt-1">
+              {stats.mrr.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}
+            </div>
+            <div className="text-xs text-muted-foreground mt-1">
+              Valor cobrado no Stripe por mês
+              {stats.emDemonstracao > 0 ? ` · ${stats.emDemonstracao} em demonstração` : ""}
+            </div>
           </CardContent>
         </Card>
       </div>
@@ -521,7 +534,14 @@ function ClientesPage() {
                       {r.pago ? (
                         <Badge className="gap-1 bg-emerald-600 hover:bg-emerald-700">
                           <CreditCard className="h-3 w-3" />
-                          Pago{r.pago_plan_nome ? ` · ${r.pago_plan_nome}` : ""}
+                          Pago
+                          {(() => {
+                            const c = receitaPorUsuario.get(r.user_id)?.mensalCentavos;
+                            return c != null
+                              ? ` ${(c / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}/mês`
+                              : "";
+                          })()}
+                          {r.pago_plan_nome ? ` · ${r.pago_plan_nome}` : ""}
                           {r.pago_ate
                             ? ` até ${new Date(r.pago_ate).toLocaleDateString("pt-BR")}`
                             : ""}
@@ -555,7 +575,7 @@ function ClientesPage() {
                         )}
                     </TableCell>
                     <TableCell className="text-right space-x-2 whitespace-nowrap">
-                      {demoVigente(r) ? (
+                      {r.pago ? null : demoVigente(r) ? (
                         <Button
                           size="sm"
                           variant="outline"
